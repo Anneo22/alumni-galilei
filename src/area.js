@@ -250,6 +250,7 @@ export function card(m) {  // what other verified adults may see; nothing for mi
     s: m.v.sezione || '',
     ...(m.v.citta ? {cit: String(m.v.citta).slice(0, 60)} : {}),
     ...(m.v.settore ? {set: String(m.v.settore).slice(0, 120)} : {}),
+    ...(m.v.universita ? {uni: String(m.v.universita).slice(0, 100)} : {}),
     ...(m.v.aiuto ? {aiu: String(m.v.aiuto).slice(0, 260)} : {}),
     ...(cts.length ? {cts} : {}),
   };
@@ -258,6 +259,12 @@ export function card(m) {  // what other verified adults may see; nothing for mi
     c.aiu = c.aiu.slice(0, c.aiu.length - 30).trimEnd() + '…';
   }
   if (enc.encode(JSON.stringify(c)).length > META_MAX_BYTES) delete c.aiu;
+  // Preserve existing contacts and profile fields if the optional university exceeds the KV metadata budget.
+  while (c.uni && enc.encode(JSON.stringify(c)).length > META_MAX_BYTES) {
+    const chars = Array.from(c.uni.replace(/…$/, ''));
+    if (chars.length <= 1) delete c.uni;
+    else c.uni = chars.slice(0, -Math.min(10, chars.length - 1)).join('').trimEnd() + '…';
+  }
   return c;
 }
 
@@ -294,7 +301,7 @@ export async function createMember(env, v) {  // called when the founders approv
     delete cleanV.linkedin;
   }
   if (!adult) {
-    delete cleanV.settore; delete cleanV.citta; delete cleanV.aiuto; delete cleanV.contatti; delete cleanV.presentabile;
+    delete cleanV.settore; delete cleanV.citta; delete cleanV.universita; delete cleanV.aiuto; delete cleanV.contatti; delete cleanV.presentabile;
   }
   const m = {id, v: cleanV, maggiorenne: adult, dal: new Date().toISOString(), visibile: adult && cleanV.presentabile === true, keys: [], sessions: []};
   if (old) {
@@ -776,8 +783,8 @@ function contactButton(item) {
 }
 
 function cardMeta(c) {
-  if (c.r === 'st') return ['Studente', c.s && `sezione ${c.s}`, c.set, c.cit].filter(Boolean).join(' · ');
-  return [c.a && `Diploma ${c.a}`, c.s, c.set, c.cit].filter(Boolean).join(' · ') || 'Fondatore';
+  if (c.r === 'st') return ['Studente', c.s && `sezione ${c.s}`, c.set, c.cit, c.uni].filter(Boolean).join(' · ');
+  return [c.a && `Diploma ${c.a}`, c.s, c.set, c.cit, c.uni].filter(Boolean).join(' · ') || 'Fondatore';
 }
 
 function areaPage(me, cards, wa = '', hasTg = false) {
@@ -787,7 +794,7 @@ function areaPage(me, cards, wa = '', hasTg = false) {
   const cities = [...new Set(cards.map(({c}) => c.cit).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
 
   const filterBar = cards.length ? `<div class="filters" id="flt"><div class="flt-row">
-    <div><label for="f-q">Cerca</label><input id="f-q" type="search" placeholder="Nome, attività, città, aiuto…" autocomplete="off"></div>
+    <div><label for="f-q">Cerca</label><input id="f-q" type="search" placeholder="Nome, attività, città, università…" autocomplete="off"></div>
     <div><label for="f-anno">Anno diploma</label><select id="f-anno"><option value="">Tutti</option>${years.map(y => `<option value="${esc(y)}">${esc(y)}</option>`).join('')}</select></div>
     <div><label for="f-sez">Sezione</label><select id="f-sez"><option value="">Tutte</option>${sections.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div>
     <div><label for="f-cit">Città</label><select id="f-cit"><option value="">Tutte</option>${cities.map(ci => `<option value="${esc(ci)}">${esc(ci)}</option>`).join('')}</select></div>
@@ -797,7 +804,7 @@ function areaPage(me, cards, wa = '', hasTg = false) {
     const isMe = id === me.id;
     const cts = cardContacts(c);
     const meta = cardMeta(c);
-    const qText = [c.n, c.r === 'st' ? 'studente' : c.a, c.s, c.set, c.cit, c.aiu].filter(Boolean).join(' ');
+    const qText = [c.n, c.r === 'st' ? 'studente' : c.a, c.s, c.set, c.cit, c.uni, c.aiu].filter(Boolean).join(' ');
     const acts = `${isMe ? '<a class="self-cue" href="/area/profilo">La tua scheda · Modifica</a>' : ''}${cts.map(contactButton).join('')}`;
     return `<li class="fig${isMe ? ' fig-me' : ''}"${isMe ? ' data-self="/area/profilo"' : ''} data-anno="${c.r === 'st' ? '' : esc(c.a || '')}" data-sez="${esc(c.s || '')}" data-cit="${esc((c.cit || '').toLowerCase())}" data-q="${esc(qText)}"><div class="who">${FIG}<div><h2>${esc(c.n)}</h2><span class="meta">${esc(meta)}</span></div></div>${c.aiu ? `<p><strong>Può aiutare:</strong> ${esc(c.aiu)}</p>` : ''}${acts ? `<div class="act">${acts}</div>` : ''}</li>`;
   }).join('')}</ul><p class="empty" id="f-empty" hidden>Nessuna scheda corrisponde ai filtri scelti. <button type="button" class="link-btn" id="f-empty-reset">Azzera i filtri</button></p>`
@@ -873,13 +880,15 @@ function profiloPage(me) {
   }
   const initialContacts = memberContacts(me);
   const main = `${HATCH}<a class="crumb" href="/area">← Torna all’area</a><h1>Profilo</h1>
-<section class="part first"><header><h2>La tua scheda</h2><p>Studi o lavoro, settore, città attuale, interessi e disponibilità ad aiutare: tutti i campi sono facoltativi. Scegli tu se rendere visibile la scheda e quali recapiti mostrare agli altri iscritti maggiorenni.</p></header><div><form class="box" id="prof" novalidate>
+<section class="part first"><header><h2>La tua scheda</h2><p>Studi o lavoro, settore, città attuale, università, interessi e disponibilità ad aiutare: tutti i campi sono facoltativi. Scegli tu se rendere visibile la scheda e quali recapiti mostrare agli altri iscritti maggiorenni.</p></header><div><form class="box" id="prof" novalidate>
 <div class="id-bar">${FIG.replace('class="medal"', 'class="medal" style="width:48px;height:48px"')}<div><h3>${esc(v.nome)}</h3><p style="margin:0">${idLine}</p></div></div>
 <label for="p-set">Di cosa ti occupi <span style="font-weight:400;color:var(--q)">(facoltativo)</span></label>
 <input id="p-set" maxlength="120" value="${esc(v.settore || '')}" placeholder="Es. Ingegneria aerospaziale, medicina, ricerca, design">
 <label for="p-cit">Città o area attuale <span style="font-weight:400;color:var(--q)">(facoltativo)</span></label>
 <input id="p-cit" maxlength="60" value="${esc(v.citta || '')}" placeholder="Es. Roma, Milano, Londra">
 <p class="hint">Solo città o zona, mai l’indirizzo esatto.</p>
+<label for="p-uni">Università che frequenti o hai frequentato <span style="font-weight:400;color:var(--q)">(facoltativo)</span></label>
+<input id="p-uni" maxlength="100" value="${esc(v.universita || '')}" placeholder="Es. Sapienza Università di Roma, Politecnico di Torino">
 <label for="p-aiu">In cosa puoi dare una mano <span style="font-weight:400;color:var(--q)">(facoltativo)</span></label>
 <textarea id="p-aiu" maxlength="600" rows="3" placeholder="Es. Scelta dell’università, primi colloqui, esperienza all’estero, interessi">${esc(v.aiuto || '')}</textarea>
 <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--r)">
@@ -979,7 +988,7 @@ document.getElementById('prof').onsubmit=async e=>{
   e.preventDefault();st.textContent='';
   const contatti=[...list.children].map(r=>r._read()).filter(x=>x.v);
   try{
-    await post('/api/area/profilo',{settore:document.getElementById('p-set').value,citta:document.getElementById('p-cit').value,aiuto:document.getElementById('p-aiu').value,contatti,visibile:document.getElementById('p-vis').checked});
+    await post('/api/area/profilo',{settore:document.getElementById('p-set').value,citta:document.getElementById('p-cit').value,universita:document.getElementById('p-uni').value,aiuto:document.getElementById('p-aiu').value,contatti,visibile:document.getElementById('p-vis').checked});
     st.textContent='Salvato.';
   }catch(x){
     const msg={linkedin:'Il link LinkedIn deve iniziare con https://www.linkedin.com/in/',email:'Inserisci un indirizzo email valido.',tel:'Numero di telefono non valido: controlla prefisso e cifre.',tg:'Lo username Telegram deve avere 5–32 caratteri (lettere, cifre o _).',contatto:'Uno dei recapiti non è valido: controlla tipo e formato.'};
@@ -1334,7 +1343,7 @@ export async function handle(request, env, ctx, url, deps) {
 
   if (p === '/api/area/profilo') {
     const s = v => String(v ?? '').trim();
-    const settore = s(data.settore).slice(0, 120), citta = s(data.citta).slice(0, 60), aiuto = s(data.aiuto).slice(0, 600);
+    const settore = s(data.settore).slice(0, 120), citta = s(data.citta).slice(0, 60), universita = s(data.universita === undefined ? me.v.universita : data.universita).slice(0, 100), aiuto = s(data.aiuto).slice(0, 600);
     let contatti;
     if (Array.isArray(data.contatti)) {
       contatti = [];
@@ -1365,10 +1374,11 @@ export async function handle(request, env, ctx, url, deps) {
     } else {
       contatti = memberContacts(me);
     }
-    const nextV = {...me.v, settore, citta, aiuto, contatti};
+    const nextV = {...me.v, settore, citta, universita, aiuto, contatti};
     delete nextV.linkedin; delete nextV.contatto;
     if (!settore) delete nextV.settore;
     if (!citta) delete nextV.citta;
+    if (!universita) delete nextV.universita;
     if (!aiuto) delete nextV.aiuto;
     if (!contatti.length) delete nextV.contatti;
     me.v = nextV;

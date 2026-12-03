@@ -46,13 +46,15 @@ export function validate(d, now = new Date()) {
   if (d.regole !== true) errors.push('regole');
   const profilo = {};
   if (maggiorenne) {  // optional profile, verified adults only
-    const settore = str(d.settore, 120), citta = str(d.citta, 60), aiuto = str(d.aiuto, 600), linkedin = str(d.linkedin, 200);
+    const settore = str(d.settore, 120), citta = str(d.citta, 60), universita = str(d.universita, 100), aiuto = str(d.aiuto, 600), linkedin = str(d.linkedin, 200);
     if (settore.length > 120) errors.push('settore');
     if (citta.length > 60) errors.push('citta');
+    if (universita.length > 100) errors.push('universita');
     if (aiuto.length > 600) errors.push('aiuto');
     if (linkedin && !LINKEDIN.test(linkedin)) errors.push('linkedin');
     if (settore) profilo.settore = settore;
     if (citta) profilo.citta = citta;
+    if (universita) profilo.universita = universita;
     if (aiuto) profilo.aiuto = aiuto;
     if (linkedin) profilo.linkedin = linkedin;
     if (d.presentabile === true) profilo.presentabile = true;
@@ -119,6 +121,7 @@ export function profileRows(v) {
     ['Aggiornamenti', v.aggiornamenti ? 'sì' : 'no'],
     v.settore ? ['Di cosa si occupa', v.settore] : null,
     v.citta ? ['Città o area', v.citta] : null,
+    v.universita ? ['Università', v.universita] : null,
     v.aiuto ? ['Come può aiutare', v.aiuto] : null,
     v.linkedin ? ['LinkedIn', v.linkedin] : null,
     adult ? ['Scheda visibile', v.presentabile ? 'sì, nell’area riservata' : 'no'] : null,
@@ -344,7 +347,7 @@ async function esito(request, env, url) {
   }
   if (!isAdultV(v)) {
     v = {...v, maggiorenne: false};
-    delete v.settore; delete v.citta; delete v.aiuto; delete v.linkedin; delete v.presentabile;
+    delete v.settore; delete v.citta; delete v.universita; delete v.aiuto; delete v.linkedin; delete v.presentabile;
   } else {
     v = {...v, maggiorenne: true};
   }

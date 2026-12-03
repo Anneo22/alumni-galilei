@@ -38,6 +38,14 @@ await t(() => {
 await t(() => assert.deepEqual(validate({...ok, ruolo: 'studente', anno: String(thisYear - 10), almeno14: true}, now), ['anno']));
 await t(() => assert.deepEqual(validate({...ok, anno: futureYear}, now), ['anno']));
 await t(() => assert.deepEqual(validate({...ok, informativa: false, regole: undefined}, now), ['informativa', 'regole']));
+await t(() => {
+  const u = validate({...ok, universita: '  Politecnico di Torino  '}, now);
+  assert.equal(u.universita, 'Politecnico di Torino');
+  assert.ok(profileRows(u).some(([k, x]) => k === 'Università' && x === u.universita));
+  assert.deepEqual(validate({...ok, universita: 'x'.repeat(101)}, now), ['universita']);
+  assert.equal(validate({...ok, maggiorenne: false, universita: 'Non pubblicare'}, now).universita, undefined);
+  assert.equal(validate({...ok, universita: '   '}, now).universita, undefined);
+});
 const prof = {settore: 'Ingegneria aerospaziale', citta: 'Roma', aiuto: 'Consigli su università', linkedin: 'https://www.linkedin.com/in/mario-rossi/', presentabile: true};
 await t(() => assert.deepEqual(validate({...ok, ...prof}, now), {...validate(ok, now), ...prof}));
 await t(() => assert.deepEqual(validate({...ok, linkedin: 'https://evil.example/in/x'}, now), ['linkedin']));
@@ -160,7 +168,7 @@ await t(() => {
 
   // KV metadata size safety: stays well below 1024 bytes even with long aiuto and 5 contacts.
   const big = A.card({
-    v: {...v, aiuto: 'a'.repeat(550), contatti: [
+    v: {...v, universita: '界'.repeat(100), aiuto: 'a'.repeat(550), contatti: [
       {t: 'email', v: 'contatto.lungo@example.com', vis: true},
       {t: 'tel', v: '+390971123456', vis: true},
       {t: 'tg', v: '@un_utente_molto_lungo_telegram', vis: true},
@@ -283,14 +291,14 @@ await t(async () => {
   const id = await A.createMember(e, {...v, presentabile: true});
   map.set('ses:S1', id);
   const profHtml = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'S1'}), e, ctx)).text();
-  assert.match(profHtml, /id="prof"/); assert.match(profHtml, /id="p-cit"/); assert.match(profHtml, /id="ct-add"/);
+  assert.match(profHtml, /id="prof"/); assert.match(profHtml, /id="p-cit"/); assert.match(profHtml, /id="p-uni"/); assert.match(profHtml, /id="ct-add"/);
   // Reject invalid contact values
   assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {visibile: true, contatti: [{t: 'tel', v: '12', vis: true}]}, cookie: 'S1'}), e, ctx)).status, 400);
   assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {visibile: true, contatti: [{t: 'li', v: 'https://evil.example/in/x', vis: true}]}, cookie: 'S1'}), e, ctx)).status, 400);
   assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {visibile: true, contatti: [{t: 'tg', v: 'ab', vis: true}]}, cookie: 'S1'}), e, ctx)).status, 400);
   // Save valid modular contacts (including Italian landline with leading zero, hidden contact, and city)
   const rOk = await W.default.fetch(req('/api/area/profilo', {body: {
-    settore: 'Fisica', citta: 'Milano', aiuto: 'Dottorato', visibile: true,
+    settore: 'Fisica', citta: 'Milano', universita: 'Università di Milano', aiuto: 'Dottorato', visibile: true,
     contatti: [
       {t: 'tel', v: '0971 123456', dial: '+39', vis: true},
       {t: 'email', v: 'contatto@esempio.it', vis: false},
@@ -300,9 +308,19 @@ await t(async () => {
   assert.equal(rOk.status, 200);
   const saved = await kv.get(`m:${id}`, 'json');
   assert.equal(saved.v.citta, 'Milano');
+  assert.equal(saved.v.universita, 'Università di Milano');
   const c = A.card(saved);
+  assert.equal(c.uni, 'Università di Milano');
+  const areaHtml = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S1'}), e, ctx)).text();
+  assert.match(areaHtml, /data-q="[^"]*Università di Milano/);
+  assert.match(areaHtml, /class="meta"[^>]*>[^<]*Università di Milano/);
+  assert.equal(A.card({...saved, visibile: false}), null);
+  assert.equal(A.card({...saved, maggiorenne: false}), null);
   assert.deepEqual(c.cts, [{t: 'tel', v: '+390971123456'}, {t: 'tg', v: '@mario_fisica'}]);
   assert.equal(JSON.stringify(c).includes('contatto@esempio.it'), false);
+  const clear = await W.default.fetch(req('/api/area/profilo', {cookie: 'S1', body: {settore: 'Fisica', citta: 'Milano', universita: '', aiuto: 'Dottorato', visibile: true}}), e, ctx);
+  assert.equal(clear.status, 200);
+  assert.equal((await kv.get(`m:${id}`, 'json')).v.universita, undefined);
 });
 
 // ---- Age vs school role & passage to adulthood ----

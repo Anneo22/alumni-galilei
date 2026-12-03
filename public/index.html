@@ -469,9 +469,10 @@ body > .pvhub-bar { margin: 0 !important; width: auto !important; }
         </div>
         <div id="w-under18"><label class="check"><input type="checkbox" id="f-under18"><span>Ho meno di 18 anni (facoltativo).</span></label></div>
         <fieldset class="profile" id="w-profilo"><legend>Raccontaci di te <span class="opt">(facoltativo)</span></legend>
-          <p class="note">Puoi indicare studi o lavoro, settore, città attuale, interessi e in cosa puoi dare una mano. Tutti i campi sono facoltativi; eventuali recapiti si scelgono dopo nel Profilo.</p>
+          <p class="note">Puoi indicare studi o lavoro, settore, città attuale, università, interessi e in cosa puoi dare una mano. Tutti i campi sono facoltativi; eventuali recapiti si scelgono dopo nel Profilo.</p>
           <div class="field"><label for="f-settore">Di cosa ti occupi <span class="opt">(facoltativo)</span></label><input id="f-settore" maxlength="120" placeholder="Es. Ingegneria aerospaziale, medicina, ricerca, design" aria-describedby="e-settore"><p class="err" id="e-settore"></p></div>
           <div class="field"><label for="f-citta">Città o area attuale <span class="opt">(facoltativo)</span></label><input id="f-citta" maxlength="60" placeholder="Es. Roma, Milano, Londra" aria-describedby="e-citta"><p class="err" id="e-citta"></p></div>
+          <div class="field"><label for="f-uni">Università che frequenti o hai frequentato <span class="opt">(facoltativo)</span></label><input id="f-uni" maxlength="100" placeholder="Es. Sapienza Università di Roma, Politecnico di Torino" aria-describedby="e-uni"><p class="err" id="e-uni"></p></div>
           <div class="field"><label for="f-aiuto">In cosa puoi dare una mano <span class="opt">(facoltativo)</span></label><textarea id="f-aiuto" maxlength="600" rows="3" placeholder="Es. Scelta dell’università, primi colloqui, esperienza all’estero, interessi" aria-describedby="e-aiuto"></textarea><p class="err" id="e-aiuto"></p></div>
           <div class="field"><label for="f-linkedin">Profilo LinkedIn <span class="opt">(facoltativo)</span></label><input id="f-linkedin" type="url" inputmode="url" maxlength="200" placeholder="https://www.linkedin.com/in/…" aria-describedby="e-linkedin"><p class="err" id="e-linkedin"></p></div>
           <label class="check"><input type="checkbox" id="f-presenta"><span>Mostra la mia scheda agli altri iscritti maggiorenni nell’area riservata. Eventuali recapiti (incluso LinkedIn) si attivano dopo dal Profilo.</span></label>
@@ -993,7 +994,7 @@ const ENDPOINT = '/api/iscrizione';
       const data = {ruolo: r, maggiorenne: adult, nome: $('#f-nome').value.trim(), anno: $('#f-anno').value.trim(), email: $('#f-mail').value.trim()};
       data.sezione = $('#f-sez').value.trim().toUpperCase(); data.informativa = true; data.regole = true; data.aggiornamenti = $('#f-news').checked;
       if (r === 'studente') data.almeno14 = true;
-      if (adult) { data.settore = $('#f-settore').value.trim(); data.citta = $('#f-citta').value.trim(); data.aiuto = $('#f-aiuto').value.trim(); data.linkedin = $('#f-linkedin').value.trim(); data.presentabile = $('#f-presenta').checked; }
+      if (adult) { data.settore = $('#f-settore').value.trim(); data.citta = $('#f-citta').value.trim(); data.universita = $('#f-uni').value.trim(); data.aiuto = $('#f-aiuto').value.trim(); data.linkedin = $('#f-linkedin').value.trim(); data.presentabile = $('#f-presenta').checked; }
       data.sito_web = $('#f-sito').value;
       submit.setAttribute('aria-busy', 'true'); submitLabel.textContent = 'Invio in corso… ';
       try {
