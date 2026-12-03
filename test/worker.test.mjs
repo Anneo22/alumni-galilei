@@ -214,14 +214,14 @@ await t(async () => { const x = (await mkGoogleTok()).split('.'); const p = b64j
 
 // ---- Shared mock KV & HTTP helpers ----
 const mkKv = () => {
-  const map = new Map(), meta = new Map(); let puts = 0;
+  const map = new Map(), meta = new Map(), ttls = new Map(); let puts = 0;
   const kv = {
     get: async (k, type) => { const x = map.get(k); return x == null ? null : type === 'json' ? JSON.parse(x) : x; },
-    put: async (k, x, opts = {}) => { puts++; map.set(k, x); if (opts.metadata) meta.set(k, opts.metadata); else meta.delete(k); },
-    delete: async k => { map.delete(k); meta.delete(k); },
+    put: async (k, x, opts = {}) => { puts++; map.set(k, x); if (opts.metadata) meta.set(k, opts.metadata); else meta.delete(k); if (opts.expirationTtl) ttls.set(k, opts.expirationTtl); else ttls.delete(k); },
+    delete: async k => { map.delete(k); meta.delete(k); ttls.delete(k); },
     list: async ({prefix = ''} = {}) => ({keys: [...map.keys()].filter(k => k.startsWith(prefix)).map(name => ({name, metadata: meta.get(name)})), list_complete: true}),
   };
-  return {kv, map, meta, puts: () => puts};
+  return {kv, map, meta, ttls, puts: () => puts};
 };
 const mkLim = max => { const hits = new Map(); return {hits, limit: async ({key}) => { const c = (hits.get(key) || 0) + 1; hits.set(key, c); return {success: c <= max}; }}; };
 const ctx = {waitUntil: () => {}};
@@ -488,7 +488,7 @@ await t(async () => {
   const id = await A.createMember({MESSAGGI: kv}, {...v});
   map.set('ses:S1', id);
   const blocked = {...env, AREA: '1', MESSAGGI: kv, LIMITER: mkLim(5), AREA_LIMITER: mkLim(0)};
-  for (const p of ['/api/area/password', '/api/area/cancella', '/api/area/profilo', '/api/area/collabora', '/api/area/riautentica', '/api/area/sessioni/revoca', '/api/area/maggiorenne']) {
+  for (const p of ['/api/area/password', '/api/area/cancella', '/api/area/profilo', '/api/area/collabora', '/api/area/riautentica', '/api/area/sessioni/revoca', '/api/area/maggiorenne', '/api/area/telegram']) {
     const r = await W.default.fetch(req(p, {body: {}, cookie: 'S1'}), blocked, ctx);
     assert.equal(r.status, 429, p); assert.deepEqual(await r.json(), {ok: false, error: 'troppe'});
   }
@@ -757,12 +757,16 @@ await t(async () => {
   map.set('fail:m@x.it', '3');
   map.set(`aiuto:${id}`, '1');
   map.set(`mag:${id}`, '1');
+  map.set(`tg:${id}`, 'https://t.me/+DELME');
+  map.set(`tg:${otherId}`, 'https://t.me/+KEEP');
   await A.revoke(e, id);
   assert.equal(map.get(`m:${id}`), undefined);
   assert.equal(map.get('me:m@x.it'), undefined);
   assert.equal(map.get('fail:m@x.it'), undefined);
   assert.equal(map.get(`aiuto:${id}`), undefined);
   assert.equal(map.get(`mag:${id}`), undefined);
+  assert.equal(map.get(`tg:${id}`), undefined);
+  assert.equal(map.get(`tg:${otherId}`), 'https://t.me/+KEEP');
   assert.equal(map.get(`inv:${invTok}`), undefined);
   assert.equal(map.get('inv:LEGACY_INV'), undefined);
   assert.equal(map.get(`ses:${s1}`), undefined);
@@ -900,6 +904,168 @@ await t(async () => {
   assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s1}), e, ctx)).status, 200);
   assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s2}), e, ctx)).headers.get('Location'), '/accedi');
   assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s3}), e, ctx)).headers.get('Location'), '/accedi');
+});
+
+// ---- Self-service Telegram invite in reserved area (POST /api/area/telegram & Community UI) ----
+await t(async () => {
+  const {kv, map, meta, ttls, puts} = mkKv();
+  const baseEnv = {...env, AREA: '1', WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_BOT_TOKEN: 'BOTTOK', TELEGRAM_CHAT_ID: '-100123', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const adultId = await A.createMember(baseEnv, {...v, nome: 'Mario Rossi', email: 'm@x.it', presentabile: true});
+  const st18Id = await A.createMember(baseEnv, {...stAdult, nome: 'Chiara Bruno', email: 'c18@x.it'});
+  const minorId = await A.createMember(baseEnv, {...stMinor, nome: 'Luca Verdi', email: 'l16@x.it'});
+  const exMinId = await A.createMember(baseEnv, {...exMinor, nome: 'Nadia Neri', email: 'n17@x.it'});
+  const mkSes = (tok, id) => {
+    map.set(`ses:${tok}`, JSON.stringify({id, sid: tok, at: sampleTs, label: 'Browser', reauthAt: 0}));
+    map.set(`ses-of:${id}:${tok}`, tok);
+  };
+  mkSes('SA', adultId); mkSes('S18', st18Id); mkSes('SM', minorId); mkSes('SEM', exMinId);
+
+  // Unauthenticated -> 401
+  assert.equal((await W.default.fetch(req('/api/area/telegram', {body: {}}), baseEnv, ctx)).status, 401);
+  // Missing / foreign Origin -> 403
+  assert.equal((await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'SA', headers: {Origin: ''}}), baseEnv, ctx)).status, 403);
+  assert.equal((await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'SA', headers: {Origin: 'https://evil.example'}}), baseEnv, ctx)).status, 403);
+  // Minors (student and ex-student) -> 403
+  assert.equal((await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'SM'}), baseEnv, ctx)).status, 403);
+  assert.equal((await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'SEM'}), baseEnv, ctx)).status, 403);
+
+  // Bot not configured -> {ok:false, error:'telegram'}, Cache-Control: no-store, 0 KV writes
+  const pNoCfg = puts();
+  for (const noCfg of [{...baseEnv, TELEGRAM_BOT_TOKEN: ''}, {...baseEnv, TELEGRAM_CHAT_ID: ''}]) {
+    const r = await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'SA'}), noCfg, ctx);
+    assert.equal(r.status, 503);
+    assert.equal(r.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual(await r.json(), {ok: false, error: 'telegram'});
+  }
+  assert.equal(puts(), pNoCfg);
+
+  // Minting via mocked fetch: 24h expiry, member_limit 1, opaque label, cached in tg:<id> with 24h TTL, counts against kvBudget
+  const calls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (u, o) => {
+    const body = JSON.parse(o.body);
+    calls.push({u, body});
+    return {json: async () => ({ok: true, result: {invite_link: `https://t.me/+INV${calls.length}`}})};
+  };
+  try {
+    const tBefore = Math.floor(Date.now() / 1000);
+    const r1 = await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'SA'}), baseEnv, ctx);
+    const tAfter = Math.floor(Date.now() / 1000);
+    assert.equal(r1.status, 200);
+    assert.equal(r1.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual(await r1.json(), {ok: true, link: 'https://t.me/+INV1'});
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].u, /botBOTTOK\/createChatInviteLink$/);
+    assert.equal(calls[0].body.chat_id, '-100123');
+    assert.equal(calls[0].body.member_limit, 1);
+    assert.match(calls[0].body.name, /^inv-[0-9a-f]{8}$/);
+    assert.doesNotMatch(calls[0].body.name, /Mario|Rossi/i);
+    assert.ok(calls[0].body.expire_date >= tBefore + 86400 && calls[0].body.expire_date <= tAfter + 86400);
+    assert.equal(map.get(`tg:${adultId}`), 'https://t.me/+INV1');
+    assert.equal(ttls.get(`tg:${adultId}`), 86400);
+    assert.equal(meta.get(`tg:${adultId}`), undefined);
+    assert.equal(map.get(today()), '2');
+
+    // Second request within 24h returns the exact same link without minting or writing KV
+    const pCached = puts();
+    const r2 = await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'SA'}), baseEnv, ctx);
+    assert.equal(r2.status, 200);
+    assert.equal(r2.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual(await r2.json(), {ok: true, link: 'https://t.me/+INV1'});
+    assert.equal(calls.length, 1);
+    assert.equal(puts(), pCached);
+
+    // Exhausted kvBudget blocks minting for another adult (0 writes, 0 Telegram calls), while cached adult still gets link
+    map.set(today(), String(W.kvBudgetMax() - 1));
+    const pFull = puts();
+    const rLim = await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'S18'}), baseEnv, ctx);
+    assert.equal(rLim.status, 503);
+    assert.deepEqual(await rLim.json(), {ok: false, error: 'limite'});
+    assert.equal(calls.length, 1);
+    assert.equal(puts(), pFull);
+    assert.deepEqual(await (await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'SA'}), baseEnv, ctx)).json(), {ok: true, link: 'https://t.me/+INV1'});
+
+    // Adult student succeeds once budget allows
+    map.set(today(), '0');
+    const rSt18 = await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'S18'}), baseEnv, ctx);
+    assert.equal(rSt18.status, 200);
+    assert.deepEqual(await rSt18.json(), {ok: true, link: 'https://t.me/+INV2'});
+    assert.equal(calls.length, 2);
+
+    // Telegram API failure returns {ok:false, error:'telegram'} without committing kvBudget or caching
+    globalThis.fetch = async () => ({json: async () => ({ok: false})});
+    const thirdId = await A.createMember(baseEnv, {...v, nome: 'Paolo Verdi', email: 'p@x.it'});
+    mkSes('S3', thirdId);
+    const pFail = puts(), qFail = map.get(today());
+    const rFail = await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'S3'}), baseEnv, ctx);
+    assert.equal(rFail.status, 503);
+    assert.deepEqual(await rFail.json(), {ok: false, error: 'telegram'});
+    assert.equal(puts(), pFail);
+    assert.equal(map.get(today()), qFail);
+    assert.equal(map.get(`tg:${thirdId}`), undefined);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // DEV-only fake works when DEV='1' and TELEGRAM_BOT_TOKEN='dev-fake' without calling fetch
+  const devLink = await W.telegramInvite({DEV: '1', TELEGRAM_BOT_TOKEN: 'dev-fake', TELEGRAM_CHAT_ID: '-100'}, v, async () => { throw new Error('must not call network'); }, 86400);
+  assert.match(devLink, /^https:\/\/t\.me\/\+dev[0-9a-f]{8}$/);
+
+  // «Esci dalla rete» (/api/area/cancella) deletes tg:<memberId>
+  const mA = await kv.get(`m:${adultId}`, 'json');
+  mA.pw = await A.hashPassword('password uscita 123');
+  await kv.put(`m:${adultId}`, JSON.stringify(mA));
+  assert.equal((await W.default.fetch(req('/api/area/cancella', {body: {currentPw: 'password uscita 123'}, cookie: 'SA'}), baseEnv, ctx)).status, 200);
+  assert.equal(map.get(`tg:${adultId}`), undefined);
+  assert.equal(map.get(`tg:${st18Id}`), 'https://t.me/+INV2');
+});
+
+// ---- Area HTML: Telegram button visibility, CSP hashes, updated Community copy, minor isolation ----
+await t(async () => {
+  const {kv, map} = mkKv();
+  const baseEnv = {...env, AREA: '1', WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_BOT_TOKEN: 'BOTTOK', TELEGRAM_CHAT_ID: '-100123', MESSAGGI: kv};
+  const adultId = await A.createMember(baseEnv, {...v, presentabile: true});
+  const minorId = await A.createMember(baseEnv, {...stMinor, email: 'min@x.it', nome: 'Luca Verdi'});
+  map.set('ses:SA', adultId); map.set('ses:SM', minorId);
+
+  const checkCsp = async res => {
+    const csp = res.headers.get('Content-Security-Policy') || '';
+    const scriptDir = (csp.match(/script-src[^;]+/) || [''])[0];
+    assert.doesNotMatch(scriptDir, /'unsafe-inline'/);
+    const html = await res.text();
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+    assert.ok(scripts.length >= 2);
+    for (const s of scripts) {
+      const h = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))).toString('base64');
+      assert.ok(scriptDir.includes(`'sha256-${h}'`), 'CSP hash must match inline script');
+    }
+    return html;
+  };
+
+  // Adult with bot configured sees button, updated copy, Apri Telegram template with rel/target, and valid CSP hashes
+  const htmlAdult = await checkCsp(await W.default.fetch(req('/area', {method: 'GET', cookie: 'SA'}), baseEnv, ctx));
+  assert.match(htmlAdult, /id="tg-btn"[^>]*>Ottieni il tuo invito Telegram<\/button>/);
+  assert.match(htmlAdult, /id="tg-link"[^>]*rel="noopener noreferrer" target="_blank">Apri Telegram<\/a>/);
+  assert.match(htmlAdult, /Il link vale 24 ore e per una sola persona: non inoltrarlo\./);
+  assert.doesNotMatch(htmlAdult, /arriva nel benvenuto/i);
+  assert.doesNotMatch(htmlAdult, /\bgratis\b/i);
+  assert.match(htmlAdult, /href="https:\/\/chat\.whatsapp\.com\/X"[^>]*rel="noopener noreferrer"/);
+
+  // Adult with bot configured and no WhatsApp still sees Community section with Telegram button
+  const htmlTgOnly = await checkCsp(await W.default.fetch(req('/area', {method: 'GET', cookie: 'SA'}), {...baseEnv, WHATSAPP_URL: ''}, ctx));
+  assert.match(htmlTgOnly, /id="tg-btn"/);
+  assert.doesNotMatch(htmlTgOnly, /chat\.whatsapp\.com/);
+
+  // Adult when bot is NOT configured: button is hidden completely; copy no longer says «arriva nel benvenuto»; WhatsApp intact
+  const htmlNoBot = await checkCsp(await W.default.fetch(req('/area', {method: 'GET', cookie: 'SA'}), {...baseEnv, TELEGRAM_BOT_TOKEN: ''}, ctx));
+  assert.doesNotMatch(htmlNoBot, /id="tg-btn"|Ottieni il tuo invito Telegram/);
+  assert.doesNotMatch(htmlNoBot, /arriva nel benvenuto/i);
+  assert.match(htmlNoBot, /href="https:\/\/chat\.whatsapp\.com\/X"/);
+
+  // Minor NEVER sees Telegram button or /api/area/telegram, even when bot is configured; WhatsApp unchanged
+  const htmlMinor = await checkCsp(await W.default.fetch(req('/area', {method: 'GET', cookie: 'SM'}), baseEnv, ctx));
+  assert.doesNotMatch(htmlMinor, /id="tg-btn"|Ottieni il tuo invito Telegram|\/api\/area\/telegram|Apri Telegram/);
+  assert.match(htmlMinor, /href="https:\/\/chat\.whatsapp\.com\/X"[^>]*rel="noopener noreferrer"/);
 });
 
 console.log(`${n} checks pass`);

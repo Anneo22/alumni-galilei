@@ -5,7 +5,7 @@
 //
 // KV keys (binding MESSAGGI):
 //   m:<id>    member record; its metadata carries the public card (for visible adults only), so the directory is one list() call
-//   me:<email> -> id      inv:<token> -> id (30 days)      ses:<token> -> JSON session (30 days)      ses-of:<id>:<sid> -> token (30 days)      ch:<challenge> (5 minutes)
+//   me:<email> -> id      inv:<token> -> id (30 days)      ses:<token> -> JSON session (30 days)      ses-of:<id>:<sid> -> token (30 days)      ch:<challenge> (5 minutes)      tg:<id> -> invite link (24 hours)
 // Password: PBKDF2-SHA256, 100,000 iterations (the Workers maximum), per-member salt; 10 failed tries lock for 15 minutes.
 // Google: shown only when GOOGLE_CLIENT_ID is set; ID token is verified on the server against Google's keys,
 // and lets in only an approved member with that same verified email.
@@ -399,6 +399,7 @@ export async function revoke(env, id) {
   await env.MESSAGGI.delete(`fail:${m.v.email}`);
   await env.MESSAGGI.delete(`aiuto:${id}`);
   await env.MESSAGGI.delete(`mag:${id}`);
+  await env.MESSAGGI.delete(`tg:${id}`);
   await env.MESSAGGI.delete(`m:${id}`);
   await env.MESSAGGI.delete(`me:${m.v.email}`);
   return true;  // any remaining open session dies at the next request because m:<id> no longer exists
@@ -635,6 +636,8 @@ input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 .badge{display:inline-block;padding:2px 7px;border-radius:6px;background:color-mix(in srgb,var(--g) 22%,transparent);color:var(--i);font:600 .75rem Commissioner,system-ui,sans-serif;margin-left:6px}
 .reauth-box{border:1px solid var(--r);border-radius:8px;padding:14px;background:var(--p);margin-bottom:14px}
 .reauth-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.comm-acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.comm-acts .b,.tg-out .b{padding:10px 20px;text-align:center;max-width:100%}
+.tg-out{margin-top:16px;padding:14px;border:1px solid var(--r);border-radius:8px;background:var(--p)}.tg-out .hint{margin-top:8px}
 .id-bar{display:flex;align-items:center;gap:14px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--r)}
 .net{display:block;width:100%;height:auto;color:var(--g);overflow:visible}
 .net line{stroke:currentColor;stroke-opacity:.7;stroke-width:1;vector-effect:non-scaling-stroke}.net line.open{stroke-dasharray:2 5;stroke-opacity:.65}
@@ -777,8 +780,8 @@ function cardMeta(c) {
   return [c.a && `Diploma ${c.a}`, c.s, c.set, c.cit].filter(Boolean).join(' · ') || 'Fondatore';
 }
 
-function areaPage(me, cards, wa = '') {
-  const adult = isAdult(me), v = me.v;
+function areaPage(me, cards, wa = '', hasTg = false) {
+  const adult = isAdult(me), v = me.v, showTg = adult && Boolean(hasTg);
   const years = [...new Set(cards.filter(({c}) => c.r !== 'st' && c.a).map(({c}) => String(c.a)))].sort((a, b) => Number(b) - Number(a));
   const sections = [...new Set(cards.map(({c}) => c.s).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
   const cities = [...new Set(cards.map(({c}) => c.cit).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
@@ -801,12 +804,22 @@ function areaPage(me, cards, wa = '') {
     : '<p class="empty">Nessuno ha ancora reso visibile la propria scheda. Puoi attivare la tua da <a href="/area/profilo">Profilo</a>.</p>';
 
   const hello = text => `<section class="hello"><div><h1>Ciao ${esc(first(v.nome))}</h1>${text}</div><svg class="net" id="net-you" viewBox="0 0 360 170" aria-hidden="true"></svg></section>`;
-  const waSection = wa ? `<section class="part"><header><h2>Community</h2><p>Lo spazio condiviso della rete.</p></header><div><div class="box"><p>${adult ? 'La community WhatsApp è aperta a tutta la rete dai 14 anni; il gruppo Telegram è riservato ai maggiorenni (il link personale arriva nel benvenuto). Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare ai gruppi.' : 'La community WhatsApp della rete è aperta a tutti gli iscritti dai 14 anni. Nel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono; prima di entrare leggi le <a href="/regole">regole della community</a>.'}</p><a class="b" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">Entra nella community WhatsApp</a></div></div></section>` : '';
+  const commText = adult
+    ? (wa && showTg
+      ? 'La community WhatsApp è aperta a tutta la rete dai 14 anni; il gruppo Telegram è riservato ai maggiorenni e puoi ottenere qui il tuo invito personale. Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare ai gruppi.'
+      : wa
+        ? 'La community WhatsApp è aperta a tutta la rete dai 14 anni; il gruppo Telegram è riservato ai maggiorenni. Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare ai gruppi.'
+        : 'Il gruppo Telegram è riservato ai maggiorenni: puoi ottenere qui il tuo invito personale. Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare.')
+    : 'La community WhatsApp della rete è aperta a tutti gli iscritti dai 14 anni. Nel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono; prima di entrare leggi le <a href="/regole">regole della community</a>.';
+  const commBody = adult
+    ? `<div class="comm-acts" id="comm-acts">${wa ? `<a class="b" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">Entra nella community WhatsApp</a>` : ''}${showTg ? `<button type="button" class="b${wa ? ' ghost' : ''}" id="tg-btn">Ottieni il tuo invito Telegram</button>` : ''}</div>${showTg ? '<div class="tg-out" id="tg-out" aria-live="polite" hidden><a class="b" id="tg-link" href="https://t.me/" rel="noopener noreferrer" target="_blank">Apri Telegram</a><p class="hint">Il link vale 24 ore e per una sola persona: non inoltrarlo.</p></div><p class="st" id="st-tg" role="status"></p>' : ''}`
+    : `<a class="b" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">Entra nella community WhatsApp</a>`;
+  const commSection = (wa || showTg) ? `<section class="part"><header><h2>Community</h2><p>Lo spazio condiviso della rete.</p></header><div><div class="box"><p>${commText}</p>${commBody}</div></div></section>` : '';
 
   const main = adult ? `${HATCH}${hello(`<p>Scopri gli iscritti maggiorenni che hanno scelto di condividere la propria scheda e scrivi direttamente a chi ha reso disponibile un recapito.${!me.visibile ? ' La tua scheda è nascosta: puoi gestirla da <a href="/area/profilo">Profilo</a>.' : ''}</p>`)}
-${figs}${waSection}
+${figs}${commSection}
 <section class="part"><header><h2>Collabora</h2><p>Stiamo formando il gruppo che guiderà l’associazione. Puoi candidarti, o dirci in che altro modo vuoi dare una mano.</p></header><div><form class="box" id="col"><label class="check"><input type="checkbox" id="c-board"><span>Mi candido per il gruppo che guiderà l’associazione</span></label><label for="c-come">Come vorresti contribuire</label><textarea id="c-come" maxlength="1500" rows="3"></textarea><button class="b" style="margin-top:18px">Invia</button><p class="st" id="st-col" role="status"></p></form></div></section>`
-    : `${hello('<p>Qui trovi notizie, inviti alle iniziative e l’accesso alla community WhatsApp. Finché sei minorenne non compari nella directory e non vedi le schede degli altri iscritti.</p><p class="empty">Ancora nessuna iniziativa in programma. Ti avvisiamo noi.</p>')}${waSection}`;
+    : `${hello('<p>Qui trovi notizie, inviti alle iniziative e l’accesso alla community WhatsApp. Finché sei minorenne non compari nella directory e non vedi le schede degli altri iscritti.</p><p class="empty">Ancora nessuna iniziativa in programma. Ti avvisiamo noi.</p>')}${commSection}`;
 
   const adultScript = `
 const norm=s=>String(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().trim();
@@ -830,7 +843,22 @@ if(grid){
   rst.addEventListener('click',clear);if(er)er.addEventListener('click',clear);
   grid.addEventListener('click',e=>{const self=e.target.closest('.fig-me');if(!self||e.target.closest('a,button'))return;location.href=self.dataset.self});
 }
-document.getElementById('col').onsubmit=async e=>{e.preventDefault();const st=document.getElementById('st-col');try{await post('/api/area/collabora',{board:document.getElementById('c-board').checked,come:document.getElementById('c-come').value});e.target.querySelectorAll('input,textarea,button').forEach(x=>x.disabled=true);st.textContent='Grazie. Ti scriviamo presto per conoscerci.'}catch(x){st.textContent='Non è partita. Riprova tra un minuto.'}};`;
+document.getElementById('col').onsubmit=async e=>{e.preventDefault();const st=document.getElementById('st-col');try{await post('/api/area/collabora',{board:document.getElementById('c-board').checked,come:document.getElementById('c-come').value});e.target.querySelectorAll('input,textarea,button').forEach(x=>x.disabled=true);st.textContent='Grazie. Ti scriviamo presto per conoscerci.'}catch(x){st.textContent='Non è partita. Riprova tra un minuto.'}};
+const tgBtn=document.getElementById('tg-btn');
+if(tgBtn){
+  const tgOut=document.getElementById('tg-out'),tgLink=document.getElementById('tg-link'),stTg=document.getElementById('st-tg'),acts=document.getElementById('comm-acts');
+  tgBtn.onclick=async()=>{
+    stTg.textContent='';tgBtn.disabled=true;tgBtn.setAttribute('aria-busy','true');
+    try{
+      const r=await post('/api/area/telegram',{});
+      if(!r||!r.ok||typeof r.link!=='string'||!/^https:\\/\\/t\\.me\\//.test(r.link))throw new Error('telegram');
+      tgLink.href=r.link;tgBtn.hidden=true;if(acts&&!acts.querySelector('a'))acts.hidden=true;tgOut.hidden=false;
+    }catch(x){
+      tgBtn.disabled=false;tgBtn.removeAttribute('aria-busy');
+      stTg.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':x.message==='limite'?'Servizio momentaneamente occupato: riprova più tardi.':x.message==='telegram'?'L’invito Telegram non è disponibile al momento. Riprova più tardi o scrivici.':'Non è stato possibile creare l’invito. Riprova tra un minuto.';
+    }
+  };
+}`;
 
   return shell('Area riservata', {nav: accountNav(me, 'area'), main}, {wide: true, home: '/area', nets: YOUJS, script: adult ? adultScript : ''});
 }
@@ -1087,7 +1115,7 @@ export async function handle(request, env, ctx, url, deps) {
       do { const l = await env.MESSAGGI.list({prefix: 'm:', cursor}); for (const k of l.keys) if (k.metadata) cards.push({id: k.name.slice(2), c: k.metadata}); cursor = l.list_complete ? undefined : l.cursor; } while (cursor);
       cards.sort((a, b) => (a.id === me.id) - (b.id === me.id) || a.c.n.localeCompare(b.c.n, 'it'));
     }
-    return areaPage(me, cards, env.WHATSAPP_URL);
+    return areaPage(me, cards, env.WHATSAPP_URL, Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID));
   }
   if (p === '/area/profilo') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
@@ -1348,6 +1376,22 @@ export async function handle(request, env, ctx, url, deps) {
     delete me.contattoVisibile;
     await saveMember(env, me);
     return json({ok: true});
+  }
+
+  if (p === '/api/area/telegram') {
+    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || !deps.telegramInvite) {
+      return json({ok: false, error: 'telegram'}, 503);
+    }
+    const tgKey = `tg:${me.id}`;
+    const existing = await env.MESSAGGI.get(tgKey);
+    if (existing) return json({ok: true, link: existing});
+    const b = deps.kvBudget ? await deps.kvBudget(env, 2) : {ok: true, commit: async () => {}};
+    if (!b.ok) return b.error;
+    const tgLink = await deps.telegramInvite(env, {...me.v, maggiorenne: true}, undefined, DAY);
+    if (!tgLink) return json({ok: false, error: 'telegram'}, 503);
+    await env.MESSAGGI.put(tgKey, tgLink, {expirationTtl: DAY});
+    await b.commit();
+    return json({ok: true, link: tgLink});
   }
 
   if (p === '/api/area/collabora') {

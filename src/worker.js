@@ -126,13 +126,15 @@ export function profileRows(v) {
 }
 
 // Telegram: with the association bot set up (TELEGRAM_BOT_TOKEN secret, TELEGRAM_CHAT_ID var; the bot is a group admin
-// allowed to invite), approving a verified adult creates a personal invite link for one person only, valid 30 days.
-export async function telegramInvite(env, v, fetcher = fetch) {
+// allowed to invite), creating a personal invite link for a verified adult sets member_limit 1 and an opaque label
+// (default 30 days in welcome emails; 24 hours from the reserved area).
+export async function telegramInvite(env, v, fetcher = fetch, ttl = 30 * DAY) {
   if (!isAdultV(v) || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return '';
+  if (env.DEV === '1' && env.TELEGRAM_BOT_TOKEN === 'dev-fake') return `https://t.me/+dev${crypto.randomUUID().slice(0, 8)}`;
   try {
     const label = `inv-${crypto.randomUUID().slice(0, 8)}`;
     const r = await fetcher(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/createChatInviteLink`, {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({chat_id: env.TELEGRAM_CHAT_ID, name: label, member_limit: 1, expire_date: Math.floor(Date.now() / 1000) + 30 * DAY})});
+      body: JSON.stringify({chat_id: env.TELEGRAM_CHAT_ID, name: label, member_limit: 1, expire_date: Math.floor(Date.now() / 1000) + ttl})});
     const j = await r.json(); return j.ok ? j.result.invite_link : '';
   } catch { return ''; }
 }
@@ -418,7 +420,7 @@ export default {
     if (p === '/api/accesso') return accesso(request, env, url);
     if (env.AREA === '1') {
       if (p === '/api/dev/seed' && env.DEV === '1') { await area.seed(env); return json({ok: true}); }
-      const r = await area.handle(request, env, ctx, url, {readJson, queue, mails, LINKEDIN, link, kvBudget});
+      const r = await area.handle(request, env, ctx, url, {readJson, queue, mails, LINKEDIN, link, kvBudget, telegramInvite});
       if (r) return r;
     }
     if (p === '/api/segnalazione') return segnalazione(request, env, ctx);
