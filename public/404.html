@@ -1,0 +1,27 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pagina non trovata · Alumni Galilei · Potenza</title><meta name="robots" content="noindex"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>@font-face{font-family:Garamond;src:url(/fonts/wm-ebg.woff2) format("woff2");font-display:swap}
+:root{color-scheme:light dark;--paper:#F6F3EC;--ink:#17222A;--quiet:#56616A;--act:#1C5D78;--on:#fff}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#11191E;--ink:#E8E4DC;--quiet:#A2ABB0;--act:#E3B54A;--on:#17222A}}
+:root[data-theme=dark]{color-scheme:dark;--paper:#11191E;--ink:#E8E4DC;--quiet:#A2ABB0;--act:#E3B54A;--on:#17222A}:root[data-theme=light]{color-scheme:light}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:var(--paper);color:var(--ink);font:400 1.0625rem/1.6 Georgia,serif;text-align:center;padding:24px;box-sizing:border-box}
+img{width:96px;height:96px}h1{font:500 2.4rem/1.1 Garamond,Georgia,serif;margin:18px 0 8px}p{color:var(--quiet);margin:0 0 24px}
+a{display:inline-flex;align-items:center;min-height:46px;padding:0 18px;border-radius:6px;background:var(--act);color:var(--on);font:600 1rem system-ui,sans-serif;text-decoration:none}
+@view-transition{navigation:auto}
+.vt-mark{view-transition-name:ag-mark;view-transition-class:ag-frame}.vt-name{view-transition-name:ag-name;view-transition-class:ag-frame}
+@media(prefers-reduced-motion:no-preference){
+::view-transition-group(root),::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-old(root),::view-transition-old(*):only-child{display:none}
+::view-transition-new(*):only-child{animation:none}
+::view-transition-group(.ag-frame){animation-duration:520ms;animation-delay:25ms;animation-timing-function:cubic-bezier(.45,0,.55,1)}
+html[data-vt-back]::view-transition-group(.ag-frame),html[data-page=home]::view-transition-group(.ag-frame){animation-duration:700ms;animation-delay:40ms}
+html[data-vt-swap]::view-transition-old(ag-name){animation-name:ag-name-out}html[data-vt-swap]::view-transition-new(ag-name){animation-name:ag-name-in}
+@keyframes ag-name-out{30%,to{opacity:0}}@keyframes ag-name-in{0%,55%{opacity:0}to{opacity:1}}}
+@media(prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}</style><script>try{const t=localStorage.getItem('alumni-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}
+(()=>{const d=document.documentElement;let done;window.agTurn=new Promise(r=>done=r);if(!('onpagereveal' in window)){done();return}
+const names=()=>document.querySelectorAll('.vt-mark,.vt-name'),off=e=>{const r=e.getBoundingClientRect();return r.bottom<0||r.top>innerHeight};
+addEventListener('pageswap',e=>{if(e.viewTransition)names().forEach(n=>{if(off(n))n.style.viewTransitionName='none'})});
+addEventListener('pagereveal',e=>{const t=e.viewTransition;names().forEach(n=>n.style.viewTransitionName='');if(!t){done();return}
+const a=window.navigation&&navigation.activation,legal=u=>['privacy','cookie','regole','segnalazioni'].includes(new URL(u,location.href).pathname.slice(1).replace('.html',''));if(a&&a.navigationType==='traverse')d.dataset.vtBack='';if(a&&a.from&&legal(a.from.url)!==legal(location.href))d.dataset.vtSwap='';names().forEach(n=>{if(off(n))n.style.viewTransitionName='none'});
+t.finished.finally(()=>{delete d.dataset.vtBack;delete d.dataset.vtSwap;names().forEach(n=>n.style.viewTransitionName='');done()})})})()</script></head>
+<body><main><img class="vt-mark" src="/mark.svg" alt="AG · Alumni Galilei"><h1>Questa pagina non c’è</h1><p>Forse il link è sbagliato o la pagina è stata spostata.</p><a href="/">Torna al sito</a></main></body></html>

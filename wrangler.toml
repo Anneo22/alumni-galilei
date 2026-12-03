@@ -1,0 +1,61 @@
+# AG · Alumni Galilei: site + sign-up and report endpoints, on alumnigalileipz.org.
+# Deploy from this folder: npx wrangler deploy
+name = "alumni-galilei"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+routes = [
+  { pattern = "alumnigalileipz.org", custom_domain = true },
+  { pattern = "www.alumnigalileipz.org", custom_domain = true },
+]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/accedi", "/attiva", "/area", "/esci", "/fondatori"]  # the rest: reserved area and founders
+html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"
+
+[vars]
+TO = "alumnigalileipz@gmail.com"
+# Group invite links, written into the welcome message the founders send once set.
+# WHATSAPP_URL is a secret (the invite link is private): npx wrangler secret put WHATSAPP_URL
+# WhatsApp: the network's group inside the community «Alumni Galilei · Potenza», for everyone from 14.
+# Admin approval on; only admins add members, groups or change settings. Joining the group also joins the community.
+TELEGRAM_URL = ""
+# Telegram group id; with the TELEGRAM_BOT_TOKEN secret, each approved adult gets a personal one-use invite link.
+TELEGRAM_CHAT_ID = "-1005607554704"
+# Reserved area (src/area.js): on. Google sign-in appears once GOOGLE_CLIENT_ID (a public OAuth web client ID) is set.
+AREA = "1"
+# Client del progetto Google Cloud «alumni-galilei» (account dell'associazione), app «In produzione» dal 3 dicembre: solo email e profilo, nessuna verifica Google.
+GOOGLE_CLIENT_ID = "1025279133657-lorub2s9vp7oqsd3u0ea5vf5mgg6udvo.apps.googleusercontent.com"
+# SIGN_KEY (secret) signs the Approva / Rifiuta links: npx wrangler secret put SIGN_KEY
+
+# Pending requests (until the decision, 60 days at most) and unsent emails (7 days).
+[[kv_namespaces]]
+binding = "MESSAGGI"
+id = "72fa927f7f17469c84ef342d1d2b77b2"
+
+# Email goes only to the association inbox, a verified Email Routing destination: free on every plan, outside every quota.
+[[send_email]]
+name = "MAIL"
+destination_address = "alumnigalileipz@gmail.com"
+allowed_sender_addresses = ["ciao@alumnigalileipz.org"]
+
+# At most 5 messages or auth attempts a minute from one connection; counted in memory, never stored.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1701"
+simple = { limit = 5, period = 60 }
+
+# At most 30 signed-in or founder actions a minute from one connection.
+[[ratelimits]]
+name = "AREA_LIMITER"
+namespace_id = "1702"
+simple = { limit = 30, period = 60 }
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+# No request logs.
+[observability]
+enabled = false

@@ -1,0 +1,387 @@
+// Alumni Galilei · Potenza: the site (public/) plus the forms.
+//
+//   POST /api/iscrizione    sign-up: stored until the founders decide, and an email to the association inbox with Approva / Rifiuta
+//   GET|POST /api/esito     the founders' decision: the request is deleted and the page prepares the welcome (or the refusal)
+//                           as a ready-written Gmail message, which they send themselves from the association inbox
+//   POST /api/collabora     only while the area is off; with it on, candidatures come from signed-in members (area.js)
+//   POST /api/segnalazione  report (can be anonymous): email to the inbox
+//
+// Email goes ONLY to the association inbox, a verified Email Routing destination: free and outside every quota.
+// Nothing is emailed to the people who write. Every email waits in KV until it leaves; the cron retries.
+// No logs. Cookies: none on the public site; with the reserved area on (AREA = "1", prototype), one session cookie
+// for signed-in members. Area routes and passkeys: src/area.js.
+import {EmailMessage} from 'cloudflare:email';
+import * as area from './area.js';
+
+const SITE = 'https://alumnigalileipz.org';
+const ORIGINS = [SITE, 'https://www.alumnigalileipz.org'];
+const FROM_ADDR = 'ciao@alumnigalileipz.org';
+const FROM = `Alumni Galilei <${FROM_ADDR}>`;
+const MAX_BODY = 8000;
+const DAY = 24 * 3600;
+const PENDING_TTL = 60 * DAY, OUTBOX_TTL = 7 * DAY;
+export const KV_BUDGET = 600;
+
+const str = (v, max) => String(v ?? '').trim().slice(0, max + 1);
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const LINKEDIN = /^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[A-Za-z0-9\-_%]+\/?$/;
+
+export function validate(d, now = new Date()) {
+  const errors = [];
+  if (typeof d !== 'object' || d === null) return ['body'];
+  const ruolo = String(d.ruolo ?? 'ex');
+  const nome = str(d.nome, 120), anno = str(d.anno, 4), sezione = str(d.sezione, 2).toUpperCase(), email = str(d.email, 200);
+  if (!['ex', 'studente'].includes(ruolo)) errors.push('ruolo');  // teachers excluded for now
+  if (nome.length < 3 || nome.length > 120 || !/\s/.test(nome)) errors.push('nome');
+  const y = Number(anno), year = now.getFullYear();
+  const [lo, hi] = ruolo === 'studente' ? [year - 6, year] : [1950, year];  // students: year they started
+  if (!/^\d{4}$/.test(anno) || y < lo || y > hi) errors.push('anno');
+  if (!/^[A-Z]{1,2}$/.test(sezione)) errors.push('sezione');
+  if (email.length > 200 || !EMAIL.test(email)) errors.push('email');
+  if (ruolo === 'studente' && d.almeno14 !== true) errors.push('almeno14');  // art. 2-quinquies Codice privacy
+  if (d.informativa !== true) errors.push('informativa');
+  if (d.regole !== true) errors.push('regole');
+  const profilo = {};
+  if (ruolo === 'ex') {  // optional profile, adults only
+    const settore = str(d.settore, 120), aiuto = str(d.aiuto, 600), linkedin = str(d.linkedin, 200);
+    if (settore.length > 120) errors.push('settore');
+    if (aiuto.length > 600) errors.push('aiuto');
+    if (linkedin && !LINKEDIN.test(linkedin)) errors.push('linkedin');
+    if (settore) profilo.settore = settore;
+    if (aiuto) profilo.aiuto = aiuto;
+    if (linkedin) profilo.linkedin = linkedin;
+    if (d.presentabile === true) profilo.presentabile = true;
+  }
+  if (errors.length) return errors;
+  return {ruolo, nome, anno: y, sezione, email: email.toLowerCase(), aggiornamenti: d.aggiornamenti === true, ...profilo};
+}
+
+export function validateSegnalazione(d) {
+  if (typeof d !== 'object' || d === null) return ['body'];
+  const errors = [], messaggio = str(d.messaggio, 4000), contatto = str(d.contatto, 200), nome = str(d.nome, 120);
+  if (messaggio.length < 10 || messaggio.length > 4000) errors.push('messaggio');
+  if (contatto && !EMAIL.test(contatto)) errors.push('contatto');
+  if (nome.length > 120) errors.push('nome');
+  if (errors.length) return errors;
+  return {messaggio, ...(contatto && {contatto: contatto.toLowerCase()}), ...(nome && {nome})};
+}
+
+export function validateCollabora(d) {
+  if (typeof d !== 'object' || d === null) return ['body'];
+  const errors = [], nome = str(d.nome, 120), email = str(d.email, 200), come = str(d.come, 1500);
+  if (nome.length < 3 || nome.length > 120 || !/\s/.test(nome)) errors.push('nome');
+  if (email.length > 200 || !EMAIL.test(email)) errors.push('email');
+  if (come.length > 1500) errors.push('come');
+  if (errors.length) return errors;
+  return {nome, email: email.toLowerCase(), ...(come && {come})};
+}
+
+// ---- signed links (HMAC-SHA256, key in the SIGN_KEY secret) ----
+const enc = new TextEncoder();
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+async function sign(env, text) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(env.SIGN_KEY), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, enc.encode(text))).slice(0, 32);
+}
+async function verified(env, text, sig) {
+  if (!sig || sig.length !== 32) return false;
+  const good = await sign(env, text);
+  let diff = 0; for (let i = 0; i < 32; i++) diff |= good.charCodeAt(i) ^ sig.charCodeAt(i);
+  return diff === 0;
+}
+export async function link(env, path, params) {
+  const text = Object.entries(params).map(([k, v]) => `${k}=${v}`).join('&');
+  return `${SITE}${path}?${Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}&s=${await sign(env, path + '?' + text)}`;
+}
+
+// ---- words ----
+const RUOLO = {ex: 'Ex studente', studente: 'Studente'};
+const first = nome => nome.split(/\s+/)[0];
+const when = iso => new Date(iso).toLocaleString('it-IT', {timeZone: 'Europe/Rome', dateStyle: 'long', timeStyle: 'short'});
+const FIRMA = '\n\nEmanuele e Vito\nAlumni Galilei · Potenza\nalumnigalileipz.org';
+const annoLabel = v => v.ruolo === 'studente' ? 'Ha iniziato nel' : 'Diploma';
+
+export function profileRows(v) {
+  return [
+    ['Email', v.email],
+    v.ruolo === 'studente' ? ['Età', 'almeno 14 anni (dichiarato): notizie, inviti e community WhatsApp; niente Telegram, schede o presentazioni'] : null,
+    ['Aggiornamenti', v.aggiornamenti ? 'sì' : 'no'],
+    v.settore ? ['Di cosa si occupa', v.settore] : null,
+    v.aiuto ? ['Come può aiutare', v.aiuto] : null,
+    v.linkedin ? ['LinkedIn', v.linkedin] : null,
+    v.ruolo === 'ex' ? ['Presentabile', v.presentabile ? 'sì, chiedendogli prima di dare il contatto' : 'no'] : null,
+  ].filter(Boolean);
+}
+
+// Telegram: with the association bot set up (TELEGRAM_BOT_TOKEN secret, TELEGRAM_CHAT_ID var; the bot is a group admin
+// allowed to invite), approving an adult creates a personal invite link for one person only, valid 30 days.
+export async function telegramInvite(env, v, fetcher = fetch) {
+  if (v.ruolo !== 'ex' || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return '';
+  try {
+    const r = await fetcher(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/createChatInviteLink`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({chat_id: env.TELEGRAM_CHAT_ID, name: v.nome.slice(0, 32), member_limit: 1, expire_date: Math.floor(Date.now() / 1000) + 30 * DAY})});
+    const j = await r.json(); return j.ok ? j.result.invite_link : '';
+  } catch { return ''; }
+}
+
+// The ready-written messages the founders send themselves, from the association inbox.
+export function welcome(v, env, invito, telegram = '') {
+  const tg = telegram || env.TELEGRAM_URL;
+  const gruppi = [env.WHATSAPP_URL && `WhatsApp: ${env.WHATSAPP_URL}`, tg && `Telegram: ${tg}${telegram ? ' (link personale, vale per una persona)' : ''}`].filter(Boolean);
+  // WhatsApp is the whole network's community, students from 14 included; Telegram stays adults only (its EU minimum age is 18).
+  const numero = '\nNel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono.';
+  const dentro = v.ruolo === 'studente'
+    ? `Da studente riceverai da noi notizie e inviti alle iniziative.${env.WHATSAPP_URL ? `\n\nEcco la community WhatsApp della rete, aperta a tutti dai 14 anni: ${env.WHATSAPP_URL}${numero}\nPrima di entrare leggi le regole: ${SITE}/regole` : ''}`
+    : gruppi.length ? `Ecco i gruppi della rete:\n${gruppi.join('\n')}\n\nPrima di entrare leggi le regole: ${SITE}/regole` : `Ti mandiamo il link dei gruppi appena aprono.`;
+  return {to: v.email, subject: 'Benvenuto nella rete del Galilei',
+    body: `Ciao ${first(v.nome)},\n\nla tua iscrizione è confermata. ${dentro}${invito ? `\n\nEntra nell’area riservata da qui: ${invito}\nIl link vale una volta sola, per 30 giorni: ti chiede di creare una chiave d’accesso (impronta, viso o codice del telefono) o una password. Poi entri sempre da ${SITE}/accedi` : ''}\n\nSe vuoi uscire dalla rete o cancellare i tuoi dati, rispondi a questa email.${FIRMA}`};
+}
+export const refusal = v => ({to: v.email, subject: 'La tua richiesta ad Alumni Galilei',
+  body: `Ciao ${first(v.nome)},\n\nnon siamo riusciti a verificare che tu abbia frequentato il Galilei, quindi per ora non possiamo confermare l'iscrizione. Se pensi sia un errore, rispondi a questa email.\n\nAbbiamo cancellato i dati della richiesta.${FIRMA}`});
+export const reachOut = v => ({to: v.email, subject: 'Collaborare con Alumni Galilei', body: `Ciao ${first(v.nome)},\n\ngrazie per esserti fatto avanti.${FIRMA}`});
+
+// Gmail opens a new message already written, in the association account; mailto is the fallback for any other app.
+export const gmail = (m, account) => `https://mail.google.com/mail/?authuser=${encodeURIComponent(account)}&view=cm&fs=1&to=${encodeURIComponent(m.to)}&su=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
+export const mailto = m => `mailto:${m.to}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
+
+// ---- the email frame: logo, heading, details, at most two buttons, a quiet foot ----
+const C = {paper: '#F6F3EC', card: '#FFFDF9', ink: '#17222A', quiet: '#56616A', rule: '#DCD6CA', petrol: '#1C5D78', onPetrol: '#FFFDF9'};
+const D = {paper: '#11191E', card: '#18232A', ink: '#E8E4DC', quiet: '#A2ABB0', rule: '#26333A', gold: '#E3B54A', onGold: '#11191E'};
+const SERIF = "Georgia,'Times New Roman',serif", SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+export const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+
+export function letter({title, preview, lead, rows = [], text, buttons = [], foot}) {
+  const table = rows.length ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;margin:22px 0 0">` +
+    rows.map(([k, v]) => `<tr><td class="q r" valign="top" style="padding:9px 14px 9px 0;border-top:1px solid ${C.rule};font:600 13px/1.4 ${SANS};color:${C.quiet};white-space:nowrap">${esc(k)}</td>` +
+      `<td class="i r" valign="top" style="padding:9px 0;border-top:1px solid ${C.rule};font:400 15px/1.45 ${SANS};color:${C.ink};word-break:break-word">${esc(v)}</td></tr>`).join('') + '</table>' : '';
+  const quote = text ? `<div class="i qb" style="margin:22px 0 0;padding:14px 16px;border-left:3px solid ${C.petrol};background:${C.paper};font:400 15px/1.55 ${SANS};color:${C.ink};white-space:pre-wrap">${esc(text)}</div>` : '';
+  const btn = (b, i) => i === 0
+    ? `<td class="bp" bgcolor="${C.petrol}" style="border-radius:6px;background:${C.petrol}"><a class="bpt" href="${esc(b.href)}" style="display:inline-block;padding:12px 22px;font:700 15px/1.2 ${SANS};color:${C.onPetrol};text-decoration:none">${esc(b.label)}</a></td>`
+    : `<td width="10"></td><td class="bs" style="border-radius:6px;border:1px solid ${C.quiet}"><a class="i" href="${esc(b.href)}" style="display:inline-block;padding:11px 21px;font:700 15px/1.2 ${SANS};color:${C.ink};text-decoration:none">${esc(b.label)}</a></td>`;
+  const actions = buttons.length ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:26px 0 0"><tr>${buttons.map(btn).join('')}</tr></table>` : '';
+  return `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${esc(title)}</title>` +
+    `<style>:root{color-scheme:light dark}a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important}` +
+    `@media (prefers-color-scheme:dark){.g{background:${D.paper}!important}.k{background:${D.card}!important;border-color:${D.rule}!important}.i{color:${D.ink}!important}.q{color:${D.quiet}!important}.r{border-color:${D.rule}!important}` +
+    `.bp{background:${D.gold}!important}.bpt{color:${D.onGold}!important}.bs{border-color:${D.quiet}!important}.qb{background:${D.paper}!important;border-left-color:${D.gold}!important}}</style></head>` +
+    `<body class="g" style="margin:0;padding:0;background:${C.paper}">` +
+    `<div style="display:none;max-height:0;overflow:hidden;font-size:1px;line-height:1px;color:${C.paper}">${esc(preview)}</div>` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="g" bgcolor="${C.paper}" style="background:${C.paper}"><tr><td align="center" style="padding:20px 12px 28px">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">` +
+    `<tr><td style="padding:0 0 16px"><img src="${SITE}/mail/logo.png?v=b2" width="260" height="70" alt="Alumni Galilei" style="display:block;border:0;width:260px;height:70px;border-radius:12px;background:#F6F3EC;font:600 20px ${SERIF};color:#17222A"></td></tr>` +
+    `<tr><td class="k" bgcolor="${C.card}" style="background:${C.card};border:1px solid ${C.rule};border-radius:10px;padding:28px 26px">` +
+    `<h1 class="i" style="margin:0;font:600 25px/1.2 ${SERIF};letter-spacing:-.01em;color:${C.ink}">${esc(title)}</h1>` +
+    (lead ? `<p class="q" style="margin:8px 0 0;font:400 15px/1.5 ${SANS};color:${C.quiet}">${esc(lead)}</p>` : '') +
+    table + quote + actions + `</td></tr>` +
+    (foot ? `<tr><td class="q" style="padding:16px 4px 0;font:400 13px/1.5 ${SANS};color:${C.quiet}">${esc(foot)}</td></tr>` : '') +
+    `</table></td></tr></table></body></html>`;
+}
+
+// Each email: subject, plain text (for apps that show no HTML) and the HTML letter.
+export const mails = {
+  richiesta: (v, at, ok, no) => {
+    const title = `${v.nome} chiede di entrare`, lead = `${RUOLO[v.ruolo]} · ${annoLabel(v)} ${v.anno} · sezione ${v.sezione}`;
+    const rows = profileRows(v), foot = `Arrivata il ${when(at)}. Senza decisione si cancella da sola dopo 60 giorni. Rispondi a questa email per scrivergli.`;
+    return {subject: `Iscrizione: ${v.nome} · ${RUOLO[v.ruolo]} ${v.anno} ${v.sezione}`, replyTo: v.email,
+      text: `${title}\n${lead}\n\n${rows.map(([k, x]) => `${k}: ${x}`).join('\n')}\n\nVerifica che abbia frequentato il Galilei, poi:\nApprova: ${ok}\nRifiuta: ${no}\n\n${foot}`,
+      html: letter({title, preview: `${lead}. Verifica e decidi con un clic.`, lead, rows, buttons: [{href: ok, label: 'Approva'}, {href: no, label: 'Rifiuta'}],
+        foot: `Verifica che abbia frequentato il Galilei, poi decidi. ${foot}`})};
+  },
+  collabora: (v, at, env) => {
+    const title = `${v.nome} vuole collaborare`, lead = v.email, foot = `Arrivata il ${when(at)}. Si conserva 12 mesi. Rispondi a questa email per scrivergli.`;
+    return {subject: `Collabora: ${v.nome}`, replyTo: v.email,
+      text: `${title}\n${v.email}\n\n${v.come || '(nessun messaggio)'}\n\n${foot}`,
+      html: letter({title, preview: v.come ? v.come.slice(0, 90) : 'Si è candidato dalla sezione Collabora.', lead, text: v.come || 'Non ha scritto un messaggio.',
+        buttons: [{href: gmail(reachOut(v), env.TO), label: `Scrivi a ${first(v.nome)}`}], foot})};
+  },
+  uscita: (v, at) => {
+    const title = `${v.nome} è uscito dalla rete`, foot = `Il ${when(at)}, dall’area riservata. I suoi dati sul sito sono già cancellati. Entro 30 giorni: toglietelo dai gruppi e cancellate le sue email dalla casella.`;
+    return {subject: `Uscita: ${v.nome}`, replyTo: v.email, text: `${title}\n${v.email}\n\n${foot}`,
+      html: letter({title, preview: 'Ha lasciato la rete dall’area riservata.', lead: v.email, foot})};
+  },
+  presentazione: (a, b, at) => {
+    const title = `${a.nome} vorrebbe conoscere ${b.nome}`, lead = `${a.email} · Diploma ${a.anno} · ${a.sezione}`;
+    const foot = `Arrivata il ${when(at)} dall’area riservata. Chiedete prima a ${first(b.nome)} se è d’accordo, poi presentateli. Rispondi a questa email per scrivere a ${first(a.nome)}.`;
+    return {subject: `Presentazione: ${a.nome} → ${b.nome}`, replyTo: a.email,
+      text: `${title}\n${lead}\n\n${b.nome}: ${b.email}\n\n${foot}`,
+      html: letter({title, preview: `Richiesta di presentazione dall’area riservata.`, lead, rows: [['Chi chiede', `${a.nome}${a.settore ? ', ' + a.settore : ''}`], ['Chi vorrebbe conoscere', `${b.nome}${b.settore ? ', ' + b.settore : ''}`], ['Email di ' + first(b.nome), b.email]], foot})};
+  },
+  recupero: (v, at, nuovo) => {
+    const title = `${v.nome} chiede un nuovo link d’accesso`, foot = `Arrivata il ${when(at)} dalla pagina Accedi: password dimenticata o telefono nuovo. Il link d’accesso va solo all’email con cui è iscritto. Il pulsante crea il link e prepara il messaggio in Gmail.`;
+    return {subject: `Accesso: ${v.nome}`, replyTo: v.email, text: `${title}\n${v.email}\n\nCrea il nuovo link: ${nuovo}\n\n${foot}`,
+      html: letter({title, preview: 'Ha chiesto un nuovo link per entrare nell’area riservata.', lead: v.email, buttons: [{href: nuovo, label: 'Crea il nuovo link'}], foot})};
+  },
+  segnalazione: (v, at, env) => {
+    const title = v.nome ? `Segnalazione di ${v.nome}` : 'Nuova segnalazione', lead = v.contatto || 'Anonima: nessun contatto';
+    const foot = `Arrivata il ${when(at)}. Leggetela in due e trattatela con discrezione: prima risposta entro 7 giorni. Procedura in registro-trattamenti.md.`;
+    return {subject: `Segnalazione${v.nome ? ': ' + v.nome : ''}`, replyTo: v.contatto,
+      text: `${title}\n${lead}\n\n${v.messaggio}\n\n${foot}`,
+      html: letter({title, preview: v.messaggio.slice(0, 90), lead, text: v.messaggio,
+        buttons: v.contatto ? [{href: gmail({to: v.contatto, subject: 'La tua segnalazione', body: `Grazie per averci scritto.${FIRMA}`}, env.TO), label: 'Rispondi'}] : [], foot})};
+  },
+};
+
+const b64 = s => btoa(String.fromCharCode(...enc.encode(s)));
+const header = s => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s)}?=`;
+const part = (type, s) => [`Content-Type: ${type}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', b64(s).replace(/.{1,76}/g, '$&\r\n')].join('\r\n');
+export function mime({subject, replyTo, text, html}, to, id) {
+  const boundary = `ag-${id}`;
+  return [
+    `From: ${FROM}`, `To: ${to}`, ...(replyTo ? [`Reply-To: ${replyTo}`] : []),
+    `Subject: ${header(subject)}`, `Message-ID: <${id}@alumnigalileipz.org>`, `Date: ${new Date().toUTCString()}`,
+    'MIME-Version: 1.0', `Content-Type: multipart/alternative; boundary="${boundary}"`, '',
+    `--${boundary}`, part('text/plain', text), `--${boundary}`, part('text/html', html), `--${boundary}--`, '',
+  ].join('\r\n');
+}
+
+// ---- outbox: every email is stored first, sent, then deleted; the cron retries failures ----
+async function queue(env, ctx, msg, prova) {
+  if (prova) msg = {...msg, subject: '[PROVA, ignorare] ' + msg.subject};
+  const id = crypto.randomUUID();
+  await env.MESSAGGI.put(`outbox:${id}`, JSON.stringify({id, msg}), {expirationTtl: OUTBOX_TTL});
+  ctx.waitUntil(flush(env, `outbox:${id}`));
+}
+async function flush(env, key) {
+  const rec = await env.MESSAGGI.get(key, 'json');
+  if (!rec) return;
+  try { await env.MAIL.send(new EmailMessage(FROM_ADDR, env.TO, mime(rec.msg, env.TO, rec.id))); }  // only ever the association inbox
+  catch { return; }
+  await env.MESSAGGI.delete(key);
+}
+
+// ---- HTTP ----
+const json = (body, status = 200) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}});
+export function page(title, text, extra = '', status = 200) {
+  return new Response(`<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Alumni Galilei</title><link rel="icon" href="/favicon.svg">
+<style>@font-face{font-family:Source;src:url(/fonts/sourceserif4.woff2) format('woff2');font-weight:200 900}@font-face{font-family:Commissioner;src:url(/fonts/commissioner.woff2) format('woff2');font-weight:100 900}
+:root{color-scheme:light dark;--p:#F6F3EC;--c:#FFFDF9;--i:#17222A;--q:#56616A;--r:#DCD6CA;--a:#1C5D78;--o:#FFFDF9}@media(prefers-color-scheme:dark){:root{--p:#11191E;--c:#18232A;--i:#E8E4DC;--q:#A2ABB0;--r:#26333A;--a:#E3B54A;--o:#11191E}}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:var(--p);color:var(--i);font:400 1.0625rem/1.55 Source,Georgia,serif;padding:24px;box-sizing:border-box}
+main{width:100%;max-width:30rem;background:var(--c);border:1px solid var(--r);border-radius:10px;padding:32px 28px;box-sizing:border-box}img{width:56px;display:block}h1{font:600 1.75rem/1.2 Source,Georgia,serif;letter-spacing:-.015em;margin:18px 0 6px}p{margin:0;color:var(--q)}
+.b{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border:0;border-radius:6px;background:var(--a);color:var(--o);font:650 1rem Commissioner,system-ui,sans-serif;cursor:pointer;text-decoration:none;margin-top:22px}
+.s{display:inline-block;margin:14px 0 0 2px;color:var(--q);font:500 .9375rem Commissioner,system-ui,sans-serif;text-underline-offset:3px}form{margin:0}</style></head>
+<body><main><img src="/mark.svg" alt=""><h1>${esc(title)}</h1><p>${text}</p>${extra || '<a class="b" href="/">Vai al sito</a>'}</main></body></html>`,
+    {status, headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex'}});
+}
+const tooManyPage = () => page('Troppi tentativi', 'Hai fatto troppe richieste: riprova tra un minuto.', '', 429);
+
+export async function rateOk(request, limiter) {
+  if (!limiter) return true;
+  const {success} = await limiter.limit({key: request.headers.get('CF-Connecting-IP') || 'local'});
+  return success;
+}
+
+// Single UTC-day KV counter for anonymous writes, reserving free-tier quota for signed-in members.
+export async function kvBudget(env, cost, now = new Date()) {
+  if (!env.MESSAGGI) return {ok: true, commit: async () => {}};
+  const k = `quota:${now.toISOString().slice(0, 10)}`, used = Number(await env.MESSAGGI.get(k) || 0);
+  if (used + cost > KV_BUDGET) return {ok: false, error: json({ok: false, error: 'limite'}, 503)};
+  return {ok: true, commit: () => env.MESSAGGI.put(k, String(used + cost), {expirationTtl: 2 * DAY})};
+}
+
+async function readJson(request, env, limiter = env.LIMITER) {
+  if (request.method !== 'POST') return {error: json({ok: false, error: 'method'}, 405)};
+  if (!ORIGINS.includes(request.headers.get('Origin') || '') && env.DEV !== '1') return {error: json({ok: false, error: 'origin'}, 403)};
+  if (!(await rateOk(request, limiter))) return {error: json({ok: false, error: 'troppe'}, 429)};
+  const text = await request.text();
+  if (text.length > MAX_BODY) return {error: json({ok: false, error: 'size'}, 413)};
+  try { return {data: JSON.parse(text)}; } catch { return {error: json({ok: false, error: 'json'}, 400)}; }
+}
+const isProva = e => e === 'prova@alumnigalileipz.org';
+
+async function iscrizione(request, env, ctx) {
+  const {data, error} = await readJson(request, env); if (error) return error;
+  if (data && data.sito_web) return json({ok: true});  // spam trap
+  const v = validate(data); if (Array.isArray(v)) return json({ok: false, error: 'campi', campi: v}, 400);
+  const b = await kvBudget(env, 3); if (!b.ok) return b.error;  // pending + outbox + counter
+  const id = crypto.randomUUID(), at = new Date().toISOString();
+  await env.MESSAGGI.put(`pending:${id}`, JSON.stringify({id, at, v}), {expirationTtl: PENDING_TTL});
+  const ok = await link(env, '/api/esito', {id, a: 'ok'}), no = await link(env, '/api/esito', {id, a: 'no'});
+  await queue(env, ctx, mails.richiesta(v, at, ok, no), isProva(v.email));
+  await b.commit();
+  return json({ok: true});
+}
+
+async function esito(request, env, url) {
+  if (!(await rateOk(request, env.AREA_LIMITER))) return tooManyPage();
+  const id = url.searchParams.get('id') || '', a = url.searchParams.get('a'), s = url.searchParams.get('s');
+  if (!['ok', 'no'].includes(a) || !(await verified(env, `/api/esito?id=${id}&a=${a}`, s))) return page('Link non valido', 'Questo link non è valido o è stato modificato.');
+  const rec = await env.MESSAGGI.get(`pending:${id}`, 'json');
+  if (!rec) return page('Già deciso', 'Questa richiesta è già stata decisa o è scaduta. L’email con i dati resta nella casella.');
+  const v = rec.v, who = `${esc(v.nome)} · ${RUOLO[v.ruolo]} ${v.anno} ${esc(v.sezione)}<br>${esc(v.email)}`;
+  if (request.method !== 'POST') {  // a GET only shows the button, so mail scanners that open links cannot decide
+    return page(a === 'ok' ? 'Approvare?' : 'Rifiutare?', who, `<form method="post"><button class="b">${a === 'ok' ? 'Sì, approva' : 'Sì, rifiuta'}</button></form>`);
+  }
+  await env.MESSAGGI.delete(`pending:${id}`);
+  let invito = '', gestione = '';
+  if (a === 'ok' && env.AREA === '1') {
+    const mid = await area.createMember(env, v);
+    invito = await area.invite(env, mid, area.siteOrigin(env, url));
+    gestione = `<p style="margin-top:22px;font-size:.9375rem">Tieni questi due link, per dopo: <a href="${esc(await link(env, '/api/accesso', {id: mid, a: 'nuovo'}))}">nuovo link d’accesso</a> (se cambia telefono) · <a href="${esc(await link(env, '/api/accesso', {id: mid, a: 'revoca'}))}">togli l’accesso</a>.</p>`;
+  }
+  const m = a === 'ok' ? welcome(v, env, invito, await telegramInvite(env, v)) : refusal(v);
+  const draft = `<a class="b" href="${esc(gmail(m, env.TO))}">${a === 'ok' ? 'Scrivi il benvenuto in Gmail' : 'Scrivi la risposta in Gmail'}</a><br><a class="s" href="${esc(mailto(m))}">Oppure con un’altra app</a>`;
+  return a === 'ok'
+    ? page('Approvata', `${who}<br><br>Il benvenuto è già scritto${(v.ruolo === 'ex' && (env.WHATSAPP_URL || env.TELEGRAM_URL || env.TELEGRAM_CHAT_ID)) || (v.ruolo === 'studente' && env.WHATSAPP_URL) ? ', con i link dei gruppi' : ''}${invito ? ' e con il link per l’area riservata' : ''}: controllalo e invialo dalla casella dell’associazione.`, draft + gestione)
+    : page('Rifiutata', `${who}<br><br>La richiesta è cancellata dal server. La risposta gentile è già scritta: controllala e inviala dalla casella dell’associazione.`, draft);
+}
+
+// Founders' links for one member (from the approval page): a new invite link, or removing access. Signed, and a POST confirms.
+async function accesso(request, env, url) {
+  if (!(await rateOk(request, env.AREA_LIMITER))) return tooManyPage();
+  const id = url.searchParams.get('id') || '', a = url.searchParams.get('a'), s = url.searchParams.get('s');
+  if (env.AREA !== '1' || !['nuovo', 'revoca'].includes(a) || !(await verified(env, `/api/accesso?id=${id}&a=${a}`, s))) return page('Link non valido', 'Questo link non è valido o è stato modificato.');
+  const m = await env.MESSAGGI.get(`m:${id}`, 'json');
+  if (!m) return page('Nessun accesso', 'Questa persona non ha più accesso all’area riservata.');
+  const who = `${esc(m.v.nome)}<br>${esc(m.v.email)}`;
+  if (request.method !== 'POST') return page(a === 'nuovo' ? 'Nuovo link d’accesso?' : 'Togliere l’accesso?', who, `<form method="post"><button class="b">${a === 'nuovo' ? 'Sì, crea il link' : 'Sì, togli l’accesso'}</button></form>`);
+  if (a === 'revoca') { await area.revoke(env, id); return page('Accesso tolto', `${who}<br><br>Non può più entrare e la sua scheda è sparita dall’area riservata. Toglilo anche dai gruppi.`); }
+  const inv = await area.invite(env, id, area.siteOrigin(env, url));
+  const msg = {to: m.v.email, subject: 'Il tuo nuovo link per l’area riservata', body: `Ciao ${first(m.v.nome)},\n\necco il nuovo link per entrare: ${inv}\nVale una volta sola, per 30 giorni.${FIRMA}`};
+  return page('Link pronto', `${who}<br><br>Il messaggio con il nuovo link è già scritto: invialo dalla casella dell’associazione.`, `<a class="b" href="${esc(gmail(msg, env.TO))}">Scrivilo in Gmail</a><br><a class="s" href="${esc(mailto(msg))}">Oppure con un’altra app</a>`);
+}
+
+async function collabora(request, env, ctx) {
+  const {data, error} = await readJson(request, env); if (error) return error;
+  if (data && data.sito_web) return json({ok: true});
+  const v = validateCollabora(data); if (Array.isArray(v)) return json({ok: false, error: 'campi', campi: v}, 400);
+  const b = await kvBudget(env, 2); if (!b.ok) return b.error;  // outbox + counter
+  await queue(env, ctx, mails.collabora(v, new Date().toISOString(), env), isProva(v.email));
+  await b.commit();
+  return json({ok: true});
+}
+
+async function segnalazione(request, env, ctx) {
+  const {data, error} = await readJson(request, env); if (error) return error;
+  if (data && data.sito_web) return json({ok: true});
+  const v = validateSegnalazione(data); if (Array.isArray(v)) return json({ok: false, error: 'campi', campi: v}, 400);
+  const b = await kvBudget(env, 2); if (!b.ok) return b.error;  // outbox + counter
+  await queue(env, ctx, mails.segnalazione(v, new Date().toISOString(), env), isProva(v.contatto));
+  await b.commit();
+  return json({ok: true});
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url), p = url.pathname;
+    if (p === '/api/iscrizione') return iscrizione(request, env, ctx);
+    if (p === '/api/esito') return esito(request, env, url);
+    if (p === '/api/collabora' && env.AREA !== '1') return collabora(request, env, ctx);  // with the area on, Collabora lives inside it
+    if (p === '/api/accesso') return accesso(request, env, url);
+    if (env.AREA === '1') {
+      if (p === '/api/dev/seed' && env.DEV === '1') { await area.seed(env); return json({ok: true}); }
+      const r = await area.handle(request, env, ctx, url, {readJson, queue, mails, LINKEDIN, link, kvBudget});
+      if (r) return r;
+    }
+    if (p === '/api/segnalazione') return segnalazione(request, env, ctx);
+    if (p.startsWith('/api/')) return json({ok: false, error: 'not found'}, 404);
+    return env.ASSETS.fetch(request);
+  },
+  async scheduled(event, env) {  // retry emails that did not leave
+    let cursor;
+    do {
+      const page = await env.MESSAGGI.list({prefix: 'outbox:', cursor});
+      for (const k of page.keys) await flush(env, k.name);
+      cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor);
+  },
+};
