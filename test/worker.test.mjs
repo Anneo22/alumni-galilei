@@ -1,13 +1,19 @@
-// node test/worker.test.mjs : validation, signed links, email texts, MIME, area auth, contacts, age checks, filters and limits.
+// node test/worker.test.mjs : validation, signed links, email texts, MIME, area auth, contacts, age checks, filters, D1 store and limits.
 import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync, rmSync} from 'node:fs';
-// Node cannot load 'cloudflare:email': test a copy beside the source with a stub, so './area.js' still resolves.
+import {DatabaseSync} from 'node:sqlite';
+// Node cannot load 'cloudflare:email': test a copy beside the source with a stub, so './area.js' and './store.js' still resolve.
 const tmp = new URL('../src/.test-worker.mjs', import.meta.url);
 writeFileSync(tmp, readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8').replace("import {EmailMessage} from 'cloudflare:email';", 'class EmailMessage {}'));
 let W; try { W = await import(tmp.href); } finally { rmSync(tmp); }
 const A = await import(new URL('../src/area.js', import.meta.url).href);
 const F = await import(new URL('../src/fondatori.js', import.meta.url).href);
+const S = await import(new URL('../src/store.js', import.meta.url).href);
+const M = await import(new URL('../tools/migrate-kv-to-d1.mjs', import.meta.url).href);
 const {validate, validateSegnalazione, validateCollabora, mails, mime, link, profileRows, welcome, refusal, gmail, mailto} = W;
+import {readdirSync} from 'node:fs';
+const MIGRATION_SQL = readdirSync(new URL('../migrations/', import.meta.url)).filter(f => f.endsWith('.sql')).sort()
+  .map(f => readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8')).join('\n');
 
 // All test dates are computed relative to now (no hardcoded calendar date literals).
 const now = new Date();
@@ -57,7 +63,7 @@ await t(() => assert.deepEqual(validateCollabora({nome: 'Anna Neri', email: 'A@x
 await t(() => assert.deepEqual(validateCollabora({nome: 'Anna', email: 'x'}), ['nome', 'email']));
 
 // ---- signed links ----
-const env = {SIGN_KEY: 'k'.repeat(64), TO: 'alumnigalileipz@gmail.com'};
+const env = {SIGN_KEY: 'k'.repeat(64), EMAIL_HMAC_KEY: 'e'.repeat(64), TO: 'alumnigalileipz@gmail.com'};
 await t(async () => { const u = await link(env, '/api/esito', {id: 'abc', a: 'ok'}); assert.match(u, /^https:\/\/alumnigalileipz\.org\/api\/esito\?id=abc&a=ok&s=[0-9a-f]{32}$/); });
 await t(async () => { const a = await link(env, '/api/esito', {id: 'abc', a: 'ok'}), b = await link(env, '/api/esito', {id: 'abc', a: 'no'}); assert.notEqual(a.split('s=')[1], b.split('s=')[1]); });
 await t(async () => { const u = await link({...env, SIGN_KEY: 'other'}, '/api/esito', {id: 'abc', a: 'ok'}), v = await link(env, '/api/esito', {id: 'abc', a: 'ok'}); assert.notEqual(u, v); });
@@ -167,7 +173,7 @@ await t(() => {
   assert.equal(ec.cts.length, 2);
   assert.equal(JSON.stringify(ec).includes('m@x.it'), false);
 
-  // KV metadata size safety: stays well below 1024 bytes even with long aiuto and 5 contacts.
+  // Directory cards built in D1 have no 980-byte KV metadata cap: long universita, aiuto (up to 600) and 5 contacts stay intact.
   const big = A.card({
     v: {...v, universita: '界'.repeat(100), aiuto: 'a'.repeat(550), contatti: [
       {t: 'email', v: 'contatto.lungo@example.com', vis: true},
@@ -178,7 +184,10 @@ await t(() => {
     ]},
     maggiorenne: true, visibile: true,
   });
-  assert.ok(new TextEncoder().encode(JSON.stringify(big)).length <= 1024);
+  assert.equal(big.uni.length, 100);
+  assert.equal(big.aiu.length, 550);
+  assert.equal(big.cts.length, 5);
+  assert.ok(new TextEncoder().encode(JSON.stringify(big)).length > 1024);
 });
 
 // ---- passkey signature check ----
@@ -221,17 +230,69 @@ await t(async () => assert.equal(await A.verifyGoogle(await mkGoogleTok({email_v
 await t(async () => assert.equal(await A.verifyGoogle(await mkGoogleTok({iss: 'evil'}), 'CID', [gjwk]), null));
 await t(async () => { const x = (await mkGoogleTok()).split('.'); const p = b64j({iss: 'https://accounts.google.com', aud: 'CID', exp: Math.floor(Date.now() / 1000) + 3600, email: 'other@x.it', email_verified: true}); assert.equal(await A.verifyGoogle(`${x[0]}.${p}.${x[2]}`, 'CID', [gjwk]), null); });
 
-// ---- Shared mock KV & HTTP helpers ----
+// ---- Shared mock D1 (real SQLite with 0001_initial.sql), KV (quota:* only) & HTTP helpers ----
+const mkD1 = () => {
+  const raw = new DatabaseSync(':memory:');
+  raw.exec(MIGRATION_SQL);
+  const normParams = args => args.map(a => {
+    if (a === undefined) throw new TypeError('D1_TYPE_ERROR: undefined parameter');
+    return a;
+  });
+  const execStmt = (sql, args, mode) => {
+    const stmt = raw.prepare(sql);
+    if (mode === 'first') {
+      const row = stmt.get(...args);
+      return row ? {...row} : null;
+    }
+    if (mode === 'run') {
+      const info = stmt.run(...args);
+      return {success: true, meta: {changes: info.changes}};
+    }
+    const rows = stmt.all(...args).map(r => ({...r}));
+    return {results: rows, success: true, meta: {}};
+  };
+  const mkStmt = (sql, args = []) => ({
+    _sql: sql,
+    _args: args,
+    bind: (...next) => mkStmt(sql, normParams(next)),
+    first: async col => {
+      await Promise.resolve();
+      const row = execStmt(sql, args, 'first');
+      return col ? (row ? row[col] : null) : row;
+    },
+    all: async () => { await Promise.resolve(); return execStmt(sql, args, 'all'); },
+    run: async () => { await Promise.resolve(); return execStmt(sql, args, 'run'); },
+  });
+  const db = {
+    prepare: sql => mkStmt(sql, []),
+    batch: async stmts => {
+      await Promise.resolve();
+      raw.exec('BEGIN');
+      try {
+        const out = stmts.map(s => execStmt(s._sql, s._args, 'all'));
+        raw.exec('COMMIT');
+        return out;
+      } catch (err) {
+        raw.exec('ROLLBACK');
+        throw err;
+      }
+    },
+    exec: async sql => { await Promise.resolve(); raw.exec(sql); return {count: 1}; },
+  };
+  return {db, raw};
+};
 const mkKv = () => {
-  const map = new Map(), meta = new Map(), ttls = new Map(); let puts = 0;
+  const map = new Map(), meta = new Map(), ttls = new Map(), putKeys = []; let puts = 0;
   const kv = {
     get: async (k, type) => { const x = map.get(k); return x == null ? null : type === 'json' ? JSON.parse(x) : x; },
-    put: async (k, x, opts = {}) => { puts++; map.set(k, x); if (opts.metadata) meta.set(k, opts.metadata); else meta.delete(k); if (opts.expirationTtl) ttls.set(k, opts.expirationTtl); else ttls.delete(k); },
+    put: async (k, x, opts = {}) => { puts++; putKeys.push(k); map.set(k, x); if (opts.metadata) meta.set(k, opts.metadata); else meta.delete(k); if (opts.expirationTtl) ttls.set(k, opts.expirationTtl); else ttls.delete(k); },
     delete: async k => { map.delete(k); meta.delete(k); ttls.delete(k); },
     list: async ({prefix = ''} = {}) => ({keys: [...map.keys()].filter(k => k.startsWith(prefix)).map(name => ({name, metadata: meta.get(name)})), list_complete: true}),
   };
-  return {kv, map, meta, ttls, puts: () => puts};
+  return {kv, map, meta, ttls, putKeys, puts: () => puts};
 };
+const seedSession = async (e, tok, memberId, {sid = tok, at = sampleTs, label = 'Browser', reauthAt = 0, ttl = 30 * 86400} = {}) =>
+  S.createSession(e, {token: tok, memberId, sid, created: at, label, reauthAt, ttl});
 const mkLim = max => { const hits = new Map(); return {hits, limit: async ({key}) => { const c = (hits.get(key) || 0) + 1; hits.set(key, c); return {success: c <= max}; }}; };
 const ctx = {waitUntil: () => {}};
 const req = (path, {method = 'POST', body, ip = '1.2.3.4', cookie, headers = {}} = {}) => new Request('https://alumnigalileipz.org' + path, {method,
@@ -242,10 +303,10 @@ const cookieVal = res => (res.headers.get('Set-Cookie') || '').match(/ag_s=([^;]
 
 // ---- /api/area/presenta removed (returns 410) & cards without contacts have no contact action ----
 await t(async () => {
-  const {kv, map} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
   const id1 = await A.createMember(e, {...v, presentabile: true});
   const id2 = await A.createMember(e, {...v, nome: 'Sara Telesca', email: 'sara@x.it', presentabile: true, linkedin: undefined});
-  map.set('ses:S1', id1);
+  await seedSession(e, 'S1', id1);
   // Direct API call returns 410 (both authenticated and unauthenticated)
   const rAuth = await W.default.fetch(req('/api/area/presenta', {body: {a: id2}, cookie: 'S1'}), e, ctx);
   assert.equal(rAuth.status, 410);
@@ -267,12 +328,12 @@ await t(async () => {
 
 // ---- Direct contact: use only the recipient's opted-in address; never relay through the founders ----
 await t(async () => {
-  const {kv, map} = mkKv(), sent = [];
-  const e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async msg => sent.push(msg)}};
+  const {db} = mkD1(), {kv} = mkKv(), sent = [];
+  const e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async msg => sent.push(msg)}};
   const sender = await A.createMember(e, {...v, email: 'sender@example.com', presentabile: true});
   const recipient = await A.createMember(e, {...v, nome: 'Test Destinatario', email: 'private-login@example.com', presentabile: true});
-  map.set('ses:S1', sender);
-  map.set('ses:S2', recipient);
+  await seedSession(e, 'S1', sender);
+  await seedSession(e, 'S2', recipient);
   const updated = await W.default.fetch(req('/api/area/profilo', {cookie: 'S2', body: {visibile: true, contatti: [{t: 'email', v: 'direct-contact@example.com', vis: true}, {t: 'email', v: 'hidden-contact@example.com', vis: false}]}}), e, ctx);
   assert.equal(updated.status, 200);
   const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S1'}), e, ctx)).text();
@@ -283,14 +344,14 @@ await t(async () => {
   const legacy = await W.default.fetch(req('/api/area/presenta', {body: {a: recipient}, cookie: 'S1'}), e, ctx);
   assert.equal(legacy.status, 410);
   assert.equal(sent.length, 0);
-  assert.ok(![...map.keys()].some(k => k.startsWith('out:')), 'no mail queued by direct contact');
+  assert.equal(await S.countOutbox(e), 0, 'no mail queued by direct contact');
 });
 
 // ---- Profilo: modular contacts save, city, validation, own-card editor ----
 await t(async () => {
-  const {kv, map} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
   const id = await A.createMember(e, {...v, presentabile: true});
-  map.set('ses:S1', id);
+  await seedSession(e, 'S1', id);
   const profHtml = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'S1'}), e, ctx)).text();
   assert.match(profHtml, /id="prof"/); assert.match(profHtml, /id="p-cit"/); assert.match(profHtml, /id="p-uni"/); assert.match(profHtml, /id="ct-add"/);
   // Reject invalid contact values
@@ -307,7 +368,7 @@ await t(async () => {
     ],
   }, cookie: 'S1'}), e, ctx);
   assert.equal(rOk.status, 200);
-  const saved = await kv.get(`m:${id}`, 'json');
+  const saved = await S.getMember(e, id);
   assert.equal(saved.v.citta, 'Milano');
   assert.equal(saved.v.universita, 'Università di Milano');
   const c = A.card(saved);
@@ -321,18 +382,21 @@ await t(async () => {
   assert.equal(JSON.stringify(c).includes('contatto@esempio.it'), false);
   const clear = await W.default.fetch(req('/api/area/profilo', {cookie: 'S1', body: {settore: 'Fisica', citta: 'Milano', universita: '', aiuto: 'Dottorato', visibile: true}}), e, ctx);
   assert.equal(clear.status, 200);
-  assert.equal((await kv.get(`m:${id}`, 'json')).v.universita, undefined);
+  assert.equal((await S.getMember(e, id)).v.universita, undefined);
 });
 
 // ---- Age vs school role & passage to adulthood ----
 await t(async () => {
-  const {kv, map} = mkKv(), sent = [];
-  const e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async msg => sent.push(msg)}};
+  const {db} = mkD1(), {kv} = mkKv(), sent = [];
+  const e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async msg => sent.push(msg)}};
   const adultId = await A.createMember(e, {...v, nome: 'Giulia Lorusso', email: 'g@x.it', presentabile: true});
   const st18Id = await A.createMember(e, {...stAdult, nome: 'Chiara Bruno', email: 'c18@x.it', presentabile: true});
   const minorId = await A.createMember(e, {...stMinor, nome: 'Luca Verdi', email: 'l16@x.it'});
   const exMinId = await A.createMember(e, {...exMinor, nome: 'Nadia Neri', email: 'n17@x.it'});
-  map.set('ses:SA', adultId); map.set('ses:S18', st18Id); map.set('ses:SM', minorId); map.set('ses:SEM', exMinId);
+  await seedSession(e, 'SA', adultId);
+  await seedSession(e, 'S18', st18Id);
+  await seedSession(e, 'SM', minorId);
+  await seedSession(e, 'SEM', exMinId);
 
   // Adult student sees directory and appears without fake Diploma year; can edit Profilo
   const html18 = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S18'}), e, ctx)).text();
@@ -353,24 +417,23 @@ await t(async () => {
   const impHtml = await (await W.default.fetch(req('/area/impostazioni', {method: 'GET', cookie: 'SM'}), e, ctx)).text();
   assert.match(impHtml, /Passaggio alla maggiore età/);
   assert.equal((await W.default.fetch(req('/api/area/maggiorenne', {body: {}, cookie: 'SM'}), e, ctx)).status, 200);
-  assert.equal(A.isAdult(await kv.get(`m:${minorId}`, 'json')), false);
+  assert.equal(A.isAdult(await S.getMember(e, minorId)), false);
   // Founder confirms adulthood via signed /api/accesso?a=maggiorenne link (requires founder session + fresh reauth) -> upgrades to 18+ WITHOUT widening visibility
   const founderId = await A.createMember(e, {...v, nome: 'Paolo Fondatore', email: 'pf@x.it', fondatore: true});
-  map.set('ses:SF', JSON.stringify({id: founderId, sid: 'SF', at: sampleTs, label: 'Browser', reauthAt: Date.now()}));
-  map.set(`ses-of:${founderId}:SF`, 'SF');
+  await seedSession(e, 'SF', founderId, {reauthAt: Date.now()});
   const confirmUrl = await link(e, '/api/accesso', {id: minorId, a: 'maggiorenne'});
   const u = new URL(confirmUrl);
   const rConfirm = await W.default.fetch(req(u.pathname + u.search, {method: 'POST', cookie: 'SF', headers: {Origin: 'https://alumnigalileipz.org'}}), e, ctx);
   assert.equal(rConfirm.status, 200);
-  const upgraded = await kv.get(`m:${minorId}`, 'json');
+  const upgraded = await S.getMember(e, minorId);
   assert.equal(A.isAdult(upgraded), true);
   assert.equal(upgraded.visibile, false);
-  assert.equal(map.get(`mag:${minorId}`), undefined);
+  assert.equal(await S.getThrottle(e, `mag:${minorId}`), null);
   const htmlAfter = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SM'}), e, ctx)).text();
   assert.match(htmlAfter, /Giulia Lorusso/);
 
   // Approval page (/api/esito) requires explicit founder choice (not pre-filled) and fresh reauth for adult approval
-  map.set('pending:P2', JSON.stringify({id: 'P2', at: sampleTs, v: {...stMinor, nome: 'Elena Bianchi', email: 'elena@x.it'}}));
+  await S.createPending(e, {id: 'P2', at: sampleTs, v: {...stMinor, nome: 'Elena Bianchi', email: 'elena@x.it'}});
   const okUrl = new URL(await link(e, '/api/esito', {id: 'P2', a: 'ok'}));
   const getEsito = await (await W.default.fetch(req(okUrl.pathname + okUrl.search, {method: 'GET', cookie: 'SF'}), e, ctx)).text();
   assert.match(getEsito, /name="eta" value="adulto"/);
@@ -378,18 +441,18 @@ await t(async () => {
   assert.doesNotMatch(getEsito, /name="eta"[^>]*checked/);
   const postEsito = await W.default.fetch(new Request(okUrl.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', Origin: 'https://alumnigalileipz.org', Cookie: 'ag_s=SF', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'eta=adulto'}), e, ctx);
   assert.equal(postEsito.status, 200);
-  const elenaId = await kv.get('me:elena@x.it');
-  assert.equal(A.isAdult(await kv.get(`m:${elenaId}`, 'json')), true);
+  const elenaId = await S.getMemberIdByEmail(e, 'elena@x.it');
+  assert.equal(A.isAdult(await S.getMember(e, elenaId)), true);
 });
 
 // ---- Impostazioni: re-auth before password change/add, session revocation, logout ----
 await t(async () => {
-  const {kv} = mkKv(), e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
   const id = await A.createMember(e, {...v});
-  const m = await kv.get(`m:${id}`, 'json');
+  const m = await S.getMember(e, id);
   m.pw = await A.hashPassword('vecchia password 123');
   m.keys = [{id: 'pk1', spki: Buffer.from(spki).toString('base64url'), at: sampleTs}];
-  await kv.put(`m:${id}`, JSON.stringify(m));
+  await S.saveMember(e, m);
 
   // Two logins create two tracked sessions
   const l1 = await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'vecchia password 123'}, headers: {'User-Agent': 'Mozilla/5.0 (Macintosh) Chrome/130.0'}}), e, ctx);
@@ -410,7 +473,7 @@ await t(async () => {
   assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s1}), e, ctx)).status, 200);
 
   // Passkey re-authentication flow for a member with no password yet
-  const m2 = await kv.get(`m:${id}`, 'json'); delete m2.pw; await kv.put(`m:${id}`, JSON.stringify(m2));
+  const m2 = await S.getMember(e, id); delete m2.pw; await S.saveMember(e, m2);
   assert.equal((await W.default.fetch(req('/api/area/password', {body: {pw: 'aggiunta dopo passkey'}, cookie: s1}), e, ctx)).status, 403);
   const chRes = await (await W.default.fetch(req('/api/area/riautentica-sfida', {body: {}, cookie: s1}), e, ctx)).json();
   const ass = await mkAssertion({challenge: chRes.c});
@@ -424,7 +487,7 @@ await t(async () => {
   assert.equal((await W.default.fetch(req('/api/area/password', {body: {pw: 'aggiunta dopo passkey'}, cookie: s1}), e, ctx)).status, 200);
 
   // Google re-auth also works via direct area.handle with injected googleKeys
-  const m3 = await kv.get(`m:${id}`, 'json'); delete m3.pw; await kv.put(`m:${id}`, JSON.stringify(m3));
+  const m3 = await S.getMember(e, id); delete m3.pw; await S.saveMember(e, m3);
   const deps = {readJson: async r => ({data: await r.json()}), queue: async () => {}, mails, link, googleKeys: async () => [gjwk]};
   const gTok = await mkGoogleTok();
   const rGa = await A.handle(req('/api/area/riautentica', {body: {credential: gTok}, cookie: s1}), e, ctx, new URL('https://alumnigalileipz.org/api/area/riautentica'), deps);
@@ -437,7 +500,7 @@ await t(async () => {
   assert.equal((await W.default.fetch(req('/api/area/chiave/rimuovi', {body: {id: 'pk1'}, cookie: s1}), noG, ctx)).status, 403);
   assert.equal((await W.default.fetch(req('/api/area/riautentica', {body: {currentPw: 'aggiunta dopo google'}, cookie: s1}), noG, ctx)).status, 200);
   assert.equal((await W.default.fetch(req('/api/area/chiave/rimuovi', {body: {id: 'pk1'}, cookie: s1}), noG, ctx)).status, 200);
-  assert.equal((await kv.get(`m:${id}`, 'json')).keys.length, 0);
+  assert.equal((await S.getMember(e, id)).keys.length, 0);
 
   // Manual session revocation & logout
   const l3 = await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'aggiunta dopo google'}}), e, ctx);
@@ -451,7 +514,7 @@ await t(async () => {
 
 // ---- forgotten access ----
 await t(async () => {
-  const {kv} = mkKv(), e = {MESSAGGI: kv, SIGN_KEY: 'k'}, sent = [];
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, DB: db, MESSAGGI: kv}, sent = [];
   const id = await A.createMember(e, {...v});
   const deps = {readJson: async r => ({data: await r.json()}), queue: async (_e, _c, m) => sent.push(m), mails, link};
   const ask = email => A.handle(new Request('https://alumnigalileipz.org/api/chiave/aiuto', {method: 'POST', body: JSON.stringify({email})}), e, {}, new URL('https://alumnigalileipz.org/api/chiave/aiuto'), deps);
@@ -463,11 +526,12 @@ await t(async () => {
 
 // ---- founders' dashboard (synthetic identities only) ----
 await t(async () => {
-  const {kv, map} = mkKv(), e = {MESSAGGI: kv, SIGN_KEY: 'k'}, deps = {readJson: async () => ({}), queue: async () => {}, mails, link};
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, DB: db, MESSAGGI: kv}, deps = {readJson: async () => ({}), queue: async () => {}, mails, link};
   const a = await A.createMember(e, {...v}), f = await A.createMember(e, {...v, email: 'f@x.it', nome: 'Paolo Verdi', fondatore: true});
   const stId = await A.createMember(e, {...stMinor, email: 's@x.it', nome: 'Giulia Neri'});
-  map.set('pending:P1', JSON.stringify({id: 'P1', at: sampleTs, v: {...v, nome: 'Anna Neri'}}));
-  map.set('ses:SA', a); map.set('ses:SF', f);
+  await S.createPending(e, {id: 'P1', at: sampleTs, v: {...v, nome: 'Anna Neri'}});
+  await seedSession(e, 'SA', a);
+  await seedSession(e, 'SF', f);
   const get = c => A.handle(new Request('https://alumnigalileipz.org/fondatori', {headers: {Cookie: 'ag_s=' + c}}), e, {}, new URL('https://alumnigalileipz.org/fondatori'), deps);
   assert.equal((await get('SA')).headers.get('Location'), '/area');
   assert.equal((await get('nessuna')).headers.get('Location'), '/accedi?next=%2Ffondatori');
@@ -478,10 +542,10 @@ await t(async () => {
   assert.match(html, new RegExp(`id="member-maggiorenne-${stId}"`));
 });
 
-// ---- rate limiting and daily KV write budget guard ----
+// ---- rate limiting and daily KV write budget guard (quota:* only in KV) ----
 await t(async () => {
-  const {kv, puts} = mkKv(), lim = mkLim(5);
-  const e = {...env, MESSAGGI: kv, MAIL: {send: async () => {}}, LIMITER: lim};
+  const {db} = mkD1(), {kv, puts} = mkKv(), lim = mkLim(5);
+  const e = {...env, DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}, LIMITER: lim};
   for (let i = 0; i < 5; i++) assert.equal((await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx)).status, 200);
   const before = puts();
   const r6 = await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx);
@@ -491,7 +555,7 @@ await t(async () => {
 });
 
 await t(async () => {
-  const {kv, puts} = mkKv(), e = {...env, AREA: '0', MESSAGGI: kv, LIMITER: mkLim(0)};
+  const {db} = mkD1(), {kv, puts} = mkKv(), e = {...env, AREA: '0', DB: db, MESSAGGI: kv, LIMITER: mkLim(0)};
   const r1 = await W.default.fetch(req('/api/segnalazione', {body: {messaggio: 'un messaggio valido'}}), e, ctx);
   const r2 = await W.default.fetch(req('/api/collabora', {body: {nome: 'Anna Neri', email: 'a@x.it'}}), e, ctx);
   assert.equal(r1.status, 429); assert.equal((await r1.json()).error, 'troppe');
@@ -500,7 +564,7 @@ await t(async () => {
 });
 
 await t(async () => {
-  const {kv} = mkKv(), e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', MESSAGGI: kv, LIMITER: mkLim(0), AREA_LIMITER: mkLim(30)};
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', DB: db, MESSAGGI: kv, LIMITER: mkLim(0), AREA_LIMITER: mkLim(30)};
   for (const p of ['/api/chiave/inizio', '/api/chiave/fine', '/api/chiave/password', '/api/chiave/entra-password', '/api/chiave/google', '/api/chiave/aiuto', '/api/chiave/sfida', '/api/chiave/entra']) {
     const r = await W.default.fetch(req(p, {body: {}}), e, ctx);
     assert.equal(r.status, 429, p); assert.deepEqual(await r.json(), {ok: false, error: 'troppe'});
@@ -510,27 +574,30 @@ await t(async () => {
 });
 
 await t(async () => {
-  const {kv, map} = mkKv();
-  const id = await A.createMember({MESSAGGI: kv}, {...v});
-  map.set('ses:S1', id);
-  const blocked = {...env, AREA: '1', MESSAGGI: kv, LIMITER: mkLim(5), AREA_LIMITER: mkLim(0)};
+  const {db} = mkD1(), {kv} = mkKv();
+  const base = {...env, DB: db, MESSAGGI: kv};
+  const id = await A.createMember(base, {...v});
+  await seedSession(base, 'S1', id);
+  const blocked = {...base, AREA: '1', LIMITER: mkLim(5), AREA_LIMITER: mkLim(0)};
   for (const p of ['/api/area/password', '/api/area/cancella', '/api/area/profilo', '/api/area/collabora', '/api/area/riautentica', '/api/area/sessioni/revoca', '/api/area/maggiorenne', '/api/area/telegram']) {
     const r = await W.default.fetch(req(p, {body: {}, cookie: 'S1'}), blocked, ctx);
     assert.equal(r.status, 429, p); assert.deepEqual(await r.json(), {ok: false, error: 'troppe'});
   }
-  const openArea = {...env, AREA: '1', MESSAGGI: kv, LIMITER: mkLim(0), AREA_LIMITER: mkLim(30)};
+  const openArea = {...base, AREA: '1', LIMITER: mkLim(0), AREA_LIMITER: mkLim(30)};
   assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {settore: 'Fisica', visibile: true}, cookie: 'S1'}), openArea, ctx)).status, 200);
 });
 
 await t(async () => {
-  const {kv, map} = mkKv();
-  map.set('ses:S1', 'm1');
-  const e = {...env, AREA: '1', MESSAGGI: kv, LIMITER: mkLim(5), AREA_LIMITER: mkLim(0)};
+  const {db} = mkD1(), {kv} = mkKv();
+  const base = {...env, DB: db, MESSAGGI: kv};
+  const id = await A.createMember(base, {...v});
+  await seedSession(base, 'S1', id);
+  const e = {...base, AREA: '1', LIMITER: mkLim(5), AREA_LIMITER: mkLim(0)};
   for (const [p, m] of [['/accedi', 'GET'], ['/esci', 'POST'], ['/api/esito?id=x&a=ok&s=0', 'POST'], ['/api/accesso?id=x&a=nuovo&s=0', 'POST']]) {
     const r = await W.default.fetch(req(p, {method: m, cookie: 'S1'}), e, ctx);
     assert.equal(r.status, 429, `${m} ${p}`); assert.match(r.headers.get('Content-Type'), /text\/html/);
   }
-  assert.equal(map.get('ses:S1'), 'm1');
+  assert.ok(await S.getSessionWithMember(base, 'S1'));
 });
 
 await t(async () => {
@@ -545,19 +612,20 @@ await t(async () => {
 });
 
 await t(async () => {
-  const {kv, map, puts} = mkKv(), e = {...env, MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const {db} = mkD1(), {kv, map, puts, putKeys} = mkKv(), e = {...env, DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
   assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {...ok, sito_web: 'http://spam'}}), e, ctx)).status, 200);
   assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {nome: 'No'}}), e, ctx)).status, 400);
   assert.equal(puts(), 0);
   assert.equal((await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx)).status, 200);
-  assert.equal(map.get(today()), '3'); assert.equal(puts(), 3);
+  assert.equal(map.get(today()), '3'); assert.equal(puts(), 1);
+  assert.ok(putKeys.every(k => k.startsWith('quota:')));
   map.set(today(), String(W.kvBudgetMax() - 2)); const before = puts();
   const r = await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx);
   assert.equal(r.status, 503); assert.deepEqual(await r.json(), {ok: false, error: 'limite'}); assert.equal(puts(), before);
 });
 
 await t(async () => {
-  const {kv, map, puts} = mkKv(), e = {...env, AREA: '0', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const {db} = mkD1(), {kv, map, puts} = mkKv(), e = {...env, AREA: '0', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
   assert.equal((await W.default.fetch(req('/api/segnalazione', {body: {messaggio: 'un messaggio abbastanza lungo'}}), e, ctx)).status, 200);
   assert.equal(map.get(today()), '2');
   assert.equal((await W.default.fetch(req('/api/collabora', {body: {nome: 'Anna Neri', email: 'a@x.it'}}), e, ctx)).status, 200);
@@ -569,13 +637,13 @@ await t(async () => {
 });
 
 await t(async () => {
-  const {kv, map, puts} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const {db} = mkD1(), {kv, map, puts} = mkKv(), e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
   await A.createMember(e, {...v});
   const p0 = puts();
   assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'nessuno@x.it'}}), e, ctx)).status, 200);
   assert.equal(puts(), p0); assert.equal(map.get(today()), undefined);
   assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'm@x.it'}}), e, ctx)).status, 200);
-  assert.equal(map.get(today()), '3'); assert.equal(puts(), p0 + 3);
+  assert.equal(map.get(today()), '3'); assert.equal(puts(), p0 + 1);
   const p1 = puts();
   assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'm@x.it'}}), e, ctx)).status, 200);
   assert.equal(puts(), p1);
@@ -586,10 +654,10 @@ await t(async () => {
 });
 
 await t(async () => {
-  const {kv, map} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const {db} = mkD1(), {kv, map} = mkKv(), e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
   const id = await A.createMember(e, {...v});
-  const m = await kv.get(`m:${id}`, 'json'); m.pw = await A.hashPassword('password lunghissima'); await kv.put(`m:${id}`, JSON.stringify(m));
-  map.set('ses:S1', id); map.set(today(), String(W.kvBudgetMax()));
+  const m = await S.getMember(e, id); m.pw = await A.hashPassword('password lunghissima'); await S.saveMember(e, m);
+  await seedSession(e, 'S1', id); map.set(today(), String(W.kvBudgetMax()));
   assert.equal((await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password lunghissima'}}), e, ctx)).status, 200);
   assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {settore: 'Storia', visibile: true}, cookie: 'S1'}), e, ctx)).status, 200);
   assert.equal((await W.default.fetch(req('/api/area/cancella', {body: {currentPw: 'password lunghissima'}, cookie: 'S1'}), e, ctx)).status, 200);
@@ -597,12 +665,12 @@ await t(async () => {
 
 // ---- Security headers, CSP script hashes, Referrer-Policy, rel="noopener noreferrer", inline script JSON escaping & cron text ----
 await t(async () => {
-  const {kv, map} = mkKv();
-  const e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', WHATSAPP_URL: 'https://chat.whatsapp.com/X', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const {db} = mkD1(), {kv} = mkKv();
+  const e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', WHATSAPP_URL: 'https://chat.whatsapp.com/X', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
   const id = await A.createMember(e, {...v, presentabile: true, fondatore: true});
-  map.set('ses:S1', id);
-  map.set('outbox:O1', JSON.stringify({id: 'O1', msg: {}}));
-  map.set('inv:TOK1', id);
+  await seedSession(e, 'S1', id);
+  await S.enqueueOutbox(e, {id: 'O1', msg: {}});
+  await S.createInvite(e, 'TOK1', id);
   const checkBase = (res, expectedRef = 'strict-origin-when-cross-origin') => {
     assert.equal(res.headers.get('X-Frame-Options'), 'DENY');
     assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
@@ -663,9 +731,8 @@ await t(async () => {
   checkBase(rJson);
 
   // /api/esito carries no-referrer, strict CSP (hashed scripts on confirm GET, script-src 'none' on POST result), and rel="noopener noreferrer" on Gmail links
-  map.set('ses:S1F', JSON.stringify({id, sid: 'S1F', at: sampleTs, label: 'Browser', reauthAt: Date.now()}));
-  map.set(`ses-of:${id}:S1F`, 'S1F');
-  map.set('pending:P9', JSON.stringify({id: 'P9', at: sampleTs, v}));
+  await seedSession(e, 'S1F', id, {reauthAt: Date.now()});
+  await S.createPending(e, {id: 'P9', at: sampleTs, v});
   const esUrl = new URL(await link(e, '/api/esito', {id: 'P9', a: 'ok'}));
   const rEsGet = await W.default.fetch(req(esUrl.pathname + esUrl.search, {method: 'GET', cookie: 'S1F'}), e, ctx);
   checkBase(rEsGet, 'no-referrer');
@@ -678,7 +745,7 @@ await t(async () => {
   // jsJson escapes < to \u003c so inline <script> cannot be closed
   assert.equal(A.jsJson('</script>'), '"\\u003c/script>"');
   const evilTok = 'a</script><script>alert(1)</script>';
-  map.set(`inv:${evilTok}`, id);
+  await S.createInvite(e, evilTok, id);
   const rEvil = await W.default.fetch(req(`/attiva?t=${encodeURIComponent(evilTok)}`, {method: 'GET'}), e, ctx);
   const evilHtml = await rEvil.text();
   assert.doesNotMatch(evilHtml, /<script>alert\(1\)<\/script>/);
@@ -687,41 +754,40 @@ await t(async () => {
 
 // ---- Logout CSRF, /api/esito & /api/accesso Origin check + expiry, strict email allowlist & mailto encoding ----
 await t(async () => {
-  const {kv, map} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
   const id = await A.createMember(e, {...v});
-  map.set('ses:S1', id);
+  await seedSession(e, 'S1', id);
 
   // GET /esci returns 405 and does NOT log out
   const rGetEsci = await W.default.fetch(req('/esci', {method: 'GET', cookie: 'S1'}), e, ctx);
   assert.equal(rGetEsci.status, 405);
   assert.equal(rGetEsci.headers.get('Allow'), 'POST');
-  assert.equal(map.get('ses:S1'), id);
+  assert.ok(await S.getSessionWithMember(e, 'S1'));
 
   // POST /esci without Origin or with foreign Origin returns 403 and does NOT log out
   assert.equal((await W.default.fetch(req('/esci', {method: 'POST', cookie: 'S1'}), e, ctx)).status, 403);
   assert.equal((await W.default.fetch(req('/esci', {method: 'POST', cookie: 'S1', headers: {Origin: 'https://evil.example'}}), e, ctx)).status, 403);
-  assert.equal(map.get('ses:S1'), id);
+  assert.ok(await S.getSessionWithMember(e, 'S1'));
 
   // POST /esci in DEV=1 works without Origin
   const rDevOut = await W.default.fetch(req('/esci', {method: 'POST', cookie: 'S1'}), {...e, DEV: '1'}, ctx);
   assert.equal(rDevOut.status, 303);
-  assert.equal(map.get('ses:S1'), undefined);
+  assert.equal(await S.getSessionWithMember(e, 'S1'), null);
 
   // POST /api/esito and POST /api/accesso require Origin (unless DEV=1) AND founder session
   const fId = await A.createMember(e, {...v, nome: 'Paolo Fondatore', email: 'fond@x.it', fondatore: true});
-  map.set('ses:SF10', JSON.stringify({id: fId, sid: 'SF10', at: sampleTs, label: 'Browser', reauthAt: Date.now()}));
-  map.set(`ses-of:${fId}:SF10`, 'SF10');
-  map.set('pending:P10', JSON.stringify({id: 'P10', at: sampleTs, v}));
+  await seedSession(e, 'SF10', fId, {reauthAt: Date.now()});
+  await S.createPending(e, {id: 'P10', at: sampleTs, v});
   const esLegacy = new URL(await link(e, '/api/esito', {id: 'P10', a: 'ok'}));
   assert.equal(esLegacy.searchParams.get('exp'), null);
   assert.equal((await W.default.fetch(req(esLegacy.pathname + esLegacy.search, {method: 'POST', cookie: 'SF10'}), e, ctx)).status, 403);
   assert.equal((await W.default.fetch(req(esLegacy.pathname + esLegacy.search, {method: 'POST', cookie: 'SF10', headers: {Origin: 'https://evil.example'}}), e, ctx)).status, 403);
   assert.equal((await W.default.fetch(new Request(esLegacy.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', Origin: 'https://alumnigalileipz.org', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'eta=adulto'}), e, ctx)).status, 401);
-  assert.ok(map.get('pending:P10'));  // not consumed on rejected origin or missing founder session
+  assert.ok(await S.getPending(e, 'P10'));  // not consumed on rejected origin or missing founder session
   // Existing /api/esito link without exp works with valid Origin + founder session + fresh reauth + explicit eta
   const rEsOk = await W.default.fetch(new Request(esLegacy.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', Origin: 'https://alumnigalileipz.org', Cookie: 'ag_s=SF10', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'eta=adulto'}), e, ctx);
   assert.equal(rEsOk.status, 200);
-  assert.equal(map.get('pending:P10'), undefined);
+  assert.equal(await S.getPending(e, 'P10'), null);
 
   // /api/accesso requires Origin on POST, requires signed exp, and rejects expired links with clear Italian message
   const accUrl = new URL(await link(e, '/api/accesso', {id, a: 'nuovo'}));
@@ -753,74 +819,76 @@ await t(async () => {
   assert.equal(A.contactHref('email', 'mario+test@x.it'), 'mailto:mario%2Btest@x.it');
 });
 
-// ---- KV cleanup on revoke, clear fail on login, clear reauthAt after passkey removal (Item 6) ----
+// ---- D1 cascade cleanup on revoke, clear fail on login, clear reauthAt after passkey removal (Item 6) ----
 await t(async () => {
-  const {kv, map} = mkKv(), e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const {db, raw} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
   const id = await A.createMember(e, {...v});
   const otherId = await A.createMember(e, {...v, email: 'altro@x.it', nome: 'Luca Verdi'});
-  const m = await kv.get(`m:${id}`, 'json');
+  const m = await S.getMember(e, id);
   m.pw = await A.hashPassword('password segreta 123');
   m.keys = [
     {id: 'pk1', spki: Buffer.from(spki).toString('base64url'), at: sampleTs},
     {id: 'pk2', spki: Buffer.from(spki).toString('base64url'), at: sampleTs},
   ];
-  await kv.put(`m:${id}`, JSON.stringify(m));
+  await S.saveMember(e, m);
 
-  // Failed login sets fail:<email>; successful login clears fail:<email>
+  // Failed login sets login_failures; successful login clears it
   assert.equal((await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'sbagliata'}}), e, ctx)).status, 401);
-  assert.equal(map.get('fail:m@x.it'), '1');
+  assert.equal(await S.getLoginFailures(e, 'm@x.it'), 1);
   const loginRes = await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password segreta 123'}}), e, ctx);
   assert.equal(loginRes.status, 200);
-  assert.equal(map.get('fail:m@x.it'), undefined);
+  assert.equal(await S.getLoginFailures(e, 'm@x.it'), 0);
   const s1 = cookieVal(loginRes);
 
   // Removing a passkey clears ses.reauthAt so a second removal requires fresh reauth
   assert.equal((await W.default.fetch(req('/api/area/riautentica', {body: {currentPw: 'password segreta 123'}, cookie: s1}), e, ctx)).status, 200);
   assert.equal((await W.default.fetch(req('/api/area/chiave/rimuovi', {body: {id: 'pk1'}, cookie: s1}), e, ctx)).status, 200);
-  const sesAfter = await kv.get(`ses:${s1}`, 'json');
-  assert.equal(sesAfter.reauthAt, 0);
+  const sesAfter = await S.getSessionWithMember(e, s1);
+  assert.equal(sesAfter.ses.reauthAt, 0);
   assert.equal((await W.default.fetch(req('/api/area/chiave/rimuovi', {body: {id: 'pk2'}, cookie: s1}), e, ctx)).status, 403);
 
-  // revoke() deletes fail:<email>, aiuto:<id>, mag:<id>, member's invites (new + legacy), and sessions without touching other members' invites
+  // revoke() deletes login_failures and cascades contacts, passkeys, sessions, invites, challenges, throttles, telegram without touching other members
   const invUrl = await A.invite(e, id, 'https://alumnigalileipz.org');
   const invTok = new URL(invUrl).searchParams.get('t');
   const otherInvUrl = await A.invite(e, otherId, 'https://alumnigalileipz.org');
   const otherInvTok = new URL(otherInvUrl).searchParams.get('t');
-  map.set('inv:LEGACY_INV', id);
-  map.set('fail:m@x.it', '3');
-  map.set(`aiuto:${id}`, '1');
-  map.set(`mag:${id}`, '1');
-  map.set(`tg:${id}`, 'https://t.me/+DELME');
-  map.set(`tg:${otherId}`, 'https://t.me/+KEEP');
+  await S.incrementLoginFailures(e, 'm@x.it');
+  await S.setThrottle(e, {key: `aiuto:${id}`, memberId: id, ttl: 3600});
+  await S.setThrottle(e, {key: `mag:${id}`, memberId: id, ttl: 86400});
+  await S.saveTelegramSelfInvite(e, id, {label: 'inv-11111111', link: 'https://t.me/+DELME'}, 86400);
+  await S.saveTelegramSelfInvite(e, otherId, {label: 'inv-22222222', link: 'https://t.me/+KEEP'}, 86400);
+  await S.createChallenge(e, 'CH_DEL', {kind: 'reauth', id}, 300);
   await A.revoke(e, id);
-  assert.equal(map.get(`m:${id}`), undefined);
-  assert.equal(map.get('me:m@x.it'), undefined);
-  assert.equal(map.get('fail:m@x.it'), undefined);
-  assert.equal(map.get(`aiuto:${id}`), undefined);
-  assert.equal(map.get(`mag:${id}`), undefined);
-  assert.equal(map.get(`tg:${id}`), undefined);
-  assert.equal(map.get(`tg:${otherId}`), 'https://t.me/+KEEP');
-  assert.equal(map.get(`inv:${invTok}`), undefined);
-  assert.equal(map.get('inv:LEGACY_INV'), undefined);
-  assert.equal(map.get(`ses:${s1}`), undefined);
-  assert.equal(map.get(`inv:${otherInvTok}`), otherId);
+  assert.equal(await S.getMember(e, id), null);
+  assert.equal(await S.getMemberIdByEmail(e, 'm@x.it'), null);
+  assert.equal(await S.getLoginFailures(e, 'm@x.it'), 0);
+  assert.equal(await S.getThrottle(e, `aiuto:${id}`), null);
+  assert.equal(await S.getThrottle(e, `mag:${id}`), null);
+  assert.equal(await S.getThrottle(e, `tg:${id}`), null);
+  assert.equal((await S.getTelegramState(e, otherId)).activeLink, 'https://t.me/+KEEP');
+  assert.equal(await S.peekInvite(e, invTok), null);
+  assert.equal(await S.consumeChallenge(e, 'CH_DEL'), null);
+  assert.equal(await S.getSessionWithMember(e, s1), null);
+  assert.equal(await S.peekInvite(e, otherInvTok), otherId);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE member_id = ?').get(id).n, 0);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM contacts WHERE member_id = ?').get(id).n, 0);
 });
 
 // ---- createMember() preserves fondatore, contatti, and dal on re-approval (Item 7) ----
 await t(async () => {
-  const {kv} = mkKv(), e = {MESSAGGI: kv};
+  const {db} = mkD1(), e = {...env, DB: db};
   const id1 = await A.createMember(e, {...v, fondatore: true, presentabile: true});
-  const m1 = await kv.get(`m:${id1}`, 'json');
+  const m1 = await S.getMember(e, id1);
   const origDal = new Date(now.getTime() - 10 * 86400 * 1000).toISOString();
   m1.dal = origDal;
   m1.v.contatti = [{t: 'tel', v: '+390971123456', vis: true}];
   m1.pw = await A.hashPassword('password salvata 123');
-  await kv.put(`m:${id1}`, JSON.stringify(m1));
+  await S.saveMember(e, m1);
 
   // Re-approve same email without fondatore or previous contatti
   const id2 = await A.createMember(e, {...v, settore: 'Nuovo settore', linkedin: 'https://www.linkedin.com/in/mario-rossi/'});
   assert.equal(id2, id1);
-  const m2 = await kv.get(`m:${id2}`, 'json');
+  const m2 = await S.getMember(e, id2);
   assert.equal(m2.dal, origDal);
   assert.equal(m2.v.fondatore, true);
   assert.ok(m2.pw);
@@ -832,11 +900,12 @@ await t(async () => {
 
 // ---- AREA_LIMITER on area GET pages + kvBudget on /api/chiave/sfida & failed entra-password (Item 8) ----
 await t(async () => {
-  const {kv, map, puts} = mkKv();
-  const id = await A.createMember({MESSAGGI: kv}, {...v, fondatore: true});
-  const m = await kv.get(`m:${id}`, 'json'); m.pw = await A.hashPassword('password lunga 999'); await kv.put(`m:${id}`, JSON.stringify(m));
-  map.set('ses:S1', id);
-  const blocked = {...env, AREA: '1', MESSAGGI: kv, AREA_LIMITER: mkLim(0)};
+  const {db} = mkD1(), {kv, map, puts} = mkKv();
+  const base = {...env, DB: db, MESSAGGI: kv};
+  const id = await A.createMember(base, {...v, fondatore: true});
+  const m = await S.getMember(base, id); m.pw = await A.hashPassword('password lunga 999'); await S.saveMember(base, m);
+  await seedSession(base, 'S1', id);
+  const blocked = {...base, AREA: '1', AREA_LIMITER: mkLim(0)};
   for (const p of ['/area', '/area/profilo', '/area/impostazioni', '/fondatori']) {
     const r = await W.default.fetch(req(p, {method: 'GET', cookie: 'S1'}), blocked, ctx);
     assert.equal(r.status, 429, `GET ${p}`);
@@ -844,7 +913,7 @@ await t(async () => {
   }
 
   // kvBudget counts /api/chiave/sfida (cost 2) and failed /api/chiave/entra-password (cost 2)
-  const e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const e = {...base, AREA: '1', MAIL: {send: async () => {}}};
   const rSf = await W.default.fetch(req('/api/chiave/sfida', {body: {}}), e, ctx);
   assert.equal(rSf.status, 200);
   assert.equal(map.get(today()), '2');
@@ -863,12 +932,12 @@ await t(async () => {
 
 // ---- /api/area/cancella requires fresh re-authentication + UI guidance (Item 9) ----
 await t(async () => {
-  const {kv} = mkKv(), e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
   const id = await A.createMember(e, {...v});
-  const m = await kv.get(`m:${id}`, 'json');
+  const m = await S.getMember(e, id);
   m.pw = await A.hashPassword('password cancella 1');
   m.keys = [{id: 'pk1', spki: Buffer.from(spki).toString('base64url'), at: sampleTs}];
-  await kv.put(`m:${id}`, JSON.stringify(m));
+  await S.saveMember(e, m);
   const l = await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password cancella 1'}}), e, ctx);
   const s1 = cookieVal(l);
 
@@ -884,7 +953,7 @@ await t(async () => {
   const rNo = await W.default.fetch(req('/api/area/cancella', {body: {}, cookie: s1}), e, ctx);
   assert.equal(rNo.status, 403); assert.equal((await rNo.json()).error, 'riautentica');
   assert.equal((await W.default.fetch(req('/api/area/cancella', {body: {currentPw: 'sbagliata'}, cookie: s1}), e, ctx)).status, 403);
-  assert.ok(await kv.get(`m:${id}`));
+  assert.ok(await S.getMember(e, id));
 
   // Cancella succeeds after passkey reauth
   const ch = await (await W.default.fetch(req('/api/area/riautentica-sfida', {body: {}, cookie: s1}), e, ctx)).json();
@@ -896,16 +965,16 @@ await t(async () => {
     sig: Buffer.from(ass.signature).toString('base64url'),
   }, cookie: s1}), e, ctx)).status, 200);
   assert.equal((await W.default.fetch(req('/api/area/cancella', {body: {}, cookie: s1}), e, ctx)).status, 200);
-  assert.equal(await kv.get(`m:${id}`), null);
+  assert.equal(await S.getMember(e, id), null);
 });
 
-// ---- Race-free per-member session index (ses-of:<memberId>:<sid>) & lazy legacy migration (Item 11) ----
+// ---- Race-free D1 sessions & single/bulk revocation (Item 11) ----
 await t(async () => {
-  const {kv, map} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
   const id = await A.createMember(e, {...v});
-  const m = await kv.get(`m:${id}`, 'json'); m.pw = await A.hashPassword('password parallela 1'); await kv.put(`m:${id}`, JSON.stringify(m));
+  const m = await S.getMember(e, id); m.pw = await A.hashPassword('password parallela 1'); await S.saveMember(e, m);
 
-  // Concurrent logins do not drop each other and do not rely on m.sessions
+  // Concurrent logins do not drop each other
   const [l1, l2, l3] = await Promise.all([
     W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password parallela 1'}, headers: {'User-Agent': 'Mozilla/5.0 (Macintosh) Chrome/130.0'}}), e, ctx),
     W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password parallela 1'}, headers: {'User-Agent': 'Mozilla/5.0 (iPhone) Safari/605.1'}}), e, ctx),
@@ -913,26 +982,22 @@ await t(async () => {
   ]);
   const [s1, s2, s3] = [cookieVal(l1), cookieVal(l2), cookieVal(l3)];
   assert.ok(s1 && s2 && s3 && new Set([s1, s2, s3]).size === 3);
-  assert.equal((await kv.get(`m:${id}`, 'json')).sessions.length, 0);
 
-  // Legacy plain-string session stays valid and lazily migrates into ses-of:<id>:<sid>
-  map.set('ses:LEGACY1', id);
-  assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: 'LEGACY1'}), e, ctx)).status, 200);
-  const mig = await kv.get('ses:LEGACY1', 'json');
-  assert.ok(mig && mig.sid && map.get(`ses-of:${id}:${mig.sid}`) === 'LEGACY1');
+  // Additional seeded session (e.g. migrated from KV) works and can be revoked by sid
+  await seedSession(e, 'MIGRATED1', id, {sid: 'sid_mig_1'});
+  assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: 'MIGRATED1'}), e, ctx)).status, 200);
 
-  // Impostazioni lists all 4 sessions (3 concurrent + 1 migrated legacy)
+  // Impostazioni lists all 4 sessions
   const imp = await (await W.default.fetch(req('/area/impostazioni', {method: 'GET', cookie: s1}), e, ctx)).text();
   assert.match(imp, /Chrome su Mac/);
   assert.match(imp, /Safari su iPhone/);
   assert.match(imp, /Firefox su Linux/);
 
-  // Single-session revocation revokes the legacy migrated session by sid
-  assert.equal((await W.default.fetch(req('/api/area/sessioni/revoca', {body: {sid: mig.sid}, cookie: s1}), e, ctx)).status, 200);
-  assert.equal(map.get('ses:LEGACY1'), undefined);
-  assert.equal(map.get(`ses-of:${id}:${mig.sid}`), undefined);
+  // Single-session revocation revokes the migrated session by sid immediately
+  assert.equal((await W.default.fetch(req('/api/area/sessioni/revoca', {body: {sid: 'sid_mig_1'}, cookie: s1}), e, ctx)).status, 200);
+  assert.equal(await S.getSessionWithMember(e, 'MIGRATED1'), null);
 
-  // «Chiudi tutte le altre sessioni» revokes both s2 and s3 while keeping s1 alive
+  // «Chiudi tutte le altre sessioni» revokes both s2 and s3 immediately while keeping s1 alive
   assert.equal((await W.default.fetch(req('/api/area/sessioni/revoca', {body: {altre: true}, cookie: s1}), e, ctx)).status, 200);
   assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s1}), e, ctx)).status, 200);
   assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s2}), e, ctx)).headers.get('Location'), '/accedi');
@@ -941,17 +1006,16 @@ await t(async () => {
 
 // ---- Self-service Telegram invite in reserved area (POST /api/area/telegram & Community UI) ----
 await t(async () => {
-  const {kv, map, meta, ttls, puts} = mkKv();
-  const baseEnv = {...env, AREA: '1', WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_BOT_TOKEN: 'BOTTOK', TELEGRAM_CHAT_ID: '-100123', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const {db, raw} = mkD1(), {kv, map, puts} = mkKv();
+  const baseEnv = {...env, AREA: '1', WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_BOT_TOKEN: 'BOTTOK', TELEGRAM_CHAT_ID: '-100123', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
   const adultId = await A.createMember(baseEnv, {...v, nome: 'Mario Rossi', email: 'm@x.it', presentabile: true});
   const st18Id = await A.createMember(baseEnv, {...stAdult, nome: 'Chiara Bruno', email: 'c18@x.it'});
   const minorId = await A.createMember(baseEnv, {...stMinor, nome: 'Luca Verdi', email: 'l16@x.it'});
   const exMinId = await A.createMember(baseEnv, {...exMinor, nome: 'Nadia Neri', email: 'n17@x.it'});
-  const mkSes = (tok, id) => {
-    map.set(`ses:${tok}`, JSON.stringify({id, sid: tok, at: sampleTs, label: 'Browser', reauthAt: 0}));
-    map.set(`ses-of:${id}:${tok}`, tok);
-  };
-  mkSes('SA', adultId); mkSes('S18', st18Id); mkSes('SM', minorId); mkSes('SEM', exMinId);
+  await seedSession(baseEnv, 'SA', adultId);
+  await seedSession(baseEnv, 'S18', st18Id);
+  await seedSession(baseEnv, 'SM', minorId);
+  await seedSession(baseEnv, 'SEM', exMinId);
 
   // Unauthenticated -> 401
   assert.equal((await W.default.fetch(req('/api/area/telegram', {body: {}}), baseEnv, ctx)).status, 401);
@@ -972,7 +1036,7 @@ await t(async () => {
   }
   assert.equal(puts(), pNoCfg);
 
-  // Minting via mocked fetch: 24h expiry, member_limit 1, opaque label, cached in tg:<id> with 24h TTL, counts against kvBudget
+  // Minting via mocked fetch: 24h expiry, member_limit 1, opaque label, stored in D1 telegram + throttles, counts against kvBudget
   const calls = [];
   const origFetch = globalThis.fetch;
   globalThis.fetch = async (u, o) => {
@@ -994,11 +1058,11 @@ await t(async () => {
     assert.match(calls[0].body.name, /^inv-[0-9a-f]{8}$/);
     assert.doesNotMatch(calls[0].body.name, /Mario|Rossi/i);
     assert.ok(calls[0].body.expire_date >= tBefore + 86400 && calls[0].body.expire_date <= tAfter + 86400);
-    assert.equal(map.get(`tg:${adultId}`), 'https://t.me/+INV1');
-    assert.equal(ttls.get(`tg:${adultId}`), 86400);
-    assert.equal(meta.get(`tg:${adultId}`), undefined);
-    assert.equal(map.get(`tglabel:${calls[0].body.name}`), adultId);
-    assert.equal(ttls.get(`tglabel:${calls[0].body.name}`), 86400);
+    const tgRow = raw.prepare('SELECT * FROM telegram WHERE member_id = ?').get(adultId);
+    assert.equal(tgRow.link, 'https://t.me/+INV1');
+    assert.equal(tgRow.label, calls[0].body.name);
+    const thRow = await S.getThrottle(baseEnv, `tg:${adultId}`);
+    assert.ok(thRow && thRow.expires >= tBefore + 86400 && thRow.expires <= tAfter + 86400);
     assert.equal(map.get(today()), '3');
 
     // Second request within 24h returns the exact same link without minting or writing KV
@@ -1030,14 +1094,14 @@ await t(async () => {
     // Telegram API failure returns {ok:false, error:'telegram'} without committing kvBudget or caching
     globalThis.fetch = async () => ({json: async () => ({ok: false})});
     const thirdId = await A.createMember(baseEnv, {...v, nome: 'Paolo Verdi', email: 'p@x.it'});
-    mkSes('S3', thirdId);
+    await seedSession(baseEnv, 'S3', thirdId);
     const pFail = puts(), qFail = map.get(today());
     const rFail = await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'S3'}), baseEnv, ctx);
     assert.equal(rFail.status, 503);
     assert.deepEqual(await rFail.json(), {ok: false, error: 'telegram'});
     assert.equal(puts(), pFail);
     assert.equal(map.get(today()), qFail);
-    assert.equal(map.get(`tg:${thirdId}`), undefined);
+    assert.equal((await S.getTelegramState(baseEnv, thirdId)).activeLink, '');
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -1046,22 +1110,23 @@ await t(async () => {
   const devLink = await W.telegramInvite({DEV: '1', TELEGRAM_BOT_TOKEN: 'dev-fake', TELEGRAM_CHAT_ID: '-100'}, v, async () => { throw new Error('must not call network'); }, 86400);
   assert.match(devLink, /^https:\/\/t\.me\/\+dev[0-9a-f]{8}$/);
 
-  // «Esci dalla rete» (/api/area/cancella) deletes tg:<memberId>
-  const mA = await kv.get(`m:${adultId}`, 'json');
+  // «Esci dalla rete» (/api/area/cancella) cascades deletion of telegram row & throttle
+  const mA = await S.getMember(baseEnv, adultId);
   mA.pw = await A.hashPassword('password uscita 123');
-  await kv.put(`m:${adultId}`, JSON.stringify(mA));
+  await S.saveMember(baseEnv, mA);
   assert.equal((await W.default.fetch(req('/api/area/cancella', {body: {currentPw: 'password uscita 123'}, cookie: 'SA'}), baseEnv, ctx)).status, 200);
-  assert.equal(map.get(`tg:${adultId}`), undefined);
-  assert.equal(map.get(`tg:${st18Id}`), 'https://t.me/+INV2');
+  assert.equal(raw.prepare('SELECT * FROM telegram WHERE member_id = ?').get(adultId), undefined);
+  assert.equal((await S.getTelegramState(baseEnv, st18Id)).activeLink, 'https://t.me/+INV2');
 });
 
 // ---- Area HTML: Telegram button visibility, CSP hashes, updated Community copy, minor isolation ----
 await t(async () => {
-  const {kv, map} = mkKv();
-  const baseEnv = {...env, AREA: '1', WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_BOT_TOKEN: 'BOTTOK', TELEGRAM_CHAT_ID: '-100123', MESSAGGI: kv};
+  const {db} = mkD1(), {kv} = mkKv();
+  const baseEnv = {...env, AREA: '1', WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_BOT_TOKEN: 'BOTTOK', TELEGRAM_CHAT_ID: '-100123', DB: db, MESSAGGI: kv};
   const adultId = await A.createMember(baseEnv, {...v, presentabile: true});
   const minorId = await A.createMember(baseEnv, {...stMinor, email: 'min@x.it', nome: 'Luca Verdi'});
-  map.set('ses:SA', adultId); map.set('ses:SM', minorId);
+  await seedSession(baseEnv, 'SA', adultId);
+  await seedSession(baseEnv, 'SM', minorId);
 
   const checkCsp = async res => {
     const csp = res.headers.get('Content-Security-Policy') || '';
@@ -1105,12 +1170,14 @@ await t(async () => {
 
 // ---- Round 17 UI: header tools, search across area, Dashboard fondatori rename, brand marks, Telegram copy, Collabora, filters ----
 await t(async () => {
-  const {kv, map} = mkKv();
-  const baseEnv = {...env, AREA: '1', WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_BOT_TOKEN: 'BOTTOK', TELEGRAM_CHAT_ID: '-100123', MESSAGGI: kv};
+  const {db} = mkD1(), {kv} = mkKv();
+  const baseEnv = {...env, AREA: '1', WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_BOT_TOKEN: 'BOTTOK', TELEGRAM_CHAT_ID: '-100123', DB: db, MESSAGGI: kv};
   const founderId = await A.createMember(baseEnv, {...v, nome: 'Paolo Verdi', email: 'founder@x.it', fondatore: true, presentabile: true});
   const adultId = await A.createMember(baseEnv, {...v, nome: 'Giulia Lorusso', email: 'giulia@x.it', settore: 'Medicina', citta: 'Bologna', presentabile: true});
   const minorId = await A.createMember(baseEnv, {...stMinor, nome: 'Luca Verdi', email: 'luca@x.it'});
-  map.set('ses:SF', founderId); map.set('ses:SA', adultId); map.set('ses:SM', minorId);
+  await seedSession(baseEnv, 'SF', founderId);
+  await seedSession(baseEnv, 'SA', adultId);
+  await seedSession(baseEnv, 'SM', minorId);
 
   const checkCsp = async res => {
     const csp = res.headers.get('Content-Security-Policy') || '';
@@ -1203,13 +1270,13 @@ await t(async () => {
 
 // ---- Profilo Recapiti: four initial fields, add/remove, save with no contacts, visibility persistence, edit existing ----
 await t(async () => {
-  const {kv, map} = mkKv();
-  const baseEnv = {...env, AREA: '1', MESSAGGI: kv};
+  const {db} = mkD1(), {kv} = mkKv();
+  const baseEnv = {...env, AREA: '1', DB: db, MESSAGGI: kv};
   const id = await A.createMember(baseEnv, {...v, email: 'signup-private@example.com', linkedin: undefined, presentabile: true});
-  map.set('ses:S1', id);
+  await seedSession(baseEnv, 'S1', id);
 
   // 1) First visit: four initial fields open (email, tel, tg, li), all empty, all vis: false, no sign-up email autofill
-  const mFresh = await kv.get(`m:${id}`, 'json');
+  const mFresh = await S.getMember(baseEnv, id);
   assert.deepEqual(A.initialContactRows(mFresh), [
     {t: 'email', v: '', vis: false},
     {t: 'tel', v: '', vis: false},
@@ -1233,7 +1300,7 @@ await t(async () => {
     ],
   }}), baseEnv, ctx);
   assert.equal(rEmpty.status, 200);
-  const mEmpty = await kv.get(`m:${id}`, 'json');
+  const mEmpty = await S.getMember(baseEnv, id);
   assert.equal(mEmpty.v.contatti, undefined);
   assert.equal(A.card(mEmpty).cts, undefined);
 
@@ -1248,7 +1315,7 @@ await t(async () => {
     ],
   }}), baseEnv, ctx);
   assert.equal(rSave.status, 200);
-  const mSaved = await kv.get(`m:${id}`, 'json');
+  const mSaved = await S.getMember(baseEnv, id);
   assert.deepEqual(A.card(mSaved).cts, [
     {t: 'email', v: 'public@example.com'},
     {t: 'li', v: 'https://www.linkedin.com/in/mario-galilei/'},
@@ -1272,7 +1339,7 @@ await t(async () => {
     ],
   }}), baseEnv, ctx);
   assert.equal(rEdit.status, 200);
-  const mEdited = await kv.get(`m:${id}`, 'json');
+  const mEdited = await S.getMember(baseEnv, id);
   assert.deepEqual(A.card(mEdited).cts, [
     {t: 'tel', v: '+393331234567'},
     {t: 'tel', v: '+447700900123'},
@@ -1294,23 +1361,19 @@ await t(async () => {
 
 // ---- Round 17 Dash Item 1: Security on /api/esito, /api/accesso, and /accedi?next= ----
 await t(async () => {
-  const {kv, map} = mkKv();
-  const e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const {db} = mkD1(), {kv} = mkKv();
+  const e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
   const founderId = await A.createMember(e, {...v, nome: 'Paolo Fondatore', email: 'founder@x.it', fondatore: true});
-  const mf = await kv.get(`m:${founderId}`, 'json');
+  const mf = await S.getMember(e, founderId);
   mf.pw = await A.hashPassword('fondatore segreta 1');
-  await kv.put(`m:${founderId}`, JSON.stringify(mf));
+  await S.saveMember(e, mf);
   const adultId = await A.createMember(e, {...v, nome: 'Giulia Adulta', email: 'adulta@x.it'});
   const minorId = await A.createMember(e, {...stMinor, nome: 'Luca Minore', email: 'minore@x.it'});
-  const mkSes = (tok, id, reauthAt = 0) => {
-    map.set(`ses:${tok}`, JSON.stringify({id, sid: tok, at: sampleTs, label: 'Browser', reauthAt}));
-    map.set(`ses-of:${id}:${tok}`, tok);
-  };
-  mkSes('SF_STALE', founderId, 0);
-  mkSes('SF_EXPIRED_RA', founderId, Date.now() - 6 * 60 * 1000);
-  mkSes('SF_FRESH', founderId, Date.now());
-  mkSes('SA', adultId, Date.now());
-  mkSes('SM', minorId, Date.now());
+  await seedSession(e, 'SF_STALE', founderId, {reauthAt: 0});
+  await seedSession(e, 'SF_EXPIRED_RA', founderId, {reauthAt: Date.now() - 6 * 60 * 1000});
+  await seedSession(e, 'SF_FRESH', founderId, {reauthAt: Date.now()});
+  await seedSession(e, 'SA', adultId, {reauthAt: Date.now()});
+  await seedSession(e, 'SM', minorId, {reauthAt: Date.now()});
 
   const postForm = (u, body, cookie) => W.default.fetch(new Request(u.toString(), {
     method: 'POST',
@@ -1330,7 +1393,7 @@ await t(async () => {
   assert.equal(A.safeNext('/\\evil.example'), '/area');
 
   // Unauthenticated GET /api/esito and /api/accesso redirect to /accedi?next=... (entry points preserved)
-  map.set('pending:P1', JSON.stringify({id: 'P1', at: sampleTs, v: {...v, nome: 'Sara Nuova', email: 'sara.n@x.it'}}));
+  await S.createPending(e, {id: 'P1', at: sampleTs, v: {...v, nome: 'Sara Nuova', email: 'sara.n@x.it'}});
   const esOk = new URL(await link(e, '/api/esito', {id: 'P1', a: 'ok'}));
   const rGetAnon = await W.default.fetch(req(esOk.pathname + esOk.search, {method: 'GET'}), e, ctx);
   assert.equal(rGetAnon.status, 303);
@@ -1348,7 +1411,7 @@ await t(async () => {
   assert.equal((await postForm(esOk, 'eta=adulto')).status, 401);
   assert.equal((await postForm(esOk, 'eta=adulto', 'SA')).status, 403);
   assert.equal((await postForm(esOk, 'eta=adulto', 'SM')).status, 403);
-  assert.ok(map.get('pending:P1'));
+  assert.ok(await S.getPending(e, 'P1'));
 
   // GET /api/esito?a=ok shows applicant declaration as info and NEITHER age radio is pre-checked
   const confirmHtml = await (await W.default.fetch(req(esOk.pathname + esOk.search, {method: 'GET', cookie: 'SF_STALE'}), e, ctx)).text();
@@ -1361,31 +1424,31 @@ await t(async () => {
   assert.equal((await postForm(esOk, '', 'SF_FRESH')).status, 400);
   assert.equal((await postForm(esOk, 'eta=adulto', 'SF_STALE')).status, 403);
   assert.equal((await postForm(esOk, 'eta=adulto', 'SF_EXPIRED_RA')).status, 403);
-  assert.ok(map.get('pending:P1'));
+  assert.ok(await S.getPending(e, 'P1'));
 
   // POST /api/esito?a=ok with eta=adulto succeeds with inline currentPw or fresh reauth
   assert.equal((await postForm(esOk, 'eta=adulto&currentPw=fondatore+segreta+1', 'SF_STALE')).status, 200);
-  assert.equal(map.get('pending:P1'), undefined);
-  const saraId = await kv.get('me:sara.n@x.it');
-  assert.equal(A.isAdult(await kv.get(`m:${saraId}`, 'json')), true);
+  assert.equal(await S.getPending(e, 'P1'), null);
+  const saraId = await S.getMemberIdByEmail(e, 'sara.n@x.it');
+  assert.equal(A.isAdult(await S.getMember(e, saraId)), true);
 
   // Approve as minor (eta=minore) requires founder session, NOT fresh reauth, and strips adult fields
-  map.set('pending:P2', JSON.stringify({id: 'P2', at: sampleTs, v: {...v, nome: 'Marco Giovane', email: 'marco.g@x.it', settore: 'Fisica', presentabile: true}}));
+  await S.createPending(e, {id: 'P2', at: sampleTs, v: {...v, nome: 'Marco Giovane', email: 'marco.g@x.it', settore: 'Fisica', presentabile: true}});
   const esMin = new URL(await link(e, '/api/esito', {id: 'P2', a: 'ok'}));
   assert.equal((await postForm(esMin, 'eta=minore', 'SF_STALE')).status, 200);
-  const marcoId = await kv.get('me:marco.g@x.it');
-  const marcoM = await kv.get(`m:${marcoId}`, 'json');
+  const marcoId = await S.getMemberIdByEmail(e, 'marco.g@x.it');
+  const marcoM = await S.getMember(e, marcoId);
   assert.equal(A.isAdult(marcoM), false);
   assert.equal(marcoM.v.settore, undefined);
   assert.equal(marcoM.visibile, false);
 
   // Refuse (a=no) requires founder session, NOT fresh reauth
-  map.set('pending:P3', JSON.stringify({id: 'P3', at: sampleTs, v: {...v, nome: 'No Grazie', email: 'no@x.it'}}));
+  await S.createPending(e, {id: 'P3', at: sampleTs, v: {...v, nome: 'No Grazie', email: 'no@x.it'}});
   const esNo = new URL(await link(e, '/api/esito', {id: 'P3', a: 'no'}));
   assert.equal((await postForm(esNo, '')).status, 401);
   assert.equal((await postForm(esNo, '', 'SA')).status, 403);
   assert.equal((await postForm(esNo, '', 'SF_STALE')).status, 200);
-  assert.equal(map.get('pending:P3'), undefined);
+  assert.equal(await S.getPending(e, 'P3'), null);
 
   // /api/accesso: unauthenticated GET redirects to /accedi?next=...; nuovo needs founder only; maggiorenne & revoca need founder + fresh reauth
   const accNuovo = new URL(await link(e, '/api/accesso', {id: adultId, a: 'nuovo'}));
@@ -1398,19 +1461,19 @@ await t(async () => {
   assert.equal((await postForm(accNuovo, '', 'SF_STALE')).status, 200);
 
   assert.equal((await postForm(accMag, '', 'SF_STALE')).status, 403);
-  assert.equal(A.isAdult(await kv.get(`m:${minorId}`, 'json')), false);
+  assert.equal(A.isAdult(await S.getMember(e, minorId)), false);
   assert.equal((await postForm(accMag, '', 'SF_FRESH')).status, 200);
-  assert.equal(A.isAdult(await kv.get(`m:${minorId}`, 'json')), true);
+  assert.equal(A.isAdult(await S.getMember(e, minorId)), true);
 
   assert.equal((await postForm(accRev, '', 'SF_STALE')).status, 403);
-  assert.ok(await kv.get(`m:${adultId}`));
+  assert.ok(await S.getMember(e, adultId));
   assert.equal((await postForm(accRev, '', 'SF_FRESH')).status, 200);
-  assert.equal(await kv.get(`m:${adultId}`), null);
+  assert.equal(await S.getMember(e, adultId), null);
 });
 
-// ---- Round 17 Dash Items 2, 3, 4, 5, 6, 7, 8, 9: Founder APIs, Telegram webhook & join tracking, WhatsApp KV, Segreti ----
+// ---- Round 17 Dash Items 2, 3, 4, 5, 6, 7, 8, 9: Founder APIs, Telegram webhook & join tracking, WhatsApp D1, Segreti ----
 await t(async () => {
-  const {kv, map, puts} = mkKv();
+  const {db, raw} = mkD1(), {kv, map, puts} = mkKv();
   const baseEnv = {
     ...env,
     AREA: '1',
@@ -1418,23 +1481,20 @@ await t(async () => {
     TELEGRAM_BOT_TOKEN: 'BOTTOK',
     TELEGRAM_CHAT_ID: '-100555',
     TELEGRAM_WEBHOOK_SECRET: 'wh-secret-xyz',
+    DB: db,
     MESSAGGI: kv,
     MAIL: {send: async () => {}},
   };
   const founderId = await A.createMember(baseEnv, {...v, nome: 'Paolo Fondatore', email: 'pf@x.it', fondatore: true, presentabile: true});
-  const mf = await kv.get(`m:${founderId}`, 'json');
+  const mf = await S.getMember(baseEnv, founderId);
   mf.pw = await A.hashPassword('password fondatore 99');
-  await kv.put(`m:${founderId}`, JSON.stringify(mf));
+  await S.saveMember(baseEnv, mf);
   const adultId = await A.createMember(baseEnv, {...v, nome: 'Giulia Lorusso', email: 'giulia@x.it', presentabile: true});
   const minorId = await A.createMember(baseEnv, {...stMinor, nome: 'Luca Verdi', email: 'luca@x.it'});
-  const mkSes = (tok, id, reauthAt = 0) => {
-    map.set(`ses:${tok}`, JSON.stringify({id, sid: tok, at: sampleTs, label: 'Browser', reauthAt}));
-    map.set(`ses-of:${id}:${tok}`, tok);
-  };
-  mkSes('SF_STALE', founderId, 0);
-  mkSes('SF', founderId, Date.now());
-  mkSes('SA', adultId, Date.now());
-  mkSes('SM', minorId, Date.now());
+  await seedSession(baseEnv, 'SF_STALE', founderId, {reauthAt: 0});
+  await seedSession(baseEnv, 'SF', founderId, {reauthAt: Date.now()});
+  await seedSession(baseEnv, 'SA', adultId, {reauthAt: Date.now()});
+  await seedSession(baseEnv, 'SM', minorId, {reauthAt: Date.now()});
 
   // Auth, Origin, AREA_LIMITER, kvBudget, Cache-Control: no-store on all new founder endpoints
   const founderEndpoints = [
@@ -1465,7 +1525,7 @@ await t(async () => {
   map.set(today(), '0');
 
   // Item 2: Inline request approve (explicit eta required; adult needs reauth; minor works without reauth) & refuse
-  map.set('pending:PIN1', JSON.stringify({id: 'PIN1', at: sampleTs, v: {...v, nome: 'Chiara Inline', email: 'chiara.i@x.it'}}));
+  await S.createPending(baseEnv, {id: 'PIN1', at: sampleTs, v: {...v, nome: 'Chiara Inline', email: 'chiara.i@x.it'}});
   assert.equal((await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN1', a: 'ok'}, cookie: 'SF'}), baseEnv, ctx)).status, 400);
   assert.equal((await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN1', a: 'ok', eta: 'adulto'}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 403);
   const origFetch = globalThis.fetch;
@@ -1489,29 +1549,29 @@ await t(async () => {
     assert.equal(jApp.ok, true);
     assert.equal(jApp.adult, true);
     assert.match(jApp.gmail, /^https:\/\/mail\.google\.com\/mail\//);
-    assert.equal(map.get('pending:PIN1'), undefined);
+    assert.equal(await S.getPending(baseEnv, 'PIN1'), null);
 
-    map.set('pending:PIN2', JSON.stringify({id: 'PIN2', at: sampleTs, v: {...stMinor, nome: 'Davide Minore', email: 'davide.m@x.it'}}));
+    await S.createPending(baseEnv, {id: 'PIN2', at: sampleTs, v: {...stMinor, nome: 'Davide Minore', email: 'davide.m@x.it'}});
     const rMin = await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN2', a: 'ok', eta: 'minore'}, cookie: 'SF_STALE'}), baseEnv, ctx);
     assert.equal(rMin.status, 200);
     assert.equal((await rMin.json()).adult, false);
 
-    map.set('pending:PIN3', JSON.stringify({id: 'PIN3', at: sampleTs, v: {...v, nome: 'Rifiutato Test', email: 'rif@x.it'}}));
+    await S.createPending(baseEnv, {id: 'PIN3', at: sampleTs, v: {...v, nome: 'Rifiutato Test', email: 'rif@x.it'}});
     const rNo = await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN3', a: 'no'}, cookie: 'SF_STALE'}), baseEnv, ctx);
     assert.equal(rNo.status, 200);
     assert.match((await rNo.json()).gmail, /cancellato/);
 
     // Item 3: Inline member actions (nuovo, maggiorenne with reauth, revoca with reauth, self-revoke blocked)
-    map.set(`mag:${minorId}`, JSON.stringify({at: sampleTs}));
-    map.set(`aiuto:${adultId}`, JSON.stringify({at: sampleTs}));
+    await S.setThrottle(baseEnv, {key: `mag:${minorId}`, memberId: minorId, at: sampleTs, ttl: 86400});
+    await S.setThrottle(baseEnv, {key: `aiuto:${adultId}`, memberId: adultId, at: sampleTs, ttl: 3600});
     assert.equal((await W.default.fetch(req('/api/fondatori/accesso', {body: {id: founderId, a: 'revoca'}, cookie: 'SF'}), baseEnv, ctx)).status, 400);
     assert.equal((await W.default.fetch(req('/api/fondatori/accesso', {body: {id: minorId, a: 'maggiorenne'}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 403);
     const r18 = await W.default.fetch(req('/api/fondatori/accesso', {body: {id: minorId, a: 'maggiorenne'}, cookie: 'SF'}), baseEnv, ctx);
     assert.equal(r18.status, 200);
-    assert.equal(map.get(`mag:${minorId}`), undefined);
+    assert.equal(await S.getThrottle(baseEnv, `mag:${minorId}`), null);
     const rNuovo = await W.default.fetch(req('/api/fondatori/accesso', {body: {id: adultId, a: 'nuovo'}, cookie: 'SF_STALE'}), baseEnv, ctx);
     assert.equal(rNuovo.status, 200);
-    assert.equal(map.get(`aiuto:${adultId}`), undefined);
+    assert.equal(await S.getThrottle(baseEnv, `aiuto:${adultId}`), null);
 
     // Item 4: Telegram join tracking via POST /api/telegram/webhook + /api/area/telegram block + founder reset + revoca-tutti + setWebhook
     const rTg1 = await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'SA'}), baseEnv, ctx);
@@ -1519,7 +1579,7 @@ await t(async () => {
     const tgLink1 = (await rTg1.json()).link;
     const mintCall = [...tgCalls].reverse().find(c => c.u.endsWith('/createChatInviteLink'));
     const label1 = mintCall.body.name;
-    assert.equal(map.get(`tglabel:${label1}`), adultId);
+    assert.equal(raw.prepare('SELECT label FROM telegram WHERE member_id = ?').get(adultId).label, label1);
 
     // Webhook auth checks: rejects GET (405), missing/wrong secret (403), unset secret (403); works without session or Origin
     assert.equal((await W.default.fetch(new Request('https://alumnigalileipz.org/api/telegram/webhook', {method: 'GET'}), baseEnv, ctx)).status, 405);
@@ -1527,7 +1587,7 @@ await t(async () => {
     assert.equal((await W.default.fetch(new Request('https://alumnigalileipz.org/api/telegram/webhook', {method: 'POST', headers: {'X-Telegram-Bot-Api-Secret-Token': 'wrong'}, body: '{}'}), baseEnv, ctx)).status, 403);
     assert.equal((await W.default.fetch(new Request('https://alumnigalileipz.org/api/telegram/webhook', {method: 'POST', headers: {'X-Telegram-Bot-Api-Secret-Token': 'wh-secret-xyz'}, body: '{}'}), {...baseEnv, TELEGRAM_WEBHOOK_SECRET: ''}, ctx)).status, 403);
 
-    // Valid chat_member join update records ONLY {at}, deletes tglabel & tg, and revokes the link
+    // Valid chat_member join update records ONLY joined_at (no Telegram user info), clears label & link, and revokes the link
     const callsBeforeWh = tgCalls.length;
     const whRes = await W.default.fetch(new Request('https://alumnigalileipz.org/api/telegram/webhook', {
       method: 'POST',
@@ -1544,11 +1604,12 @@ await t(async () => {
     }), baseEnv, ctx);
     assert.equal(whRes.status, 200);
     assert.equal(whRes.headers.get('Cache-Control'), 'no-store');
-    const joinedRec = await kv.get(`tg-joined:${adultId}`, 'json');
-    assert.deepEqual(Object.keys(joinedRec), ['at']);
-    assert.doesNotMatch(JSON.stringify(joinedRec), /777777|do_not_store|Secret/);
-    assert.equal(map.get(`tglabel:${label1}`), undefined);
-    assert.equal(map.get(`tg:${adultId}`), undefined);
+    const joinedRow = raw.prepare('SELECT * FROM telegram WHERE member_id = ?').get(adultId);
+    assert.ok(joinedRow && joinedRow.joined_at);
+    assert.equal(joinedRow.label, null);
+    assert.equal(joinedRow.link, null);
+    assert.doesNotMatch(JSON.stringify(joinedRow), /777777|do_not_store|Secret/);
+    assert.equal(await S.getThrottle(baseEnv, `tg:${adultId}`), null);
     const revCall = tgCalls.slice(callsBeforeWh).find(c => c.u.endsWith('/revokeChatInviteLink'));
     assert.ok(revCall && revCall.body.invite_link === tgLink1);
 
@@ -1564,17 +1625,17 @@ await t(async () => {
 
     // Founder resets Telegram join from Members tile -> member can mint again
     assert.equal((await W.default.fetch(req('/api/fondatori/telegram/reset', {body: {id: adultId}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 200);
-    assert.equal(map.get(`tg-joined:${adultId}`), undefined);
+    assert.equal(raw.prepare('SELECT * FROM telegram WHERE member_id = ?').get(adultId), undefined);
     const rMintAgain = await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'SA'}), baseEnv, ctx);
     assert.equal(rMintAgain.status, 200);
     assert.match((await rMintAgain.json()).link, /^https:\/\/t\.me\/\+LINK/);
 
-    // «Revoca tutti i link personali attivi» requires reauth, revokes all tg:* links, clears KV
+    // «Revoca tutti i link personali attivi» requires reauth, revokes all active links, clears D1 telegram & throttles
     assert.equal((await W.default.fetch(req('/api/fondatori/telegram/revoca-tutti', {body: {}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 403);
     const rRevAll = await W.default.fetch(req('/api/fondatori/telegram/revoca-tutti', {body: {}, cookie: 'SF'}), baseEnv, ctx);
     assert.equal(rRevAll.status, 200);
     assert.equal((await rRevAll.json()).count, 1);
-    assert.equal(map.get(`tg:${adultId}`), undefined);
+    assert.equal((await S.getTelegramState(baseEnv, adultId)).activeLink, '');
 
     // «Collega il bot» requires reauth, calls setWebhook with exact URL, allowed_updates ["chat_member"], and secret_token
     assert.equal((await W.default.fetch(req('/api/fondatori/telegram/webhook', {body: {}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 403);
@@ -1585,14 +1646,14 @@ await t(async () => {
     assert.deepEqual(setWhCall.body.allowed_updates, ['chat_member']);
     assert.equal(setWhCall.body.secret_token, 'wh-secret-xyz');
 
-    // Item 5: WhatsApp KV override (validation, reauth, overrides env.WHATSAPP_URL in /area and welcome)
+    // Item 5: WhatsApp D1 override (validation, reauth, overrides env.WHATSAPP_URL in /area and welcome)
     assert.equal((await W.default.fetch(req('/api/fondatori/whatsapp', {body: {url: 'https://chat.whatsapp.com/NewLink987654'}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 403);
     for (const badWa of ['https://evil.example/x', 'http://chat.whatsapp.com/AbCdEf1234', 'https://chat.whatsapp.com/', 'https://chat.whatsapp.com/a b']) {
       assert.equal((await W.default.fetch(req('/api/fondatori/whatsapp', {body: {url: badWa}, cookie: 'SF'}), baseEnv, ctx)).status, 400, badWa);
     }
     const rWa = await W.default.fetch(req('/api/fondatori/whatsapp', {body: {url: 'https://chat.whatsapp.com/NewLink987654'}, cookie: 'SF'}), baseEnv, ctx);
     assert.equal(rWa.status, 200);
-    assert.equal(map.get('cfg:whatsapp_url'), 'https://chat.whatsapp.com/NewLink987654');
+    assert.equal(await S.getConfig(baseEnv, 'cfg:whatsapp_url'), 'https://chat.whatsapp.com/NewLink987654');
     const areaHtmlWa = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SA'}), baseEnv, ctx)).text();
     assert.match(areaHtmlWa, /https:\/\/chat\.whatsapp\.com\/NewLink987654/);
     assert.doesNotMatch(areaHtmlWa, /EnvFallback123/);
@@ -1691,4 +1752,278 @@ await t(async () => {
   assert.equal((await W.tgApi(devEnv, 'revokeChatInviteLink', {chat_id: '-100', invite_link: 'https://t.me/+dev12345678'}, noNet)).ok, true);
 });
 
+// ---- D1 Concurrency: single-use invite, WebAuthn challenge, and pending request consumed atomically ----
+await t(async () => {
+  const {db} = mkD1(), {kv} = mkKv();
+  const e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const id = await A.createMember(e, {...v, email: 'race@x.it'});
+  const invUrl = await A.invite(e, id, 'https://alumnigalileipz.org');
+  const invTok = new URL(invUrl).searchParams.get('t');
+
+  // Two parallel redemptions of the same invite via /api/chiave/password -> exactly one 200, one 410
+  const [r1, r2] = await Promise.all([
+    W.default.fetch(req('/api/chiave/password', {body: {t: invTok, pw: 'prima password valida'}}), e, ctx),
+    W.default.fetch(req('/api/chiave/password', {body: {t: invTok, pw: 'seconda password valida'}}), e, ctx),
+  ]);
+  const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+  assert.deepEqual(statuses, [200, 410]);
+
+  // Two parallel WebAuthn logins using the same challenge -> exactly one 200, one 410
+  const m = await S.getMember(e, id);
+  m.keys = [{id: 'pk-race', spki: Buffer.from(spki).toString('base64url'), at: sampleTs, signCount: 0}];
+  await S.saveMember(e, m);
+  const {c} = await (await W.default.fetch(req('/api/chiave/sfida', {body: {}}), e, ctx)).json();
+  const ass = await mkAssertion({challenge: c});
+  const payload = {
+    c, id: 'pk-race',
+    uh: Buffer.from(id).toString('base64url'),
+    cd: Buffer.from(ass.clientDataJSON).toString('base64url'),
+    ad: Buffer.from(ass.authenticatorData).toString('base64url'),
+    sig: Buffer.from(ass.signature).toString('base64url'),
+  };
+  const [w1, w2] = await Promise.all([
+    W.default.fetch(req('/api/chiave/entra', {body: payload}), e, ctx),
+    W.default.fetch(req('/api/chiave/entra', {body: payload}), e, ctx),
+  ]);
+  assert.deepEqual([w1.status, w2.status].sort((a, b) => a - b), [200, 410]);
+
+  // Two parallel decideRequest calls on the same pending sign-up -> exactly one succeeds
+  await S.createPending(e, {id: 'PRACE', at: sampleTs, v: {...v, email: 'pending.race@x.it'}});
+  const [d1, d2] = await Promise.all([
+    W.decideRequest(e, new URL('https://alumnigalileipz.org/api/esito'), {id: 'PRACE', a: 'ok', eta: 'adulto'}),
+    W.decideRequest(e, new URL('https://alumnigalileipz.org/api/esito'), {id: 'PRACE', a: 'ok', eta: 'adulto'}),
+  ]);
+  assert.equal([d1.ok, d2.ok].filter(Boolean).length, 1);
+});
+
+// ---- D1 Expiry filtering on reads + scheduled cron cleanup & outbox retry ----
+await t(async () => {
+  const {db, raw} = mkD1(), {kv} = mkKv(), sent = [];
+  const e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async msg => sent.push(msg)}};
+  const id = await A.createMember(e, {...v, email: 'exp@x.it'});
+  const pastMs = now.getTime() - 2 * 86400 * 1000;
+  const pastSec = Math.floor(pastMs / 1000);
+
+  // Seed expired AND active rows across every TTL table
+  await S.createSession(e, {token: 'EXP_SES', memberId: id, sid: 's_exp', ttl: 60}, pastMs);
+  await S.createSession(e, {token: 'LIVE_SES', memberId: id, sid: 's_live', ttl: 3600});
+  await S.createInvite(e, 'EXP_INV', id, 60, pastMs);
+  await S.createInvite(e, 'LIVE_INV', id, 3600);
+  await S.createChallenge(e, 'EXP_CH', {kind: 'auth'}, 60, pastMs);
+  await S.createChallenge(e, 'LIVE_CH', {kind: 'auth'}, 3600);
+  await S.incrementLoginFailures(e, 'exp@x.it', 60, pastMs);
+  await S.createPending(e, {id: 'EXP_PEND', at: sampleTs, v}, 60, pastMs);
+  await S.createPending(e, {id: 'LIVE_PEND', at: sampleTs, v}, 3600);
+  await S.enqueueOutbox(e, {id: 'EXP_OUT', msg: {subject: 'old', text: 'old', html: '<p>old</p>'}}, 60, pastMs);
+  await S.enqueueOutbox(e, {id: 'LIVE_OUT', msg: {subject: 'live', text: 'live', html: '<p>live</p>'}}, 3600);
+  await S.setThrottle(e, {key: `aiuto:${id}`, memberId: id, ttl: 60}, pastMs);
+  await S.setThrottle(e, {key: `mag:${id}`, memberId: id, ttl: 3600});
+  raw.prepare('INSERT INTO telegram (member_id, label, link, issued_at, joined_at) VALUES (?, ?, ?, ?, NULL)').run(id, 'inv-deadbeef', 'https://t.me/+OLD', pastSec - 35 * 86400);
+
+  // Every read filters expired rows BEFORE cron runs
+  assert.equal(await S.getSessionWithMember(e, 'EXP_SES'), null);
+  assert.ok(await S.getSessionWithMember(e, 'LIVE_SES'));
+  assert.equal(await S.peekInvite(e, 'EXP_INV'), null);
+  assert.equal(await S.peekInvite(e, 'LIVE_INV'), id);
+  assert.equal(await S.consumeChallenge(e, 'EXP_CH'), null);
+  assert.equal(await S.getLoginFailures(e, 'exp@x.it'), 0);
+  assert.equal(await S.getPending(e, 'EXP_PEND'), null);
+  assert.ok(await S.getPending(e, 'LIVE_PEND'));
+  assert.equal(await S.getThrottle(e, `aiuto:${id}`), null);
+  assert.ok(await S.getThrottle(e, `mag:${id}`));
+  assert.equal(await S.countOutbox(e), 1);
+
+  // Run scheduled cron: retries LIVE_OUT, deletes all expired rows, keeps live rows
+  await W.default.scheduled({}, e);
+  assert.equal(sent.length, 1);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM outbox').get().n, 0);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM sessions').get().n, 1);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM invites').get().n, 1);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM challenges').get().n, 1);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM login_failures').get().n, 0);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM pending').get().n, 1);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM throttles').get().n, 1);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM telegram').get().n, 0);
+});
+
+// ---- D1 HMAC email lookup (separate from SIGN_KEY), token hashing & zero personal KV writes ----
+await t(async () => {
+  const {db, raw} = mkD1(), {kv, putKeys} = mkKv();
+  const e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
+
+  // Missing EMAIL_HMAC_KEY throws (never falls back to SIGN_KEY)
+  await assert.rejects(() => S.emailHmac({SIGN_KEY: env.SIGN_KEY}, 'a@b.it'), /EMAIL_HMAC_KEY/);
+
+  // HMAC with EMAIL_HMAC_KEY differs from HMAC with SIGN_KEY and is case/whitespace-insensitive
+  const h1 = await S.emailHmac(e, '  Mario.Rossi@Example.IT ');
+  const h2 = await S.emailHmac(e, 'mario.rossi@example.it');
+  const hSign = await S.emailHmac({EMAIL_HMAC_KEY: env.SIGN_KEY}, 'mario.rossi@example.it');
+  assert.equal(h1, h2);
+  assert.notEqual(h1, hSign);
+
+  // Stored tokens (sessions, invites, challenges) are SHA-256 hex hashes, never plaintext
+  const id = await A.createMember(e, {...v, email: 'Mario.Rossi@Example.IT', presentabile: true});
+  const rawSes = 'RAW_SESSION_SECRET_TOKEN_XYZ';
+  const rawInv = 'RAW_INVITE_SECRET_TOKEN_XYZ';
+  const rawCh = 'RAW_CHALLENGE_SECRET_TOKEN_XYZ';
+  await seedSession(e, rawSes, id);
+  await S.createInvite(e, rawInv, id);
+  await S.createChallenge(e, rawCh, {kind: 'reauth', id});
+  await S.incrementLoginFailures(e, 'Mario.Rossi@Example.IT');
+
+  const sesRow = raw.prepare('SELECT token_hash FROM sessions').get();
+  const invRow = raw.prepare('SELECT token_hash FROM invites').get();
+  const chRow = raw.prepare('SELECT token_hash FROM challenges').get();
+  const failRow = raw.prepare('SELECT email_hmac FROM login_failures').get();
+  assert.equal(sesRow.token_hash, await S.sha256Hex(rawSes));
+  assert.equal(invRow.token_hash, await S.sha256Hex(rawInv));
+  assert.equal(chRow.token_hash, await S.sha256Hex(rawCh));
+  assert.equal(failRow.email_hmac, h1);
+  assert.notEqual(sesRow.token_hash, rawSes);
+  assert.notEqual(invRow.token_hash, rawInv);
+  assert.notEqual(chRow.token_hash, rawCh);
+
+  // Full member lookup by email works case-insensitively and SQL directory preserves >1024B card
+  assert.equal(await S.getMemberIdByEmail(e, 'MARIO.ROSSI@EXAMPLE.IT'), id);
+  const longUni = 'Università degli Studi della Basilicata · Dipartimento di Matematica, Informatica ed Economia';
+  const longHelp = 'x'.repeat(580);
+  const rProf = await W.default.fetch(req('/api/area/profilo', {cookie: rawSes, body: {
+    settore: 'Ricerca', citta: 'Potenza', universita: longUni, aiuto: longHelp, visibile: true,
+    contatti: [{t: 'email', v: 'contatto.pubblico@example.it', vis: true}],
+  }}), e, ctx);
+  assert.equal(rProf.status, 200);
+  const cards = await S.listVisibleCards(e, id);
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].c.uni, longUni);
+  assert.equal(cards[0].c.aiu, longHelp);
+
+  // Across all operations, KV MESSAGGI only ever received quota:* keys (zero personal writes)
+  assert.ok(putKeys.every(k => k.startsWith('quota:')));
+});
+
+// ---- Migration tool (sito/tools/migrate-kv-to-d1.mjs): all families, hashing, expiry, idempotency & unknown-family refusal ----
+await t(async () => {
+  const nowSec = Math.floor(now.getTime() / 1000);
+  const futureExp = nowSec + 3600 * 24;
+  const pastExp = nowSec - 60;
+  const pwRec = await A.hashPassword('migrated password 1');
+  const m1 = {
+    id: 'mem-1',
+    v: {
+      ruolo: 'ex', maggiorenne: true, nome: 'Giulia Lorusso', anno: Number(diplomaYear), sezione: 'A',
+      email: 'giulia@example.com', aggiornamenti: true, settore: 'Medicina', citta: 'Bologna',
+      universita: 'Università di Bologna', aiuto: 'Test di medicina', fondatore: true,
+      contatti: [{t: 'email', v: 'giulia.pub@example.com', vis: true}, {t: 'tel', v: '+390971123456', vis: false}],
+    },
+    maggiorenne: true, dal: sampleTs, visibile: true, pw: pwRec,
+    keys: [{id: 'cred-1', spki: Buffer.from(spki).toString('base64url'), at: sampleTs}],
+  };
+  const m2 = {
+    id: 'mem-2',
+    v: {ruolo: 'studente', maggiorenne: false, nome: 'Luca Verdi', anno: Number(studentStartYear), sezione: 'B', email: 'luca@example.com', aggiornamenti: false},
+    maggiorenne: false, dal: sampleTs, visibile: false, keys: [],
+  };
+  const jsonl = [
+    {name: 'm:mem-1', value: JSON.stringify(m1), expiration: null, metadata: {n: 'Giulia Lorusso'}},
+    {name: 'm:mem-2', value: JSON.stringify(m2), expiration: null, metadata: null},
+    {name: 'me:giulia@example.com', value: 'mem-1', expiration: null},
+    {name: 'me:luca@example.com', value: 'mem-2', expiration: null},
+    {name: 'ses:OLD_SES_TOK_1', value: JSON.stringify({id: 'mem-1', sid: 'sid1', at: sampleTs, label: 'Safari su iPhone', reauthAt: 0}), expiration: futureExp},
+    {name: 'ses-of:mem-1:sid1', value: 'OLD_SES_TOK_1', expiration: futureExp, metadata: {sid: 'sid1', at: sampleTs, label: 'Safari su iPhone'}},
+    {name: 'ses:OLD_SES_LEGACY', value: 'mem-2', expiration: futureExp},
+    {name: 'ses:EXPIRED_SES', value: 'mem-1', expiration: pastExp},
+    {name: 'inv:OLD_INV_TOK_1', value: 'mem-2', expiration: futureExp, metadata: {id: 'mem-2'}},
+    {name: 'inv:EXPIRED_INV', value: 'mem-2', expiration: pastExp},
+    {name: 'ch:OLD_CH_1', value: JSON.stringify({kind: 'auth'}), expiration: futureExp},
+    {name: 'fail:giulia@example.com', value: '2', expiration: futureExp},
+    {name: 'pending:P_MIG', value: JSON.stringify({id: 'P_MIG', at: sampleTs, v: {...v, nome: 'Elena Mig', email: 'elena.mig@example.com'}}), expiration: futureExp},
+    {name: 'pending:P_EXP', value: JSON.stringify({id: 'P_EXP', at: sampleTs, v}), expiration: pastExp},
+    {name: 'outbox:O_MIG', value: JSON.stringify({id: 'O_MIG', msg: {subject: 'S', text: 'T', html: '<p>T</p>'}}), expiration: futureExp},
+    {name: 'cfg:whatsapp_url', value: 'https://chat.whatsapp.com/MigLink123456', expiration: null},
+    {name: 'cfg:segreti', value: JSON.stringify([{id: 's1', nome: 'Bot', sblocca: 'Inviti', dove: '1Password · Vault', chi: 'Emanuele'}]), expiration: null},
+    {name: 'tg:mem-1', value: 'https://t.me/+MIGTG1', expiration: futureExp},
+    {name: 'tglabel:inv-aabbccdd', value: 'mem-1', expiration: futureExp},
+    {name: 'tg-joined:mem-2', value: JSON.stringify({at: sampleTs}), expiration: null},
+    {name: 'mag:mem-2', value: JSON.stringify({at: sampleTs}), expiration: futureExp},
+    {name: 'aiuto:mem-1', value: JSON.stringify({at: sampleTs}), expiration: futureExp},
+    {name: `quota:${now.toISOString().slice(0, 10)}`, value: '12', expiration: futureExp},
+  ].map(x => JSON.stringify(x)).join('\n');
+
+  const records = M.parseJsonl(jsonl);
+  const {sql, counts, tableCounts} = M.migrateRecords(records, {emailHmacKey: env.EMAIL_HMAC_KEY, nowSec});
+
+  // SQL must not contain explicit BEGIN/COMMIT (incompatible with Cloudflare D1 execute --file)
+  assert.doesNotMatch(sql, /\bBEGIN\b|\bCOMMIT\b/i);
+  // Raw session/invite/challenge tokens must never appear in generated SQL
+  assert.equal(sql.includes('OLD_SES_TOK_1'), false);
+  assert.equal(sql.includes('OLD_INV_TOK_1'), false);
+  assert.equal(sql.includes('OLD_CH_1'), false);
+  assert.equal(counts['m:'].migrated, 2);
+  assert.equal(counts['me:'].migrated, 2);
+  assert.equal(counts['ses:'].migrated, 2);
+  assert.equal(counts['ses:'].expired, 1);
+  assert.equal(counts['inv:'].migrated, 1);
+  assert.equal(counts['inv:'].expired, 1);
+  assert.equal(counts['pending:'].migrated, 1);
+  assert.equal(counts['pending:'].expired, 1);
+  assert.equal(counts['outbox:'].migrated, 1);
+  assert.equal(counts['cfg:'].migrated, 2);
+  assert.equal(counts['tg:'].migrated, 1);
+  assert.equal(counts['tglabel:'].migrated, 1);
+  assert.equal(counts['tg-joined:'].migrated, 1);
+  assert.equal(counts['mag:'].migrated, 1);
+  assert.equal(counts['aiuto:'].migrated, 1);
+  assert.equal(counts['quota:'].skipped, 1);
+  assert.equal(tableCounts.members, 2);
+  assert.equal(tableCounts.contacts, 2);
+  assert.equal(tableCounts.passkeys, 1);
+  assert.equal(tableCounts.sessions, 2);
+  assert.equal(tableCounts.invites, 1);
+
+  // Execute generated SQL into real SQLite D1 TWICE to prove idempotency (and no ON DELETE CASCADE data loss)
+  const {db, raw} = mkD1(), {kv} = mkKv();
+  raw.exec(sql);
+  raw.exec(sql);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM members').get().n, 2);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM contacts').get().n, 2);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM passkeys').get().n, 1);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM sessions').get().n, 2);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM invites').get().n, 1);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM pending').get().n, 1);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM outbox').get().n, 1);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM config').get().n, 2);
+
+  // Verify the migrated D1 database works seamlessly with the Worker:
+  // 1) Seeded member logs in with old session cookie (token hashed on migration)
+  const e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const rArea = await W.default.fetch(req('/area', {method: 'GET', cookie: 'OLD_SES_TOK_1'}), e, ctx);
+  assert.equal(rArea.status, 200);
+  const areaHtml = await rArea.text();
+  assert.match(areaHtml, /Giulia Lorusso/);
+  assert.match(areaHtml, /giulia\.pub@example\.com/);
+  assert.match(areaHtml, /https:\/\/chat\.whatsapp\.com\/MigLink123456/);
+  // 2) Legacy plain-string session also works
+  assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: 'OLD_SES_LEGACY'}), e, ctx)).status, 200);
+  // 3) Old invite token still activates cleanly (and is single-use)
+  assert.equal((await W.default.fetch(req('/api/chiave/password', {body: {t: 'OLD_INV_TOK_1', pw: 'nuova password mig'}}), e, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/api/chiave/password', {body: {t: 'OLD_INV_TOK_1', pw: 'secondo tentativo'}}), e, ctx)).status, 410);
+
+  // Refuses on unknown key family or unknown cfg:* key, and refuses when EMAIL_HMAC_KEY is missing
+  assert.throws(() => M.migrateRecords([{name: 'unknown:123', value: 'x'}], {emailHmacKey: env.EMAIL_HMAC_KEY, nowSec}), /unknown key family/i);
+  assert.throws(() => M.migrateRecords([{name: 'cfg:unexpected', value: 'x'}], {emailHmacKey: env.EMAIL_HMAC_KEY, nowSec}), /unknown key family/i);
+  assert.throws(() => M.migrateRecords(records, {nowSec}), /EMAIL_HMAC_KEY/);
+});
+
+
+// ---- Second sign-in address (alias) finds the same member; deleted with the member ----
+await t(async () => {
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const S = await import('../src/store.js');
+  const m = await A.createMember(e, {...v, email: 'primary@example.com'});
+  await S.addMemberAlias(e, m, 'Alias.Address@example.com');
+  assert.equal(await S.getMemberIdByEmail(e, 'alias.address@example.com'), m);
+  assert.equal(await S.getMemberIdByEmail(e, 'primary@example.com'), m);
+  await S.deleteMember(e, m);
+  assert.equal(await S.getMemberIdByEmail(e, 'alias.address@example.com'), null);
+});
 console.log(`${n} checks pass`);

@@ -3,17 +3,17 @@
 // optional card and contacts in Profilo, and offer to collaborate. Minors never appear in the directory and
 // never see adult cards or contacts.
 //
-// KV keys (binding MESSAGGI):
-//   m:<id>    member record; its metadata carries the public card (for visible adults only), so the directory is one list() call
-//   me:<email> -> id      inv:<token> -> id (30 days)      ses:<token> -> JSON session (30 days)      ses-of:<id>:<sid> -> token (30 days)      ch:<challenge> (5 minutes)      tg:<id> -> invite link (24 hours)
+// Persistence lives in Cloudflare D1 via src/store.js (EU jurisdiction, primary only; tokens stored hashed,
+// email lookups by HMAC-SHA256 with EMAIL_HMAC_KEY).
 // Password: PBKDF2-SHA256, 100,000 iterations (the Workers maximum), per-member salt; 10 failed tries lock for 15 minutes.
 // Google: shown only when GOOGLE_CLIENT_ID is set; ID token is verified on the server against Google's keys,
 // and lets in only an approved member with that same verified email.
 
 import * as F from './fondatori.js';
+import * as store from './store.js';
 
 const DAY = 24 * 3600, INVITE_TTL = 30 * DAY, SESSION_TTL = 30 * DAY, CHALLENGE_TTL = 300, REAUTH_MS = 5 * 60 * 1000;
-const MAX_CONTACTS = 5, MAX_SESSIONS = 10, META_MAX_BYTES = 980;
+const MAX_CONTACTS = 5;
 const enc = new TextEncoder();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -64,8 +64,8 @@ export function safeNext(raw) {
 }
 
 export async function getWhatsAppConfig(env) {
-  const kvUrl = env.MESSAGGI ? String(await env.MESSAGGI.get('cfg:whatsapp_url') || '').trim() : '';
-  if (kvUrl && WA_URL_RE.test(kvUrl)) return {url: kvUrl, source: 'kv'};
+  const dbUrl = String(await store.getConfig(env, 'cfg:whatsapp_url') || '').trim();
+  if (dbUrl && WA_URL_RE.test(dbUrl)) return {url: dbUrl, source: 'db'};
   const envUrl = String(env.WHATSAPP_URL || '').trim();
   if (envUrl) return {url: envUrl, source: 'env'};
   return {url: '', source: 'none'};
@@ -278,55 +278,31 @@ export function card(m) {  // what other verified adults may see; nothing for mi
   if (!isAdult(m) || !m.visibile) return null;
   const isSt = m.v.ruolo === 'studente';
   const cts = memberContacts(m).filter(x => x.vis && contactHref(x.t, x.v)).slice(0, MAX_CONTACTS).map(({t, v}) => ({t, v}));
-  const c = {
+  return {
     n: String(m.v.nome || '').slice(0, 120),
     ...(isSt ? {r: 'st'} : {a: m.v.anno}),
     s: m.v.sezione || '',
     ...(m.v.citta ? {cit: String(m.v.citta).slice(0, 60)} : {}),
     ...(m.v.settore ? {set: String(m.v.settore).slice(0, 120)} : {}),
     ...(m.v.universita ? {uni: String(m.v.universita).slice(0, 100)} : {}),
-    ...(m.v.aiuto ? {aiu: String(m.v.aiuto).slice(0, 260)} : {}),
+    ...(m.v.aiuto ? {aiu: String(m.v.aiuto).slice(0, 600)} : {}),
     ...(cts.length ? {cts} : {}),
   };
-  // Cloudflare KV metadata is capped at 1024 bytes; trim free-text aiuto if needed so writes always succeed.
-  while (enc.encode(JSON.stringify(c)).length > META_MAX_BYTES && c.aiu && c.aiu.length > 20) {
-    c.aiu = c.aiu.slice(0, c.aiu.length - 30).trimEnd() + '…';
-  }
-  if (enc.encode(JSON.stringify(c)).length > META_MAX_BYTES) delete c.aiu;
-  // Preserve existing contacts and profile fields if the optional university exceeds the KV metadata budget.
-  while (c.uni && enc.encode(JSON.stringify(c)).length > META_MAX_BYTES) {
-    const chars = Array.from(c.uni.replace(/…$/, ''));
-    if (chars.length <= 1) delete c.uni;
-    else c.uni = chars.slice(0, -Math.min(10, chars.length - 1)).join('').trimEnd() + '…';
-  }
-  return c;
 }
 
 async function saveMember(env, m) {
-  const c = card(m);
-  await env.MESSAGGI.put(`m:${m.id}`, JSON.stringify(m), c ? {metadata: c} : {});
-}
-
-async function listPrefix(env, prefix) {
-  const keys = []; let cursor;
-  do {
-    const l = await env.MESSAGGI.list({prefix, cursor});
-    keys.push(...l.keys);
-    cursor = l.list_complete ? undefined : l.cursor;
-  } while (cursor);
-  return keys;
+  await store.saveMember(env, m);
 }
 
 async function clearFail(env, email) {
   if (!email) return;
-  const lock = `fail:${email}`;
-  if (await env.MESSAGGI.get(lock)) await env.MESSAGGI.delete(lock);
+  await store.clearLoginFailures(env, email);
 }
 
 export async function createMember(env, v) {  // called when the founders approve a request
   const email = String(v.email || '').trim().toLowerCase();
-  const old = await env.MESSAGGI.get(`me:${email}`);
-  const id = old || crypto.randomUUID();
+  const prev = await store.getMemberByEmail(env, email);
+  const id = prev ? prev.id : crypto.randomUUID();
   const adult = typeof v.maggiorenne === 'boolean' ? v.maggiorenne : v.ruolo === 'ex';
   const cleanV = {...v, email, maggiorenne: adult};
   if (cleanV.linkedin) {
@@ -337,115 +313,44 @@ export async function createMember(env, v) {  // called when the founders approv
   if (!adult) {
     delete cleanV.settore; delete cleanV.citta; delete cleanV.universita; delete cleanV.aiuto; delete cleanV.contatti; delete cleanV.presentabile;
   }
-  const m = {id, v: cleanV, maggiorenne: adult, dal: new Date().toISOString(), visibile: adult && cleanV.presentabile === true, keys: [], sessions: []};
-  if (old) {
-    const prev = await env.MESSAGGI.get(`m:${id}`, 'json');
-    if (prev) {
-      m.keys = prev.keys || [];
-      if (prev.pw) m.pw = prev.pw;
-      if (Array.isArray(prev.sessions)) m.sessions = prev.sessions;
-      if (prev.dal) m.dal = prev.dal;
-      if (prev.v?.fondatore === true) m.v.fondatore = true;
-      if (adult) {
-        const merged = memberContacts(prev);
-        for (const c of (Array.isArray(cleanV.contatti) ? cleanV.contatti : [])) {
-          if (!merged.some(x => x.t === c.t && x.v === c.v) && merged.length < MAX_CONTACTS) merged.push(c);
-        }
-        if (merged.length) m.v.contatti = merged;
+  const m = {id, v: cleanV, maggiorenne: adult, dal: new Date().toISOString(), visibile: adult && cleanV.presentabile === true, keys: []};
+  if (prev) {
+    m.keys = prev.keys || [];
+    if (prev.pw) m.pw = prev.pw;
+    if (prev.dal) m.dal = prev.dal;
+    if (prev.v?.fondatore === true) m.v.fondatore = true;
+    if (adult) {
+      const merged = memberContacts(prev);
+      for (const c of (Array.isArray(cleanV.contatti) ? cleanV.contatti : [])) {
+        if (!merged.some(x => x.t === c.t && x.v === c.v) && merged.length < MAX_CONTACTS) merged.push(c);
       }
+      if (merged.length) m.v.contatti = merged;
     }
   }
   await saveMember(env, m);
-  await env.MESSAGGI.put(`me:${cleanV.email}`, id);
   return id;
 }
 
 export async function confirmAdult(env, id) {
-  const m = await env.MESSAGGI.get(`m:${id}`, 'json');
+  const m = await store.getMember(env, id);
   if (!m) return null;
   m.maggiorenne = true;
   m.v = {...m.v, maggiorenne: true};
   // Never widen visibility automatically when confirming adulthood.
   await saveMember(env, m);
-  await env.MESSAGGI.delete(`mag:${id}`);
+  await store.deleteThrottle(env, `mag:${id}`);
   return m;
 }
 
 export async function invite(env, id, origin) {
   const t = token();
-  await env.MESSAGGI.put(`inv:${t}`, id, {expirationTtl: INVITE_TTL, metadata: {id}});
+  await store.createInvite(env, t, id, INVITE_TTL);
   return `${origin}/attiva?t=${t}`;
 }
 
-async function revokeAllSessions(env, id, m = null) {
-  const keys = await listPrefix(env, `ses-of:${id}:`);
-  for (const k of keys) {
-    const tok = await env.MESSAGGI.get(k.name);
-    if (tok) await env.MESSAGGI.delete(`ses:${tok}`);
-    await env.MESSAGGI.delete(k.name);
-  }
-  if (Array.isArray(m?.sessions)) {
-    for (const s of m.sessions) if (s && s.k) await env.MESSAGGI.delete(`ses:${s.k}`);
-  }
-}
-
-async function revokeOtherSessions(env, me, keepTok, keepSid) {
-  const keys = await listPrefix(env, `ses-of:${me.id}:`);
-  for (const k of keys) {
-    const sid = k.name.slice(`ses-of:${me.id}:`.length);
-    const tok = await env.MESSAGGI.get(k.name);
-    if (tok === keepTok || (keepSid && sid === keepSid)) continue;
-    if (tok) await env.MESSAGGI.delete(`ses:${tok}`);
-    await env.MESSAGGI.delete(k.name);
-  }
-  if (Array.isArray(me.sessions) && me.sessions.length) {
-    for (const s of me.sessions) {
-      if (s && s.k && s.k !== keepTok) await env.MESSAGGI.delete(`ses:${s.k}`);
-    }
-    me.sessions = [];
-    return true;
-  }
-  return false;
-}
-
-async function listMemberSessions(env, me) {
-  const cutoff = Date.now() - SESSION_TTL * 1000;
-  const keys = await listPrefix(env, `ses-of:${me.id}:`);
-  const out = [], seen = new Set();
-  for (const k of keys) {
-    const sid = k.name.slice(`ses-of:${me.id}:`.length);
-    const md = k.metadata || {};
-    seen.add(sid);
-    out.push({sid, at: md.at || '', label: md.label || 'Browser'});
-  }
-  if (Array.isArray(me.sessions)) {
-    for (const s of me.sessions) {
-      if (!s || !s.sid || seen.has(s.sid) || (s.at && Date.parse(s.at) <= cutoff)) continue;
-      seen.add(s.sid);
-      out.push({sid: s.sid, at: s.at || '', label: s.label || 'Browser'});
-    }
-  }
-  out.sort((a, b) => (a.at || '').localeCompare(b.at || ''));
-  return out;
-}
-
 export async function revoke(env, id) {
-  const m = await env.MESSAGGI.get(`m:${id}`, 'json');
-  if (!m) return false;
-  await revokeAllSessions(env, id, m);
-  const invKeys = await listPrefix(env, 'inv:');
-  for (const k of invKeys) {
-    const owner = k.metadata?.id ?? await env.MESSAGGI.get(k.name);
-    if (owner === id) await env.MESSAGGI.delete(k.name);
-  }
-  await env.MESSAGGI.delete(`fail:${m.v.email}`);
-  await env.MESSAGGI.delete(`aiuto:${id}`);
-  await env.MESSAGGI.delete(`mag:${id}`);
-  await env.MESSAGGI.delete(`tg:${id}`);
-  await env.MESSAGGI.delete(`tg-joined:${id}`);
-  await env.MESSAGGI.delete(`m:${id}`);
-  await env.MESSAGGI.delete(`me:${m.v.email}`);
-  return true;  // any remaining open session dies at the next request because m:<id> no longer exists
+  // Single primary D1 delete cascades sessions, invites, challenges, passkeys, contacts, telegram and throttles immediately.
+  return store.deleteMember(env, id);
 }
 
 // ---- sessions ----
@@ -460,33 +365,9 @@ function parseDevice(ua) {
   return os ? `${browser} su ${os}` : browser;
 }
 
-function parseSessionValue(raw) {
-  if (!raw) return null;
-  if (raw.startsWith('{')) {
-    try { const o = JSON.parse(raw); return o && o.id ? o : null; } catch { return null; }
-  }
-  return {id: raw, sid: '', at: '', label: '', reauthAt: 0};
-}
-
 export async function sessionInfo(request, env) {
   const tok = cookieOf(request); if (!tok) return null;
-  const raw = await env.MESSAGGI.get(`ses:${tok}`); if (!raw) return null;
-  const ses = parseSessionValue(raw); if (!ses || !ses.id) return null;
-  const me = await env.MESSAGGI.get(`m:${ses.id}`, 'json'); if (!me) return null;
-  // Lazily migrate existing sessions into the per-member ses-of:<memberId>:<sid> index.
-  let needsSesPut = false;
-  if (!ses.sid) {
-    ses.sid = token().slice(0, 10);
-    ses.at = ses.at || new Date().toISOString();
-    ses.label = ses.label || parseDevice(request?.headers?.get('User-Agent'));
-    needsSesPut = true;
-  }
-  const idxKey = `ses-of:${ses.id}:${ses.sid}`;
-  if (needsSesPut || !(await env.MESSAGGI.get(idxKey))) {
-    if (needsSesPut) await env.MESSAGGI.put(`ses:${tok}`, JSON.stringify(ses), {expirationTtl: SESSION_TTL});
-    await env.MESSAGGI.put(idxKey, tok, {expirationTtl: SESSION_TTL, metadata: {sid: ses.sid, at: ses.at || '', label: ses.label || 'Browser'}});
-  }
-  return {me, ses, tok};
+  return store.getSessionWithMember(env, tok);
 }
 
 export const hasFreshReauth = ses => Boolean(ses && ses.reauthAt && (Date.now() - ses.reauthAt) < REAUTH_MS);
@@ -496,14 +377,14 @@ export async function checkReauth(env, info, currentPw) {
   if (hasFreshReauth(info.ses)) return {ok: true};
   const {me} = info;
   if (me.pw && typeof currentPw === 'string' && currentPw.length > 0) {
-    const lock = `fail:${me.v.email}`, fails = Number(await env.MESSAGGI.get(lock) || 0);
+    const fails = await store.getLoginFailures(env, me.v.email);
     if (fails >= 10) return {ok: false, status: 429, error: 'bloccato'};
     const ok = currentPw.length <= 200 && await checkPassword(currentPw, me.pw);
     if (!ok) {
-      await env.MESSAGGI.put(lock, String(fails + 1), {expirationTtl: 900});
+      await store.incrementLoginFailures(env, me.v.email, 900);
       return {ok: false, status: 403, error: 'riautentica'};
     }
-    if (fails > 0) await env.MESSAGGI.delete(lock);
+    if (fails > 0) await store.clearLoginFailures(env, me.v.email);
     return {ok: true};
   }
   return {ok: false, status: 403, error: 'riautentica'};
@@ -515,21 +396,9 @@ async function sessionMember(request, env) {
 }
 
 async function startSession(env, id, secure, request = null) {
-  const t = token(), sid = token().slice(0, 10), at = new Date().toISOString();
+  const t = token(), sid = token().slice(0, 10), created = new Date().toISOString();
   const label = parseDevice(request?.headers?.get('User-Agent'));
-  const sesObj = {id, sid, at, label, reauthAt: 0};
-  await env.MESSAGGI.put(`ses:${t}`, JSON.stringify(sesObj), {expirationTtl: SESSION_TTL});
-  await env.MESSAGGI.put(`ses-of:${id}:${sid}`, t, {expirationTtl: SESSION_TTL, metadata: {sid, at, label}});
-  const keys = await listPrefix(env, `ses-of:${id}:`);
-  if (keys.length > MAX_SESSIONS) {
-    keys.sort((a, b) => (a.metadata?.at || '').localeCompare(b.metadata?.at || ''));
-    for (const k of keys.slice(0, keys.length - MAX_SESSIONS)) {
-      if (k.name === `ses-of:${id}:${sid}`) continue;
-      const oldTok = await env.MESSAGGI.get(k.name);
-      if (oldTok) await env.MESSAGGI.delete(`ses:${oldTok}`);
-      await env.MESSAGGI.delete(k.name);
-    }
-  }
+  await store.createSession(env, {token: t, memberId: id, sid, created, label, reauthAt: 0, ttl: SESSION_TTL});
   // ag_in carries no secret: it only lets the public pages say «La tua area» instead of «Accedi».
   return [`${COOKIE}=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL}${secure ? '; Secure' : ''}`, `ag_in=1; Path=/; SameSite=Lax; Max-Age=${SESSION_TTL}${secure ? '; Secure' : ''}`];
 }
@@ -548,6 +417,10 @@ function derToRaw(der) {  // ECDSA signature: DER (what authenticators give) -> 
   }
   return out;
 }
+function extractSignCount(authenticatorData) {
+  if (!authenticatorData || authenticatorData.byteLength < 37) return 0;
+  return new DataView(authenticatorData.buffer, authenticatorData.byteOffset, authenticatorData.byteLength).getUint32(33, false);
+}
 export async function verifyAssertion({spki, authenticatorData, clientDataJSON, signature, rpId, origin, challenge}) {
   if (!checkClient(clientDataJSON, 'webauthn.get', challenge, origin)) return false;
   const rpHash = await sha256(enc.encode(rpId));
@@ -557,11 +430,11 @@ export async function verifyAssertion({spki, authenticatorData, clientDataJSON, 
   return crypto.subtle.verify({name: 'ECDSA', hash: 'SHA-256'}, key, derToRaw(signature), signed);
 }
 async function newChallenge(env, data) {
-  const c = token(); await env.MESSAGGI.put(`ch:${c}`, JSON.stringify(data), {expirationTtl: CHALLENGE_TTL}); return c;
+  const c = token(); await store.createChallenge(env, c, data, CHALLENGE_TTL); return c;
 }
 async function takeChallenge(env, c) {
   if (!c) return null;
-  const d = await env.MESSAGGI.get(`ch:${c}`, 'json'); if (d) await env.MESSAGGI.delete(`ch:${c}`); return d;
+  return store.consumeChallenge(env, c);
 }
 
 // ---- passwords ----
@@ -884,15 +757,7 @@ function areaSearchItems(me, env, cards = []) {
 
 async function listVisibleCards(env, me) {
   if (!isAdult(me)) return [];
-  const cards = [];
-  let cursor;
-  do {
-    const l = await env.MESSAGGI.list({prefix: 'm:', cursor});
-    for (const k of l.keys) if (k.metadata) cards.push({id: k.name.slice(2), c: k.metadata});
-    cursor = l.list_complete ? undefined : l.cursor;
-  } while (cursor);
-  cards.sort((a, b) => (a.id === me.id) - (b.id === me.id) || a.c.n.localeCompare(b.c.n, 'it'));
-  return cards;
+  return store.listVisibleCards(env, me.id);
 }
 
 function accountNav(me, current = '') {
@@ -1319,8 +1184,8 @@ export async function handle(request, env, ctx, url, deps) {
 
   if (p === '/attiva') {
     if (!(await rateOk(request, env.LIMITER))) return tooMany({referrer: 'no-referrer'});
-    const t = url.searchParams.get('t') || '', id = await env.MESSAGGI.get(`inv:${t}`);
-    const m = id && await env.MESSAGGI.get(`m:${id}`, 'json');
+    const t = url.searchParams.get('t') || '', id = await store.peekInvite(env, t);
+    const m = id && await store.getMember(env, id);
     if (!m) return shell('Link scaduto', {main: '<h1>Link scaduto</h1><p>Questo link non è più valido. Scrivi a <a href="mailto:alumnigalileipz@gmail.com">alumnigalileipz@gmail.com</a> e te ne mandiamo un altro.</p>'}, {door: true, referrer: 'no-referrer'});
     return activatePage(m.v.nome, t);
   }
@@ -1338,17 +1203,8 @@ export async function handle(request, env, ctx, url, deps) {
     if (!originOk(request, env)) {
       return shell('Richiesta non valida', {main: '<h1>Richiesta non valida</h1><p>Riprova usando il pulsante Esci nell’area riservata.</p>'}, {door: true, status: 403});
     }
-    const info = await sessionInfo(request, env);
-    if (info) {
-      await env.MESSAGGI.delete(`ses:${info.tok}`);
-      if (info.ses.sid) await env.MESSAGGI.delete(`ses-of:${info.me.id}:${info.ses.sid}`);
-      if (Array.isArray(info.me.sessions) && info.me.sessions.some(s => s && s.k === info.tok)) {
-        info.me.sessions = info.me.sessions.filter(s => s && s.k !== info.tok);
-        await saveMember(env, info.me);
-      }
-    } else {
-      const t = cookieOf(request); if (t) await env.MESSAGGI.delete(`ses:${t}`);
-    }
+    const t = cookieOf(request);
+    if (t) await store.deleteSession(env, t);
     return redirect('/', {'Set-Cookie': LOGOUT});
   }
   if (p === '/fondatori') {
@@ -1385,68 +1241,75 @@ export async function handle(request, env, ctx, url, deps) {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const info = await sessionInfo(request, env);
     if (!info) return redirect('/accedi');
-    const [sessions, cards, wa] = await Promise.all([listMemberSessions(env, info.me), listVisibleCards(env, info.me), getWhatsAppConfig(env)]);
+    const [sessions, cards, wa] = await Promise.all([store.listMemberSessions(env, info.me.id), listVisibleCards(env, info.me), getWhatsAppConfig(env)]);
     return impostazioniPage(info.me, info.ses.sid, {...env, WHATSAPP_URL: wa.url}, sessions, cards);
   }
 
   // JSON APIs
   const {data, error} = await deps.readJson(request, env, p.startsWith('/api/chiave/') ? env.LIMITER : env.AREA_LIMITER); if (error) return error;
   if (p === '/api/chiave/inizio') {
-    const id = await env.MESSAGGI.get(`inv:${data.t || ''}`), m = id && await env.MESSAGGI.get(`m:${id}`, 'json');
+    const id = await store.peekInvite(env, data.t || ''), m = id && await store.getMember(env, id);
     if (!m) return json({ok: false, error: 'scaduto'}, 410);
     return json({ok: true, c: await newChallenge(env, {kind: 'reg', id}), uid: b64u(enc.encode(id)), name: m.v.nome});
   }
   if (p === '/api/chiave/fine') {
-    const ch = await takeChallenge(env, data.c), id = await env.MESSAGGI.get(`inv:${data.t || ''}`);
-    if (!ch || ch.kind !== 'reg' || ch.id !== id) return json({ok: false, error: 'scaduto'}, 410);
+    const ch = await takeChallenge(env, data.c);
+    if (!ch || ch.kind !== 'reg' || !ch.id) return json({ok: false, error: 'scaduto'}, 410);
     if (data.alg !== -7 || !checkClient(unb64u(data.cd), 'webauthn.create', data.c, origin)) return json({ok: false, error: 'chiave'}, 400);
-    const m = await env.MESSAGGI.get(`m:${id}`, 'json'); if (!m) return json({ok: false, error: 'scaduto'}, 410);
     await crypto.subtle.importKey('spki', unb64u(data.spki), {name: 'ECDSA', namedCurve: 'P-256'}, false, ['verify']);
-    m.keys = [...m.keys.filter(k => k.id !== data.id), {id: String(data.id).slice(0, 200), spki: data.spki, at: new Date().toISOString()}].slice(-5);
-    await saveMember(env, m); await env.MESSAGGI.delete(`inv:${data.t}`);
+    const id = await store.consumeInvite(env, data.t || '', ch.id);
+    if (!id) return json({ok: false, error: 'scaduto'}, 410);
+    const m = await store.getMember(env, id); if (!m) return json({ok: false, error: 'scaduto'}, 410);
+    m.keys = [...m.keys.filter(k => k.id !== data.id), {id: String(data.id).slice(0, 200), spki: data.spki, at: new Date().toISOString(), signCount: 0}].slice(-5);
+    await saveMember(env, m);
     await clearFail(env, m.v?.email);
     return json({ok: true}, 200, {'Set-Cookie': await startSession(env, id, secure, request)});
   }
   if (p === '/api/chiave/password') {
-    const id = await env.MESSAGGI.get(`inv:${data.t || ''}`), m = id && await env.MESSAGGI.get(`m:${id}`, 'json');
-    if (!m) return json({ok: false, error: 'scaduto'}, 410);
+    const peekId = await store.peekInvite(env, data.t || '');
+    if (!peekId) return json({ok: false, error: 'scaduto'}, 410);
     if (!passwordOk(data.pw)) return json({ok: false, error: 'password'}, 400);
-    m.pw = await hashPassword(data.pw); await saveMember(env, m); await env.MESSAGGI.delete(`inv:${data.t}`);
+    const pw = await hashPassword(data.pw);
+    const id = await store.consumeInvite(env, data.t || '');
+    if (!id) return json({ok: false, error: 'scaduto'}, 410);
+    const m = await store.getMember(env, id);
+    if (!m) return json({ok: false, error: 'scaduto'}, 410);
+    m.pw = pw; await saveMember(env, m);
     await clearFail(env, m.v?.email);
     return json({ok: true}, 200, {'Set-Cookie': await startSession(env, id, secure, request)});
   }
   if (p === '/api/chiave/entra-password') {
-    const email = String(data.email || '').trim().toLowerCase().slice(0, 200), lock = `fail:${email}`;
-    const fails = Number(await env.MESSAGGI.get(lock) || 0);
+    const email = String(data.email || '').trim().toLowerCase().slice(0, 200);
+    const fails = await store.getLoginFailures(env, email);
     if (fails >= 10) return json({ok: false, error: 'bloccato'}, 429);
-    const id = await env.MESSAGGI.get(`me:${email}`), m = id && await env.MESSAGGI.get(`m:${id}`, 'json');
+    const m = await store.getMemberByEmail(env, email);
     const ok = typeof data.pw === 'string' && data.pw.length <= 200 && await checkPassword(data.pw, m && m.pw || DUMMY);
     if (!ok || !m || !m.pw) {
       const b = deps.kvBudget ? await deps.kvBudget(env, 2) : {ok: true, commit: async () => {}};
       if (!b.ok) return b.error;
-      await env.MESSAGGI.put(lock, String(fails + 1), {expirationTtl: 900});
+      await store.incrementLoginFailures(env, email, 900);
       await b.commit();
       return json({ok: false, error: 'credenziali'}, 401);
     }
-    if (fails > 0) await env.MESSAGGI.delete(lock);
-    return json({ok: true}, 200, {'Set-Cookie': await startSession(env, id, secure, request)});
+    if (fails > 0) await store.clearLoginFailures(env, email);
+    return json({ok: true}, 200, {'Set-Cookie': await startSession(env, m.id, secure, request)});
   }
   if (p === '/api/chiave/google') {
     if (!env.GOOGLE_CLIENT_ID) return json({ok: false, error: 'not found'}, 404);
     let email = null; try { email = await verifyGoogle(data.credential, env.GOOGLE_CLIENT_ID, await (deps.googleKeys || googleKeys)()); } catch {}
-    const id = email && await env.MESSAGGI.get(`me:${email}`);
-    if (!id || !(await env.MESSAGGI.get(`m:${id}`))) return json({ok: false, error: 'iscritto'}, 401);
+    const id = email && await store.getMemberIdByEmail(env, email);
+    if (!id) return json({ok: false, error: 'iscritto'}, 401);
     await clearFail(env, email);
     return json({ok: true}, 200, {'Set-Cookie': await startSession(env, id, secure, request)});
   }
   if (p === '/api/chiave/aiuto') {
     const b = deps.kvBudget ? await deps.kvBudget(env, 3) : {ok: true, commit: async () => {}};
     if (!b.ok) return b.error;
-    const email = String(data.email || '').trim().toLowerCase().slice(0, 200), id = email && await env.MESSAGGI.get(`me:${email}`);
-    const m = id && await env.MESSAGGI.get(`m:${id}`, 'json');
-    if (m && !(await env.MESSAGGI.get(`aiuto:${id}`))) {
-      await env.MESSAGGI.put(`aiuto:${id}`, JSON.stringify({at: new Date().toISOString()}), {expirationTtl: 3600});
-      await deps.queue(env, ctx, deps.mails.recupero(m.v, new Date().toISOString(), await deps.link(env, '/api/accesso', {id, a: 'nuovo'})), false);
+    const email = String(data.email || '').trim().toLowerCase().slice(0, 200);
+    const m = email && await store.getMemberByEmail(env, email);
+    if (m && !(await store.getThrottle(env, `aiuto:${m.id}`))) {
+      await store.setThrottle(env, {key: `aiuto:${m.id}`, memberId: m.id, ttl: 3600});
+      await deps.queue(env, ctx, deps.mails.recupero(m.v, new Date().toISOString(), await deps.link(env, '/api/accesso', {id: m.id, a: 'nuovo'})), false);
       await b.commit();
     }
     return json({ok: true});
@@ -1461,11 +1324,16 @@ export async function handle(request, env, ctx, url, deps) {
   if (p === '/api/chiave/entra') {
     const ch = await takeChallenge(env, data.c); if (!ch || ch.kind !== 'auth') return json({ok: false, error: 'scaduto'}, 410);
     let id; try { id = new TextDecoder().decode(unb64u(data.uh)); } catch { return json({ok: false, error: 'chiave'}, 401); }
-    const m = await env.MESSAGGI.get(`m:${id}`, 'json'), k = m && m.keys.find(x => x.id === data.id);
+    const m = await store.getMember(env, id), k = m && m.keys.find(x => x.id === data.id);
     if (!k) return json({ok: false, error: 'chiave'}, 401);
-    let ok = false;
-    try { ok = await verifyAssertion({spki: unb64u(k.spki), authenticatorData: unb64u(data.ad), clientDataJSON: unb64u(data.cd), signature: unb64u(data.sig), rpId, origin, challenge: data.c}); } catch {}
+    let ok = false, ad = null;
+    try {
+      ad = unb64u(data.ad);
+      ok = await verifyAssertion({spki: unb64u(k.spki), authenticatorData: ad, clientDataJSON: unb64u(data.cd), signature: unb64u(data.sig), rpId, origin, challenge: data.c});
+    } catch {}
     if (!ok) return json({ok: false, error: 'chiave'}, 401);
+    const sc = extractSignCount(ad);
+    if (sc > (k.signCount || 0)) await store.updatePasskeySignCount(env, id, k.id, sc);
     await clearFail(env, m.v?.email);
     return json({ok: true}, 200, {'Set-Cookie': await startSession(env, id, secure, request)});
   }
@@ -1483,7 +1351,14 @@ export async function handle(request, env, ctx, url, deps) {
       const ch = await takeChallenge(env, data.c);
       const k = ch && ch.kind === 'reauth' && ch.id === me.id && (me.keys || []).find(x => x.id === data.id);
       if (k) {
-        try { ok = await verifyAssertion({spki: unb64u(k.spki), authenticatorData: unb64u(data.ad), clientDataJSON: unb64u(data.cd), signature: unb64u(data.sig), rpId, origin, challenge: data.c}); } catch {}
+        try {
+          const ad = unb64u(data.ad);
+          ok = await verifyAssertion({spki: unb64u(k.spki), authenticatorData: ad, clientDataJSON: unb64u(data.cd), signature: unb64u(data.sig), rpId, origin, challenge: data.c});
+          if (ok) {
+            const sc = extractSignCount(ad);
+            if (sc > (k.signCount || 0)) await store.updatePasskeySignCount(env, me.id, k.id, sc);
+          }
+        } catch {}
       }
     } else if (data.credential && env.GOOGLE_CLIENT_ID) {
       try {
@@ -1491,15 +1366,15 @@ export async function handle(request, env, ctx, url, deps) {
         ok = Boolean(email && email === me.v.email);
       } catch {}
     } else if (typeof data.currentPw === 'string' && me.pw) {
-      const lock = `fail:${me.v.email}`, fails = Number(await env.MESSAGGI.get(lock) || 0);
+      const fails = await store.getLoginFailures(env, me.v.email);
       if (fails >= 10) return json({ok: false, error: 'bloccato'}, 429);
       ok = data.currentPw.length <= 200 && await checkPassword(data.currentPw, me.pw);
-      if (!ok) await env.MESSAGGI.put(lock, String(fails + 1), {expirationTtl: 900});
-      else if (fails > 0) await env.MESSAGGI.delete(lock);
+      if (!ok) await store.incrementLoginFailures(env, me.v.email, 900);
+      else if (fails > 0) await store.clearLoginFailures(env, me.v.email);
     }
     if (!ok) return json({ok: false, error: 'riautentica'}, 403);
     ses.reauthAt = Date.now();
-    await env.MESSAGGI.put(`ses:${tok}`, JSON.stringify(ses), {expirationTtl: SESSION_TTL});
+    await store.setSessionReauth(env, tok, ses.reauthAt, SESSION_TTL);
     return json({ok: true});
   }
 
@@ -1514,35 +1389,22 @@ export async function handle(request, env, ctx, url, deps) {
     if (!ra.ok) return ra.res;
     const hadPw = Boolean(me.pw);
     me.pw = await hashPassword(data.pw);
-    if (hadPw) await revokeOtherSessions(env, me, tok, ses.sid);
+    if (hadPw) await store.deleteOtherSessions(env, me.id, tok);
     await saveMember(env, me);
-    if (ses.reauthAt) { ses.reauthAt = 0; await env.MESSAGGI.put(`ses:${tok}`, JSON.stringify(ses), {expirationTtl: SESSION_TTL}); }
+    if (ses.reauthAt) { ses.reauthAt = 0; await store.setSessionReauth(env, tok, 0, SESSION_TTL); }
     return json({ok: true});
   }
 
   if (p === '/api/area/sessioni/revoca') {
     if (data.altre === true) {
-      if (await revokeOtherSessions(env, me, tok, ses.sid)) await saveMember(env, me);
+      await store.deleteOtherSessions(env, me.id, tok);
       return json({ok: true});
     }
     const sid = String(data.sid || '');
     if (!sid) return json({ok: false, error: 'sessione'}, 404);
-    const idxKey = `ses-of:${me.id}:${sid}`;
-    let targetTok = await env.MESSAGGI.get(idxKey);
-    if (targetTok) {
-      await env.MESSAGGI.delete(`ses:${targetTok}`);
-      await env.MESSAGGI.delete(idxKey);
-    }
-    const list = Array.isArray(me.sessions) ? me.sessions : [];
-    const legacy = list.find(s => s && s.sid === sid);
-    if (legacy) {
-      if (legacy.k && legacy.k !== targetTok) await env.MESSAGGI.delete(`ses:${legacy.k}`);
-      if (!targetTok) targetTok = legacy.k;
-      me.sessions = list.filter(s => s && s.sid !== sid);
-      await saveMember(env, me);
-    }
-    if (!targetTok) return json({ok: false, error: 'sessione'}, 404);
-    if (targetTok === tok) return json({ok: true}, 200, {'Set-Cookie': LOGOUT});
+    const deletedHash = await store.deleteSessionBySid(env, me.id, sid);
+    if (!deletedHash) return json({ok: false, error: 'sessione'}, 404);
+    if (deletedHash === info.tokenHash) return json({ok: true}, 200, {'Set-Cookie': LOGOUT});
     return json({ok: true});
   }
 
@@ -1554,14 +1416,14 @@ export async function handle(request, env, ctx, url, deps) {
     if (next.length === 0 && !me.pw && !env.GOOGLE_CLIENT_ID) return json({ok: false, error: 'ultima'}, 400);
     me.keys = next;
     await saveMember(env, me);
-    if (ses.reauthAt) { ses.reauthAt = 0; await env.MESSAGGI.put(`ses:${tok}`, JSON.stringify(ses), {expirationTtl: SESSION_TTL}); }
+    if (ses.reauthAt) { ses.reauthAt = 0; await store.setSessionReauth(env, tok, 0, SESSION_TTL); }
     return json({ok: true});
   }
 
   if (p === '/api/area/maggiorenne') {
     if (isAdult(me)) return json({ok: true, gia: true});
-    if (!(await env.MESSAGGI.get(`mag:${me.id}`))) {
-      await env.MESSAGGI.put(`mag:${me.id}`, JSON.stringify({at: new Date().toISOString()}), {expirationTtl: 30 * DAY});
+    if (!(await store.getThrottle(env, `mag:${me.id}`))) {
+      await store.setThrottle(env, {key: `mag:${me.id}`, memberId: me.id, ttl: 30 * DAY});
       await deps.queue(env, ctx, deps.mails.maggiorenne(me.v, new Date().toISOString(), await deps.link(env, '/api/accesso', {id: me.id, a: 'maggiorenne'})), false);
     }
     return json({ok: true});
@@ -1571,7 +1433,6 @@ export async function handle(request, env, ctx, url, deps) {
     const ra = await requireReauth();
     if (!ra.ok) return ra.res;
     await revoke(env, me.id);
-    await env.MESSAGGI.delete(`ses:${tok}`);
     await deps.queue(env, ctx, deps.mails.uscita(me.v, new Date().toISOString()), false);
     return json({ok: true}, 200, {'Set-Cookie': LOGOUT});
   }
@@ -1614,11 +1475,10 @@ export async function handle(request, env, ctx, url, deps) {
 
     if (p === '/api/fondatori/telegram/reset') {
       const id = String(data.id || '').trim();
-      if (!id || !(await env.MESSAGGI.get(`m:${id}`))) return json({ok: false, error: 'mancante'}, 404);
+      if (!id || !(await store.memberExists(env, id))) return json({ok: false, error: 'mancante'}, 404);
       const b = await budget(2);
       if (!b.ok) return b.error;
-      await env.MESSAGGI.delete(`tg-joined:${id}`);
-      await env.MESSAGGI.delete(`tg:${id}`);
+      await store.resetTelegramMember(env, id);
       await b.commit();
       return json({ok: true, id});
     }
@@ -1629,18 +1489,15 @@ export async function handle(request, env, ctx, url, deps) {
       if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || !deps.tgApi) return json({ok: false, error: 'telegram'}, 503);
       const b = await budget(2);
       if (!b.ok) return b.error;
-      const tgKeys = await listPrefix(env, 'tg:');
+      const active = await store.listActiveTelegramLinks(env);
       let count = 0;
-      for (const k of tgKeys) {
-        const inviteUrl = await env.MESSAGGI.get(k.name);
-        if (inviteUrl) {
-          await deps.tgApi(env, 'revokeChatInviteLink', {chat_id: env.TELEGRAM_CHAT_ID, invite_link: inviteUrl});
+      for (const row of active) {
+        if (row.link) {
+          await deps.tgApi(env, 'revokeChatInviteLink', {chat_id: env.TELEGRAM_CHAT_ID, invite_link: row.link});
           count++;
         }
-        await env.MESSAGGI.delete(k.name);
       }
-      const lblKeys = await listPrefix(env, 'tglabel:');
-      for (const k of lblKeys) await env.MESSAGGI.delete(k.name);
+      await store.clearAllTelegramInvites(env);
       await b.commit();
       return json({ok: true, count});
     }
@@ -1670,9 +1527,9 @@ export async function handle(request, env, ctx, url, deps) {
       if (!WA_URL_RE.test(waUrl)) return json({ok: false, error: 'url'}, 400);
       const b = await budget(2);
       if (!b.ok) return b.error;
-      await env.MESSAGGI.put('cfg:whatsapp_url', waUrl);
+      await store.setConfig(env, 'cfg:whatsapp_url', waUrl);
       await b.commit();
-      return json({ok: true, url: waUrl, source: 'kv'});
+      return json({ok: true, url: waUrl, source: 'db'});
     }
 
     if (p === '/api/fondatori/segreti') {
@@ -1680,7 +1537,7 @@ export async function handle(request, env, ctx, url, deps) {
       if (!ra.ok) return ra.res;
       const action = String(data.action || '').trim();
       if (!['add', 'edit', 'remove'].includes(action)) return json({ok: false, error: 'azione'}, 400);
-      const curRaw = await env.MESSAGGI.get('cfg:segreti', 'json');
+      const curRaw = await store.getConfigJson(env, 'cfg:segreti');
       const cur = Array.isArray(curRaw) ? curRaw : [];
       if (action === 'remove') {
         const id = String(data.id || '').trim();
@@ -1688,7 +1545,7 @@ export async function handle(request, env, ctx, url, deps) {
         if (next.length === cur.length) return json({ok: false, error: 'mancante'}, 404);
         const b = await budget(2);
         if (!b.ok) return b.error;
-        await env.MESSAGGI.put('cfg:segreti', JSON.stringify(next));
+        await store.setConfig(env, 'cfg:segreti', next);
         await b.commit();
         return json({ok: true, items: F.annotateSecrets(next)});
       }
@@ -1706,7 +1563,7 @@ export async function handle(request, env, ctx, url, deps) {
       }
       const b = await budget(2);
       if (!b.ok) return b.error;
-      await env.MESSAGGI.put('cfg:segreti', JSON.stringify(next));
+      await store.setConfig(env, 'cfg:segreti', next);
       await b.commit();
       return json({ok: true, items: F.annotateSecrets(next)});
     }
@@ -1768,20 +1625,18 @@ export async function handle(request, env, ctx, url, deps) {
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || (!deps.telegramInviteWithLabel && !deps.telegramInvite)) {
       return json({ok: false, error: 'telegram'}, 503);
     }
-    if (await env.MESSAGGI.get(`tg-joined:${me.id}`)) {
+    const tgState = await store.getTelegramState(env, me.id);
+    if (tgState.joined) {
       return json({ok: true, joined: true, message: 'Sei già nel gruppo Telegram'});
     }
-    const tgKey = `tg:${me.id}`;
-    const existing = await env.MESSAGGI.get(tgKey);
-    if (existing) return json({ok: true, link: existing});
+    if (tgState.activeLink) return json({ok: true, link: tgState.activeLink});
     const b = deps.kvBudget ? await deps.kvBudget(env, 3) : {ok: true, commit: async () => {}};
     if (!b.ok) return b.error;
     const res = deps.telegramInviteWithLabel
       ? await deps.telegramInviteWithLabel(env, {...me.v, maggiorenne: true}, undefined, DAY)
       : {link: await deps.telegramInvite(env, {...me.v, maggiorenne: true}, undefined, DAY), label: ''};
     if (!res || !res.link) return json({ok: false, error: 'telegram'}, 503);
-    await env.MESSAGGI.put(tgKey, res.link, {expirationTtl: DAY});
-    if (res.label) await env.MESSAGGI.put(`tglabel:${res.label}`, me.id, {expirationTtl: DAY});
+    await store.saveTelegramSelfInvite(env, me.id, {label: res.label, link: res.link}, DAY);
     await b.commit();
     return json({ok: true, link: res.link});
   }
@@ -1808,7 +1663,7 @@ export async function seed(env) {
   for (const p of people) {
     const email = p.nome.toLowerCase().replace(/[^a-z]+/g, '.') + '@example.com';
     const id = await createMember(env, {...p, email});
-    const m = await env.MESSAGGI.get(`m:${id}`, 'json');
+    const m = await store.getMember(env, id);
     if (m) {
       if (p.contatti.length) m.v.contatti = p.contatti;
       await saveMember(env, m);

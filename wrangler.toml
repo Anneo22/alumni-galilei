@@ -29,11 +29,19 @@ AREA = "1"
 # Client del progetto Google Cloud «alumni-galilei» (account dell'associazione), app «In produzione» dal 3 dicembre: solo email e profilo, nessuna verifica Google.
 GOOGLE_CLIENT_ID = "1025279133657-lorub2s9vp7oqsd3u0ea5vf5mgg6udvo.apps.googleusercontent.com"
 # SIGN_KEY (secret) signs the Approva / Rifiuta links: npx wrangler secret put SIGN_KEY
+# EMAIL_HMAC_KEY (secret, separate from SIGN_KEY) hashes member emails for D1 lookups: npx wrangler secret put EMAIL_HMAC_KEY
 
-# Pending requests (until the decision, 60 days at most) and unsent emails (7 days).
+# Non-personal daily write-budget counters (quota:YYYY-MM-DD) only; no personal data is written to KV.
 [[kv_namespaces]]
 binding = "MESSAGGI"
 id = "72fa927f7f17469c84ef342d1d2b77b2"
+
+# Personal and security state (EU jurisdiction, set at database creation; no read replication).
+[[d1_databases]]
+binding = "DB"
+database_name = "alumni-galilei"
+database_id = "666abaf2-66f8-4e9f-b0bd-65944e01721a"
+migrations_dir = "migrations"
 
 # Email goes only to the association inbox, a verified Email Routing destination: free on every plan, outside every quota.
 [[send_email]]

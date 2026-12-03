@@ -1,7 +1,9 @@
-// Founders' dashboard (/fondatori): only members whose record carries fondatore: true (set by hand in KV; the board joins the same way).
+// Founders' dashboard (/fondatori): only members whose record carries founder = 1 in D1 (set by hand; the board joins the same way).
 // Rounded tiles that lift and move under the pointer, settle with cubic-bezier(.2,.8,.2,1) in 200 ms, open in place,
 // and keep their order on this device. All state-changing actions run inline against /api/fondatori/* with founder session
 // checks and fresh re-authentication where required.
+
+import * as store from './store.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const jsJson = v => JSON.stringify(v).replace(/</g, '\\u003c');
@@ -19,7 +21,7 @@ export const EXTERNAL_LINKS = [
   {id: 'gmail', label: 'Casella Gmail dell’associazione', desc: 'alumnigalileipz@gmail.com', href: 'https://mail.google.com/mail/u/?authuser=alumnigalileipz@gmail.com'},
   {id: 'gh-issues', label: 'GitHub · issue private (alumni-lab)', desc: 'Attività, decisioni e tracciamento', href: 'https://github.com/Anneo22/alumni-lab/issues'},
   {id: 'gh-public', label: 'GitHub · codice pubblico', desc: 'Anneo22/alumni-galilei', href: 'https://github.com/Anneo22/alumni-galilei'},
-  {id: 'cf-dash', label: 'Cloudflare · dashboard', desc: 'Worker, KV, dominio e secret', href: 'https://dash.cloudflare.com/'},
+  {id: 'cf-dash', label: 'Cloudflare · dashboard', desc: 'Worker, D1, KV, dominio e secret', href: 'https://dash.cloudflare.com/'},
   {id: 'cf-routing', label: 'Cloudflare · Email Routing', desc: 'Inoltro email del dominio', href: 'https://dash.cloudflare.com/?to=/:account/email-service/routing'},
   {id: 'instagram', label: 'Instagram', desc: '@alumnigalileipz', href: 'https://www.instagram.com/alumnigalileipz/'},
   {id: 'botfather', label: 'Telegram · BotFather', desc: 'Gestione del bot Telegram', href: 'https://t.me/BotFather'},
@@ -93,59 +95,29 @@ export function annotateSecrets(list, now = new Date()) {
     }));
 }
 
-async function listKeys(env, prefix) {
-  const out = []; let cursor;
-  do {
-    const l = await env.MESSAGGI.list({prefix, cursor});
-    for (const k of l.keys) out.push(k.name);
-    cursor = l.list_complete ? undefined : l.cursor;
-  } while (cursor);
-  return out;
-}
-
-async function allJson(env, prefix) {
-  const keys = await listKeys(env, prefix);
-  return (await Promise.all(keys.map(k => env.MESSAGGI.get(k, 'json')))).filter(Boolean);
-}
-
-function parseTimestamp(raw) {
-  if (!raw) return '';
-  if (typeof raw === 'string' && raw.startsWith('{')) {
-    try { return JSON.parse(raw).at || ''; } catch { return ''; }
-  }
-  return '';
-}
-
 export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalileipz.org/api/telegram/webhook', wa = null} = {}) {
-  const [pending, members, outboxKeys, magKeys, aiutoKeys, tgKeys, tgJoinedKeys, secretsRaw] = await Promise.all([
-    allJson(env, 'pending:'),
-    allJson(env, 'm:'),
-    listKeys(env, 'outbox:'),
-    listKeys(env, 'mag:'),
-    listKeys(env, 'aiuto:'),
-    listKeys(env, 'tg:'),
-    listKeys(env, 'tg-joined:'),
-    env.MESSAGGI.get('cfg:segreti', 'json'),
+  const [pending, members, outbox, magThrottles, aiutoThrottles, activeTgLinks, secretsRaw] = await Promise.all([
+    store.listPending(env),
+    store.listMembers(env),
+    store.countOutbox(env),
+    store.listThrottlesByPrefix(env, 'mag:'),
+    store.listThrottlesByPrefix(env, 'aiuto:'),
+    store.listActiveTelegramLinks(env),
+    store.getConfigJson(env, 'cfg:segreti'),
   ]);
-  pending.sort((a, b) => (a.at || '').localeCompare(b.at || ''));
-  members.sort((a, b) => (b.dal || '').localeCompare(a.dal || ''));
   const byId = new Map(members.map(m => [m.id, m]));
-  const joinedSet = new Set(tgJoinedKeys.map(k => k.slice('tg-joined:'.length)));
-  for (const m of members) m.tgJoined = joinedSet.has(m.id);
 
-  const pendingAdult = (await Promise.all(magKeys.map(async k => {
-    const id = k.slice('mag:'.length), m = byId.get(id);
+  const pendingAdult = magThrottles.map(th => {
+    const id = th.memberId || th.key.slice('mag:'.length), m = byId.get(id);
     if (!m || isAdult(m)) return null;
-    const raw = await env.MESSAGGI.get(k);
-    return {id, nome: m.v.nome, email: m.v.email, ruolo: m.v.ruolo, anno: m.v.anno, sezione: m.v.sezione, at: parseTimestamp(raw)};
-  }))).filter(Boolean);
+    return {id, nome: m.v.nome, email: m.v.email, ruolo: m.v.ruolo, anno: m.v.anno, sezione: m.v.sezione, at: th.at || ''};
+  }).filter(Boolean);
 
-  const pendingRecovery = (await Promise.all(aiutoKeys.map(async k => {
-    const id = k.slice('aiuto:'.length), m = byId.get(id);
+  const pendingRecovery = aiutoThrottles.map(th => {
+    const id = th.memberId || th.key.slice('aiuto:'.length), m = byId.get(id);
     if (!m) return null;
-    const raw = await env.MESSAGGI.get(k);
-    return {id, nome: m.v.nome, email: m.v.email, at: parseTimestamp(raw)};
-  }))).filter(Boolean);
+    return {id, nome: m.v.nome, email: m.v.email, at: th.at || ''};
+  }).filter(Boolean);
 
   const tgConfigured = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
   const telegram = {
@@ -154,7 +126,7 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
     botUsername: '',
     chatTitle: '',
     memberCount: null,
-    activeLinks: tgKeys.length,
+    activeLinks: activeTgLinks.length,
     webhookUrl: '',
     webhookConnected: false,
     expectedWebhookUrl: webhookUrl,
@@ -183,7 +155,7 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
     pendingAdult,
     pendingRecovery,
     members,
-    outbox: outboxKeys.length,
+    outbox,
     telegram,
     whatsapp,
     secrets,
@@ -294,12 +266,12 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, t
     `<p class="q">Quando un iscritto entra tramite il suo invito personale, il webhook registra solo la data d’ingresso (nessun dato Telegram) e revoca il link. Il bot deve essere amministratore del gruppo con permesso «Invitare utenti tramite link».</p>`;
 
   // 5. WhatsApp tile
-  const waSourceText = whatsapp.source === 'kv'
-    ? 'Salvato in dashboard (KV cfg:whatsapp_url, sostituisce il secret WHATSAPP_URL).'
+  const waSourceText = whatsapp.source === 'db'
+    ? 'Salvato in dashboard (database D1, sostituisce il secret WHATSAPP_URL).'
     : whatsapp.source === 'env'
       ? 'Secret del Worker (WHATSAPP_URL).'
       : 'Nessun link configurato.';
-  const waSummary = `<p>Community ${WA_TAG} per tutti dai 14 anni. Fonte: <span id="wa-source-short">${whatsapp.source === 'kv' ? 'dashboard (KV)' : whatsapp.source === 'env' ? 'secret del Worker' : 'non configurata'}</span>.</p>`;
+  const waSummary = `<p>Community ${WA_TAG} per tutti dai 14 anni. Fonte: <span id="wa-source-short">${whatsapp.source === 'db' ? 'dashboard (D1)' : whatsapp.source === 'env' ? 'secret del Worker' : 'non configurata'}</span>.</p>`;
   const waDetail = `<p id="wa-source"><strong>Fonte attuale:</strong> ${esc(waSourceText)}</p>` +
     `<p style="margin-top:8px"><a class="b ghost sm" id="wa-open-link" href="${esc(whatsapp.url || '#')}" target="_blank" rel="noopener noreferrer"${whatsapp.url ? '' : ' hidden'}>Apri link attuale</a></p>` +
     `<form id="wa-form" class="dash-form"><label for="wa-url-input">Sostituisci il link della community (dopo un reset su WhatsApp)</label>` +
@@ -679,9 +651,9 @@ if(waForm){
     try{
       const r=await post('/api/fondatori/whatsapp',{url:u});
       inp.value='';
-      say(stWa,'Link community WhatsApp aggiornato (salvato in KV cfg:whatsapp_url).');
-      const src=document.getElementById('wa-source');if(src)src.innerHTML='<strong>Fonte attuale:</strong> Salvato in dashboard (KV cfg:whatsapp_url, sostituisce il secret WHATSAPP_URL).';
-      say('wa-source-short','dashboard (KV)');
+      say(stWa,'Link community WhatsApp aggiornato (salvato nel database D1).');
+      const src=document.getElementById('wa-source');if(src)src.innerHTML='<strong>Fonte attuale:</strong> Salvato in dashboard (database D1, sostituisce il secret WHATSAPP_URL).';
+      say('wa-source-short','dashboard (D1)');
       const openA=document.getElementById('wa-open-link');if(openA){openA.href=r.url;openA.hidden=false}
     }catch(x){
       if(x.message==='riautentica')promptReauth(stWa);

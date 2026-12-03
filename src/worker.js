@@ -7,11 +7,12 @@
 //   POST /api/segnalazione  report (can be anonymous): email to the inbox
 //
 // Email goes ONLY to the association inbox, a verified Email Routing destination: free and outside every quota.
-// Nothing is emailed to the people who write. Every email waits in KV until it leaves; the cron retries.
-// No logs. Cookies: none on the public site; with the reserved area on (AREA = "1", prototype), one session cookie
-// for signed-in members. Area routes and passkeys: src/area.js.
+// Nothing is emailed to the people who write. Every email waits in D1 outbox until it leaves; the cron retries and purges expired rows.
+// No logs. Cookies: none on the public site; with the reserved area on (AREA = "1"), one session cookie
+// for signed-in members. Area routes and passkeys: src/area.js. Persistence: src/store.js (D1 + non-personal KV quota counters).
 import {EmailMessage} from 'cloudflare:email';
 import * as area from './area.js';
+import * as store from './store.js';
 
 const {SITE, originOk} = area;
 const FROM_ADDR = 'ciao@alumnigalileipz.org';
@@ -19,8 +20,7 @@ const FROM = `Alumni Galilei <${FROM_ADDR}>`;
 const MAX_BODY = 8000;
 const DAY = 24 * 3600;
 const PENDING_TTL = 60 * DAY, OUTBOX_TTL = 7 * DAY, ACCESSO_TTL = 30 * DAY;
-const KV_BUDGET = 600;
-export const kvBudgetMax = () => KV_BUDGET;
+export const kvBudgetMax = store.kvBudgetMax;
 
 const str = (v, max) => String(v ?? '').trim().slice(0, max + 1);
 const EMAIL = area.EMAIL_RE;
@@ -161,11 +161,11 @@ export async function tgApi(env, method, params = {}, fetcher = fetch) {
       return {ok: true, result: {invite_link: params.invite_link || '', is_revoked: true}};
     }
     if (method === 'getWebhookInfo') {
-      const saved = env.MESSAGGI ? await env.MESSAGGI.get('dev:tg_webhook', 'json') : null;
+      const saved = await store.getConfigJson(env, 'dev:tg_webhook');
       return {ok: true, result: saved ? {url: saved.url || '', allowed_updates: saved.allowed_updates || [], pending_update_count: 0} : {url: '', pending_update_count: 0}};
     }
     if (method === 'setWebhook') {
-      if (env.MESSAGGI) await env.MESSAGGI.put('dev:tg_webhook', JSON.stringify({url: params.url || '', allowed_updates: params.allowed_updates || []}));
+      await store.setConfig(env, 'dev:tg_webhook', {url: params.url || '', allowed_updates: params.allowed_updates || []});
       return {ok: true, result: true};
     }
     return {ok: true, result: true};
@@ -308,19 +308,19 @@ export function mime({subject, replyTo, text, html}, to, id) {
   ].join('\r\n');
 }
 
-// ---- outbox: every email is stored first, sent, then deleted; the cron retries failures ----
+// ---- outbox: every email is stored first in D1, sent, then deleted; the cron retries failures ----
 async function queue(env, ctx, msg, prova) {
   if (prova) msg = {...msg, subject: '[PROVA, ignorare] ' + msg.subject};
   const id = crypto.randomUUID();
-  await env.MESSAGGI.put(`outbox:${id}`, JSON.stringify({id, msg}), {expirationTtl: OUTBOX_TTL});
-  ctx.waitUntil(flush(env, `outbox:${id}`));
+  await store.enqueueOutbox(env, {id, msg}, OUTBOX_TTL);
+  ctx.waitUntil(flush(env, id));
 }
-async function flush(env, key) {
-  const rec = await env.MESSAGGI.get(key, 'json');
+async function flush(env, id) {
+  const rec = await store.getOutbox(env, id);
   if (!rec) return;
   try { await env.MAIL.send(new EmailMessage(FROM_ADDR, env.TO, mime(rec.msg, env.TO, rec.id))); }  // only ever the association inbox
   catch { return; }
-  await env.MESSAGGI.delete(key);
+  await store.deleteOutbox(env, id);
 }
 
 // ---- HTTP ----
@@ -348,12 +348,11 @@ export async function rateOk(request, limiter) {
   return success;
 }
 
-// Single UTC-day KV counter for anonymous writes, reserving free-tier quota for signed-in members.
+// Single UTC-day non-personal KV counter for anonymous writes, reserving free-tier quota for signed-in members.
 export async function kvBudget(env, cost, now = new Date()) {
-  if (!env.MESSAGGI) return {ok: true, commit: async () => {}};
-  const k = `quota:${now.toISOString().slice(0, 10)}`, used = Number(await env.MESSAGGI.get(k) || 0);
-  if (used + cost > KV_BUDGET) return {ok: false, error: json({ok: false, error: 'limite'}, 503)};
-  return {ok: true, commit: () => env.MESSAGGI.put(k, String(used + cost), {expirationTtl: 2 * DAY})};
+  const res = await store.checkKvBudget(env, cost, now);
+  if (!res.ok) return {ok: false, error: json({ok: false, error: 'limite'}, 503)};
+  return res;
 }
 
 async function readJson(request, env, limiter = env.LIMITER) {
@@ -370,9 +369,9 @@ async function iscrizione(request, env, ctx) {
   const {data, error} = await readJson(request, env); if (error) return error;
   if (data && data.sito_web) return json({ok: true});  // spam trap
   const v = validate(data); if (Array.isArray(v)) return json({ok: false, error: 'campi', campi: v}, 400);
-  const b = await kvBudget(env, 3); if (!b.ok) return b.error;  // pending + outbox + counter
+  const b = await kvBudget(env, 3); if (!b.ok) return b.error;
   const id = crypto.randomUUID(), at = new Date().toISOString();
-  await env.MESSAGGI.put(`pending:${id}`, JSON.stringify({id, at, v}), {expirationTtl: PENDING_TTL});
+  await store.createPending(env, {id, at, v}, PENDING_TTL);
   const ok = await link(env, '/api/esito', {id, a: 'ok'}), no = await link(env, '/api/esito', {id, a: 'no'});
   await queue(env, ctx, mails.richiesta(v, at, ok, no), isProva(v.email));
   await b.commit();
@@ -381,11 +380,13 @@ async function iscrizione(request, env, ctx) {
 
 export async function decideRequest(env, url, {id, a, eta}) {
   if (!['ok', 'no'].includes(a)) return {ok: false, status: 400, error: 'azione'};
-  const rec = await env.MESSAGGI.get(`pending:${id}`, 'json');
+  const peek = await store.getPending(env, id);
+  if (!peek) return {ok: false, status: 404, error: 'gia-deciso'};
+  if (a === 'ok' && !['adulto', 'minore'].includes(eta)) return {ok: false, status: 400, error: 'eta'};
+  const rec = await store.consumePending(env, id);
   if (!rec) return {ok: false, status: 404, error: 'gia-deciso'};
   let v = rec.v;
   if (a === 'ok') {
-    if (!['adulto', 'minore'].includes(eta)) return {ok: false, status: 400, error: 'eta'};
     if (eta === 'minore') {
       v = {...v, maggiorenne: false};
       delete v.settore; delete v.citta; delete v.universita; delete v.aiuto; delete v.linkedin; delete v.presentabile;
@@ -393,7 +394,6 @@ export async function decideRequest(env, url, {id, a, eta}) {
       v = {...v, maggiorenne: true};
     }
   }
-  await env.MESSAGGI.delete(`pending:${id}`);
   let invito = '', mid = '';
   if (a === 'ok' && env.AREA === '1') {
     mid = await area.createMember(env, v);
@@ -405,8 +405,8 @@ export async function decideRequest(env, url, {id, a, eta}) {
   if (a === 'ok' && isAdultV(v)) {
     const res = await telegramInviteWithLabel(env, v, undefined, 30 * DAY);
     tgLink = res.link;
-    if (tgLink && res.label && mid && env.MESSAGGI) {
-      await env.MESSAGGI.put(`tglabel:${res.label}`, mid, {expirationTtl: 30 * DAY});
+    if (tgLink && res.label && mid) {
+      await store.saveTelegramLabel(env, mid, res.label);
     }
   }
   const m = a === 'ok' ? welcome(v, envEff, invito, tgLink) : refusal(v);
@@ -427,7 +427,7 @@ export async function decideRequest(env, url, {id, a, eta}) {
 
 export async function performMemberAction(env, url, {id, a}) {
   if (!['nuovo', 'revoca', 'maggiorenne'].includes(a)) return {ok: false, status: 400, error: 'azione'};
-  const m = await env.MESSAGGI.get(`m:${id}`, 'json');
+  const m = await store.getMember(env, id);
   if (!m) return {ok: false, status: 404, error: 'mancante'};
   if (a === 'revoca') {
     await area.revoke(env, id);
@@ -437,8 +437,8 @@ export async function performMemberAction(env, url, {id, a}) {
     const updated = await area.confirmAdult(env, id);
     if (!updated) return {ok: false, status: 404, error: 'mancante'};
     const res = await telegramInviteWithLabel(env, updated.v, undefined, 30 * DAY);
-    if (res.link && res.label && env.MESSAGGI) {
-      await env.MESSAGGI.put(`tglabel:${res.label}`, id, {expirationTtl: 30 * DAY});
+    if (res.link && res.label) {
+      await store.saveTelegramLabel(env, id, res.label);
     }
     const tg = res.link || env.TELEGRAM_URL || '';
     const msg = {
@@ -449,7 +449,7 @@ export async function performMemberAction(env, url, {id, a}) {
     return {ok: true, action: a, id, nome: updated.v.nome, email: updated.v.email, message: msg, gmail: gmail(msg, env.TO), mailto: mailto(msg)};
   }
   const inv = await area.invite(env, id, area.siteOrigin(env, url));
-  if (env.MESSAGGI) await env.MESSAGGI.delete(`aiuto:${id}`);
+  await store.deleteThrottle(env, `aiuto:${id}`);
   const msg = {
     to: m.v.email,
     subject: 'Il tuo nuovo link per l’area riservata',
@@ -478,7 +478,7 @@ async function esito(request, env, url) {
     return page('Accesso richiesto', 'Per decidere su questa richiesta devi accedere con un account fondatore.', `<a class="b" href="${esc(nextHref)}">Accedi come fondatore</a>`, 401);
   }
   if (info.me.v.fondatore !== true) return page('Solo fondatori', 'Questa azione è riservata ai fondatori.', '<a class="b" href="/area">Torna all’area</a>', 403);
-  const rec = await env.MESSAGGI.get(`pending:${id}`, 'json');
+  const rec = await store.getPending(env, id);
   if (!rec) return page('Già deciso', 'Questa richiesta è già stata decisa o è scaduta. L’email con i dati resta nella casella.');
   const v = rec.v;
   const who = `${esc(v.nome)} · ${RUOLO[v.ruolo]} ${v.anno} ${esc(v.sezione)}<br>${esc(v.email)}`;
@@ -541,7 +541,7 @@ async function accesso(request, env, url) {
     return page('Accesso richiesto', 'Per confermare questa azione devi accedere con un account fondatore.', `<a class="b" href="${esc(nextHref)}">Accedi come fondatore</a>`, 401);
   }
   if (info.me.v.fondatore !== true) return page('Solo fondatori', 'Questa azione è riservata ai fondatori.', '<a class="b" href="/area">Torna all’area</a>', 403);
-  const m = await env.MESSAGGI.get(`m:${id}`, 'json');
+  const m = await store.getMember(env, id);
   if (!m) return page('Nessun accesso', 'Questa persona non ha più accesso all’area riservata.');
   const who = `${esc(m.v.nome)}<br>${esc(m.v.email)}`;
   if (request.method !== 'POST') {
@@ -591,12 +591,9 @@ async function telegramWebhook(request, env) {
       && (!prevStatus || ['left', 'kicked'].includes(prevStatus));
     const invite = cm.invite_link;
     const label = typeof invite?.name === 'string' ? invite.name : '';
-    if ((!expectedChat || chatId === expectedChat) && joined && TG_LABEL_RE.test(label) && env.MESSAGGI) {
-      const memberId = await env.MESSAGGI.get(`tglabel:${label}`);
+    if ((!expectedChat || chatId === expectedChat) && joined && TG_LABEL_RE.test(label)) {
+      const memberId = await store.markTelegramJoinedByLabel(env, label);
       if (memberId) {
-        await env.MESSAGGI.put(`tg-joined:${memberId}`, JSON.stringify({at: new Date().toISOString()}));
-        await env.MESSAGGI.delete(`tglabel:${label}`);
-        await env.MESSAGGI.delete(`tg:${memberId}`);
         if (invite.invite_link && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
           await tgApi(env, 'revokeChatInviteLink', {chat_id: env.TELEGRAM_CHAT_ID, invite_link: invite.invite_link});
         }
@@ -643,12 +640,9 @@ export default {
     if (p.startsWith('/api/')) return json({ok: false, error: 'not found'}, 404);
     return env.ASSETS.fetch(request);
   },
-  async scheduled(event, env) {  // retry emails that did not leave
-    let cursor;
-    do {
-      const page = await env.MESSAGGI.list({prefix: 'outbox:', cursor});
-      for (const k of page.keys) await flush(env, k.name);
-      cursor = page.list_complete ? undefined : page.cursor;
-    } while (cursor);
+  async scheduled(event, env) {  // retry emails that did not leave, then purge expired D1 rows
+    const ids = await store.listOutboxIds(env);
+    for (const id of ids) await flush(env, id);
+    await store.purgeExpired(env);
   },
 };
