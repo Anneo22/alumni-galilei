@@ -116,7 +116,7 @@ t.finished.finally(()=>{{delete d.dataset.vtBack;delete d.dataset.vtSwap;names()
 <a class="top" href="/"><img src="mark.svg" alt=""><span>Alumni Galilei · Potenza</span></a>
 <h1>{title}</h1>
 {content}
-<nav aria-label="Informazioni legali"><a href="privacy">Privacy</a><a href="cookie">Cookie</a><a href="regole">Regole della community</a><a href="segnalazioni">Segnalazioni</a><a href="mailto:alumnigalileipz@gmail.com">Contatti</a><a href="/">Torna al sito</a></nav>
+<nav aria-label="Informazioni legali"><a href="privacy">Privacy</a><a href="cookie">Cookie</a><a href="regole">Regole della community</a><a href="segnalazioni">Segnalazioni</a><a href="mailto:alumnigalileipz@gmail.com">Contatti</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0">🔓 Codice aperto</a><a href="/">Torna al sito</a></nav>
 </main></body></html>
 '''
 for name, (title, content) in pages.items():
