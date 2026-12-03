@@ -217,7 +217,7 @@ await t(async () => {
     const d1 = new Date(Date.UTC(2030, 0, 1, 12)), d2 = new Date(Date.UTC(2030, 0, 2, 0, 1)), k1 = `quota:${d1.toISOString().slice(0, 10)}`;
     const b1 = await W.kvBudget(e, 3, d1); assert.equal(b1.ok, true); await b1.commit();
     assert.equal(map.get(k1), '3');
-    map.set(k1, String(W.KV_BUDGET - 2));
+    map.set(k1, String(W.kvBudgetMax() - 2));
     const b2 = await W.kvBudget(e, 3, d1); assert.equal(b2.ok, false); assert.equal(b2.error.status, 503);
     assert.deepEqual(await b2.error.json(), {ok: false, error: 'limite'});
     assert.equal((await W.kvBudget(e, 3, d2)).ok, true);
@@ -231,7 +231,7 @@ await t(async () => {
     assert.equal(puts(), 0);
     assert.equal((await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx)).status, 200);
     assert.equal(map.get(today()), '3'); assert.equal(puts(), 3);
-    map.set(today(), String(W.KV_BUDGET - 2)); const before = puts();
+    map.set(today(), String(W.kvBudgetMax() - 2)); const before = puts();
     const r = await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx);
     assert.equal(r.status, 503); assert.deepEqual(await r.json(), {ok: false, error: 'limite'}); assert.equal(puts(), before);
   });
@@ -243,7 +243,7 @@ await t(async () => {
     assert.equal(map.get(today()), '2');
     assert.equal((await W.default.fetch(req('/api/collabora', {body: {nome: 'Anna Neri', email: 'a@x.it'}}), e, ctx)).status, 200);
     assert.equal(map.get(today()), '4');
-    map.set(today(), String(W.KV_BUDGET - 1)); const before = puts();
+    map.set(today(), String(W.kvBudgetMax() - 1)); const before = puts();
     assert.equal((await W.default.fetch(req('/api/segnalazione', {body: {messaggio: 'un messaggio abbastanza lungo'}}), e, ctx)).status, 503);
     assert.equal((await W.default.fetch(req('/api/collabora', {body: {nome: 'Anna Neri', email: 'a@x.it'}}), e, ctx)).status, 503);
     assert.equal(puts(), before);
@@ -261,7 +261,7 @@ await t(async () => {
     const p1 = puts();
     assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'm@x.it'}}), e, ctx)).status, 200);
     assert.equal(puts(), p1);  // hourly cooldown: no extra writes
-    map.set(today(), String(W.KV_BUDGET));
+    map.set(today(), String(W.kvBudgetMax()));
     assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'nessuno@x.it'}}), e, ctx)).status, 503);
     assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'm@x.it'}}), e, ctx)).status, 503);
     assert.equal(puts(), p1);
@@ -272,7 +272,7 @@ await t(async () => {
     const {kv, map} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
     const id = await A.createMember(e, {...v});
     const m = await kv.get(`m:${id}`, 'json'); m.pw = await A.hashPassword('password lunghissima'); await kv.put(`m:${id}`, JSON.stringify(m));
-    map.set('ses:S1', id); map.set(today(), String(W.KV_BUDGET));
+    map.set('ses:S1', id); map.set(today(), String(W.kvBudgetMax()));
     assert.equal((await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password lunghissima'}}), e, ctx)).status, 200);
     assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {settore: 'Storia', visibile: true}, cookie: 'S1'}), e, ctx)).status, 200);
     assert.equal((await W.default.fetch(req('/api/area/cancella', {body: {}, cookie: 'S1'}), e, ctx)).status, 200);

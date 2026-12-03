@@ -20,7 +20,8 @@ const FROM = `Alumni Galilei <${FROM_ADDR}>`;
 const MAX_BODY = 8000;
 const DAY = 24 * 3600;
 const PENDING_TTL = 60 * DAY, OUTBOX_TTL = 7 * DAY;
-export const KV_BUDGET = 600;
+const KV_BUDGET = 600;
+export const kvBudgetMax = () => KV_BUDGET;
 
 const str = (v, max) => String(v ?? '').trim().slice(0, max + 1);
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

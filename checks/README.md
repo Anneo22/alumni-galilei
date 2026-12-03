@@ -11,6 +11,7 @@ Servono Node e `playwright-core` con Chrome e WebKit. Si lanciano da una cartell
     node look8.cjs chromium "$U"   # la costellazione arriva a «drawn»; anni validi per gli studenti (invia)
     node legal.cjs "$U"            # le quattro pagine legali a 390: niente overflow né immagini rotte
     node f404.cjs "$U"             # elenca i file che rispondono con un errore
+    node mobile.cjs "$U"           # telefoni da 320 a 768: niente scorrimento laterale, testata in riga, sezioni raggiunte (gira anche prima di ogni pubblicazione)
     sh logo-drift.sh               # il logo in public/ coincide con il master in logo/
 
 I controlli che inviano il modulo vanno lanciati in locale, non sul sito vero (manderebbero email vere). Il limite è 5 invii al minuto: tra un controllo che invia e l'altro aspetta un minuto.

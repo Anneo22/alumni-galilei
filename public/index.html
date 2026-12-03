@@ -260,14 +260,17 @@ mark{background:var(--gold-dark);color:var(--night);border-radius:2px}
 @media(max-width:620px){
   :root{--gutter:20px;--head:82px}
   .mast{grid-template-rows:48px 1fr}
-  .name{font-size:clamp(1.43rem,6.6vw,1.75rem);gap:10px}
-  .name svg{width:32px;height:32px}
+  .mast{column-gap:4px}
+  .name{font-size:clamp(1.1rem,5.2vw,1.6rem);gap:7px}
+  .name svg{width:30px;height:30px}
   .tools{gap:0}
-  .tool-join{margin-left:2px;padding-inline:9px;font-size:.8125rem;min-height:40px}
+  .tools .icon{min-width:32px;width:32px}
+  .tool-join{margin-left:2px;padding-inline:8px;font-size:.8125rem;min-height:40px}
   .seg{font-size:.8125rem}
-  .tools .tool-login{display:none}
-  .seg-login{display:grid;margin-left:auto;font-size:.8125rem;padding-inline:9px;min-height:32px;margin-right:-9px}
+  .tools .tool-login{margin-left:0;padding-inline:6px;font-size:.8125rem;min-height:40px}
   .seg a{padding-inline:9px;min-height:32px}
+  .pill,.hov{top:2px;height:28px}
+  #progress{display:none}
   .hero-stage{display:flex;flex-direction:column;justify-content:center;min-height:0;padding-block:36px 30px}
   .hero h1{font-size:clamp(2.65rem,12.6vw,4.15rem);line-height:1.02;letter-spacing:-.038em}
   .hero h1 span + span{margin-left:13px}
@@ -295,9 +298,12 @@ mark{background:var(--gold-dark);color:var(--night);border-radius:2px}
   .base .independent{text-align:left}
   .base .legal{justify-content:flex-start}
 }
+@media(max-width:370px){:root{--gutter:16px}}
 @media(max-width:355px){
-  .tools .icon{min-width:40px}
-  .name{gap:7px;font-size:1.3rem}
+  .tools .tool-login{display:none}
+  .seg-login{display:grid;margin-left:auto;font-size:.8125rem;padding-inline:9px;min-height:32px;margin-right:-9px}
+  .tools .icon{min-width:36px;width:36px}
+  .name{gap:7px;font-size:1.2rem}
   .name svg{width:28px;height:28px}
   .mast{column-gap:0}
   .hero h1 span + span{margin-left:5px}
@@ -575,7 +581,11 @@ const ENDPOINT = '/api/iscrizione';
     lock = true; if (!reduce.matches) hold(1400);
     if (ids.includes(id)) place(id, true);
     go(document.getElementById(id), ids.includes(id) && !reduce.matches ? 240 : 0);
-    setTimeout(() => { lock = false; spy(); }, 1400);
+    setTimeout(() => {
+      const off = document.getElementById(id).getBoundingClientRect().top - shell.getBoundingClientRect().bottom;
+      if (Math.abs(off) > 2 && id !== 'top') scrollBy({top: off, behavior: reduce.matches ? 'auto' : 'smooth'});
+      lock = false; spy();
+    }, 1400);
   };
   nav.addEventListener('click', e => {
     const a = e.target.closest('a'); if (!a) return;
@@ -800,7 +810,7 @@ const ENDPOINT = '/api/iscrizione';
     motion.until = Math.max(motion.until, performance.now() + 150);
     if (!scrollFrame) scrollFrame = requestAnimationFrame(() => {
       scrollFrame = 0;
-      showYear(); scrollNets();
+      showYear(); scrollNets(); spy();
       updateProgress(); // scroll-linked, never held back: it moves with the finger, not on its own
     });
     timer = setTimeout(afterScroll, 160);
