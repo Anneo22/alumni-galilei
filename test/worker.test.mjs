@@ -1369,7 +1369,8 @@ await t(async () => {
   assert.match(areaHtml, /id="tg-url"/);
   assert.match(areaHtml, /id="tg-copy"[^>]*>Copia<\/button>/);
   assert.match(areaHtml, /id="st-tg-copy"/);
-  assert.match(areaHtml, /class="brand-ico ico-wa"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>WhatsApp/);
+  assert.match(areaHtml, /class="b comm-wa"[^>]*><svg class="brand-ico ico-wa"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>Entra nella community WhatsApp<\/span><\/a>/);
+  assert.match(areaHtml, /<p>WhatsApp è aperto dai 14 anni\. Per il gruppo Telegram, riservato ai maggiorenni, puoi chiedere un invito personale\. Non serve mostrare recapiti sulla scheda\.<\/p>/);
   assert.match(areaHtml, /Puoi candidarti, o dirci in che altro modo ti piacerebbe dare una mano\./);
   assert.match(areaHtml, /Mi candido per partecipare al gruppo che guiderà l’associazione/);
   assert.ok(areaHtml.indexOf('id="c-come"') < areaHtml.indexOf('id="c-board"'), 'Collabora textarea must come before checkbox');
