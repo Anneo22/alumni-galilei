@@ -1202,9 +1202,9 @@ await t(async () => {
     assert.match(html, /data-theme-toggle/);
     assert.match(html, /localStorage\.getItem\('alumni-theme'\)/);
     assert.match(html, /<dialog class="search" id="search"/);
-    // Avatar menu order: Area -> Profilo -> Impostazioni -> Dashboard fondatori -> Esci
+    // Avatar menu order: Area riservata -> Profilo -> Impostazioni -> Dashboard fondatori -> Esci
     const menu = html.match(/id="acct-menu"[\s\S]*?<\/div><\/div>/)?.[0] || '';
-    const iArea = menu.indexOf('>Area<');
+    const iArea = menu.indexOf('>Area riservata<');
     const iProf = menu.indexOf('>Profilo<');
     const iImp = menu.indexOf('>Impostazioni<');
     const iDash = menu.indexOf('>Dashboard fondatori<');
