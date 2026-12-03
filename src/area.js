@@ -240,6 +240,25 @@ export function memberContacts(m) {
   return out.slice(0, MAX_CONTACTS);
 }
 
+const DEFAULT_CONTACT_TYPES = ['email', 'tel', 'tg', 'li'];
+export function initialContactRows(m) {
+  const saved = memberContacts(m);
+  if (saved.length >= MAX_CONTACTS) return saved.slice(0, MAX_CONTACTS);
+  const rows = [];
+  for (const t of DEFAULT_CONTACT_TYPES) {
+    const matches = saved.filter(c => c.t === t);
+    if (matches.length) rows.push(...matches);
+    else rows.push({t, v: '', vis: false});
+  }
+  if (rows.length <= MAX_CONTACTS) return rows;
+  const out = [...saved];
+  for (const t of DEFAULT_CONTACT_TYPES) {
+    if (out.length >= MAX_CONTACTS) break;
+    if (!out.some(c => c.t === t)) out.push({t, v: '', vis: false});
+  }
+  return out;
+}
+
 export function card(m) {  // what other verified adults may see; nothing for minors, nothing unless chosen
   if (!isAdult(m) || !m.visibile) return null;
   const isSt = m.v.ruolo === 'studente';
@@ -540,6 +559,11 @@ async function googleKeys() {
 }
 
 // ---- pages ----
+const WA_ICO = '<svg class="brand-ico ico-wa" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm5.82 14.01c-.25.69-1.43 1.32-1.99 1.4-.51.08-1.15.11-1.86-.12-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.91-4.27-5.06-4.47-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.25.59.84 2.05.91 2.2.07.15.12.32.02.52-.1.2-.15.32-.3.49-.15.17-.31.39-.44.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.06 1.13 1.01 2.09 1.33 2.39 1.48.3.15.47.12.64-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.97.3.15.49.22.57.34.07.12.07.72-.18 1.41Z"/></svg>';
+const TG_ICO = '<svg class="brand-ico ico-tg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.14 6.02c.08 0 .27.02.39.12a.42.42 0 0 1 .14.27c.01.08.03.25.02.39-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.21-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.12-.05-.18a.2.2 0 0 0-.21-.02c-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.91-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36Z"/></svg>';
+export const WA_TAG = `<span class="brand-tag">${WA_ICO}WhatsApp</span>`;
+export const TG_TAG = `<span class="brand-tag">${TG_ICO}Telegram</span>`;
+const WARN_ICO = '<svg class="warn-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0ZM12 9v4m0 4h.01"/></svg>';
 const FIG = '<svg class="medal" viewBox="0 0 48 48" aria-hidden="true"><circle class="rim" cx="24" cy="24" r="22.5" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.2"/><circle class="dots" cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width=".6" stroke-dasharray="1 2.2"/><g class="sitter"><circle cx="24" cy="18" r="6" fill="currentColor"/><path d="M13 36a11 11 0 0 1 22 0Z" fill="url(#ag-hatch)" stroke="currentColor" stroke-width="1.6"/></g></svg>';
 const HATCH = '<svg width="0" height="0" style="position:absolute;color:var(--g)" aria-hidden="true"><defs><pattern id="ag-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)"><path d="M0 0V3" stroke="currentColor" stroke-width=".9"/></pattern></defs></svg>';
 
@@ -562,20 +586,42 @@ addEventListener('pagereveal',e=>{const t=e.viewTransition;names().forEach(n=>n.
 const a=window.navigation&&navigation.activation,legal=u=>['privacy','cookie','regole','segnalazioni'].includes(new URL(u,location.href).pathname.slice(1).replace('.html',''));if(a&&a.navigationType==='traverse')d.dataset.vtBack='';if(a&&a.from&&legal(a.from.url)!==legal(location.href))d.dataset.vtSwap='';names().forEach(n=>{if(off(n))n.style.viewTransitionName='none'});
 t.finished.finally(()=>{delete d.dataset.vtBack;delete d.dataset.vtSwap;names().forEach(n=>n.style.viewTransitionName='');done()})})})()`;
 
-const LIGHT = '--p:#F6F3EC;--c:#FFFDF9;--i:#17222A;--q:#56616A;--r:#DCD6CA;--a:#1C5D78;--o:#FFFDF9;--g:#C08A14';
-const DARK = 'color-scheme:dark;--p:#11191E;--c:#18232A;--i:#E8E4DC;--q:#A2ABB0;--r:#26333A;--a:#E3B54A;--o:#11191E;--g:#E3B54A';
+const LIGHT = `--p:#F6F3EC;--c:#FFFDF9;--i:#17222A;--q:#56616A;--r:#DCD6CA;--a:#1C5D78;--o:#FFFDF9;--g:#C08A14;--d:#B42318;--d-bg:#B42318;--d-fg:#FFFDF9;--chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%2356616A' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")`;
+const DARK = `color-scheme:dark;--p:#11191E;--c:#18232A;--i:#E8E4DC;--q:#A2ABB0;--r:#26333A;--a:#E3B54A;--o:#11191E;--g:#E3B54A;--d:#F87171;--d-bg:#B91C1C;--d-fg:#FFFDF9;--chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23A2ABB0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")`;
 const CSS = `@font-face{font-family:Source;src:url(/fonts/sourceserif4.woff2) format('woff2');font-weight:200 900;font-display:swap}@font-face{font-family:Source;src:url(/fonts/sourceserif4-italic.woff2) format('woff2');font-weight:200 900;font-style:italic;font-display:swap}@font-face{font-family:Commissioner;src:url(/fonts/commissioner.woff2) format('woff2');font-weight:100 900;font-display:swap}
 @font-face{font-family:Garamond;src:url(/fonts/wm-ebg.woff2) format('woff2');font-weight:500;font-display:swap}@font-face{font-family:Garamond;src:url(/fonts/wm-ebgi.woff2) format('woff2');font-weight:500;font-style:italic;font-display:swap}
 :root{color-scheme:light;${LIGHT};--gutter:clamp(20px,5vw,80px)}:root[data-theme=dark]{${DARK}}@media(prefers-color-scheme:dark){:root:not([data-theme]){${DARK}}}
-*{box-sizing:border-box}html{scrollbar-color:var(--a) var(--p)}body{margin:0;background:var(--p);color:var(--i);font:400 1.0625rem/1.55 Source,Georgia,serif}
+*{box-sizing:border-box}html{scrollbar-color:var(--a) var(--p);scrollbar-gutter:stable}body{margin:0;background:var(--p);color:var(--i);font:400 1.0625rem/1.55 Source,Georgia,serif}
 ::selection{background:#E3B54A;color:#11191E}:focus-visible{outline:2px solid var(--a);outline-offset:4px}a{color:inherit;text-underline-offset:3px}[hidden]{display:none!important}
+[id]{scroll-margin-top:88px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.brand-tag{white-space:nowrap}svg.brand-ico{display:inline-block;width:1.05em;height:1.05em;vertical-align:-.16em;margin-right:.26em;flex:none}
+.ico-wa{color:#25D366}.ico-tg{color:#26A5E4}.b:not(.ghost) .ico-wa,.b:not(.ghost) .ico-tg{color:currentColor}
 .frame{width:min(100%,1360px);margin-inline:auto;padding-inline:var(--gutter)}
 .shell{position:sticky;z-index:20;top:0;background:var(--p);border-bottom:1px solid var(--r)}
 .mast{display:flex;align-items:center;justify-content:space-between;gap:12px;height:71px}
 .name{display:inline-flex;align-items:center;gap:12px;min-height:44px;font:500 2rem/.95 Garamond,Georgia,serif;letter-spacing:-.032em;white-space:nowrap;text-decoration:none;color:var(--i)}.name i{font-weight:500}.name img{display:block;width:40px;height:40px;flex:none}
 .tools{display:flex;align-items:center;gap:6px}.tools form{margin:0}
 .tool{display:grid;place-items:center;min-height:44px;padding-inline:12px;border-radius:6px;font:560 .9375rem/1 Commissioner,system-ui,sans-serif;color:var(--i);text-decoration:none;white-space:nowrap}.tool:hover{background:color-mix(in srgb,var(--i) 7%,transparent)}
+.icon{background:transparent;color:var(--i);min-width:44px;width:44px;height:44px;display:grid;place-items:center;border:1px solid transparent;border-radius:6px;padding:0;cursor:pointer}
+.icon:hover{background:var(--c);border-color:var(--r)}
+.icon svg{display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.tools .icon g{display:none}
+[data-theme-choice=light] .tools .sun,[data-theme-choice=dark] .tools .moon,[data-theme-choice=system] .tools .auto{display:inline}
 .tools .b{min-height:44px;padding:0 16px;font-size:.9375rem}
+dialog.search{width:min(calc(100% - 32px),640px);max-height:min(76dvh,670px);margin:clamp(22px,12vh,130px) auto auto;padding:0;color:var(--i);background:var(--c);border:1px solid var(--r);border-radius:12px;box-shadow:0 20px 70px rgba(17,25,30,.3);overflow:auto}
+dialog.search::backdrop{background:rgba(17,25,30,.76)}
+.search-head{display:grid;grid-template-columns:22px 1fr 44px;gap:12px;align-items:center;padding:11px 16px;border-bottom:1px solid var(--r)}
+.search-head>svg{display:block;width:22px;height:22px;stroke:var(--q);stroke-width:1.5;fill:none;stroke-linecap:round}
+#q{width:100%;border:0;border-radius:6px;background:none;color:var(--i);min-height:44px;padding:0 6px;font:500 1rem Commissioner,system-ui,sans-serif;caret-color:var(--a)}
+#q::placeholder{color:var(--q);opacity:1}
+.results{padding:10px;display:grid;gap:4px}
+.result{display:grid;gap:3px;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:10px 12px;color:var(--i);cursor:pointer;font-family:Source,Georgia,serif}
+.result:hover,.result[aria-selected=true]{background:var(--p);border-color:var(--r)}
+.result .t{font-size:1.125rem;font-weight:600;line-height:1.3}
+.result .desc,.results .hint{font:500 .875rem/1.45 Commissioner,system-ui,sans-serif;color:var(--q)}
+.results .hint{padding:8px 12px;margin:0}
+mark{background:#E3B54A;color:#11191E;border-radius:2px}
 .acct{position:relative}
 .avatar-btn{display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:transparent;cursor:pointer}
 .avatar-btn:hover .avatar,.avatar-btn[aria-expanded=true] .avatar{box-shadow:0 0 0 2px var(--g)}
@@ -599,14 +645,22 @@ p{margin:0 0 12px;color:var(--q)}
 .crumb{display:inline-flex;align-items:center;gap:6px;min-height:40px;margin-bottom:10px;font:560 .9375rem Commissioner,system-ui,sans-serif;color:var(--q);text-decoration:none}.crumb:hover{color:var(--i)}
 .part{display:grid;grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr);gap:clamp(32px,8vw,120px);align-items:start;margin-top:clamp(56px,7vw,108px)}.part.first{margin-top:clamp(24px,3vw,40px)}.part>header{position:sticky;top:112px}.part>header p{max-width:34ch}.part>div{max-width:640px;min-width:0}
 .box{background:var(--c);border:1px solid var(--r);border-radius:10px;padding:28px 24px}.box+.box{margin-top:18px}
-.box.danger{border-color:color-mix(in srgb,var(--i) 28%,var(--r))}
-.b{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:0 20px;border:0;border-radius:6px;background:var(--a);color:var(--o);font:650 1rem Commissioner,system-ui,sans-serif;cursor:pointer;text-decoration:none}.b:hover{background:color-mix(in srgb,var(--a) 87%,var(--o))}.b.ghost{background:none;color:var(--i);border:1px solid var(--r)}.b.ghost:hover{background:color-mix(in srgb,var(--i) 6%,transparent)}.b.wide{width:100%}.b.sm{min-height:40px;padding:0 12px;font-size:.875rem}.b[aria-busy=true]{opacity:.6}.b:disabled{opacity:.6;cursor:default}
+.danger-zone{padding-top:clamp(32px,4vw,48px);border-top:1px solid color-mix(in srgb,var(--d) 35%,var(--r))}
+.danger-h{display:inline-flex;align-items:center;gap:8px;color:var(--d)}
+svg.warn-ico{display:inline-block;width:1.05em;height:1.05em;flex:none}
+.box.danger{border:1.5px solid var(--d);background:color-mix(in srgb,var(--d) 4%,var(--c))}
+.box.danger h3{color:var(--d)}
+.box.danger .help summary{color:var(--d);font-weight:600}
+.b{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:0 20px;border:0;border-radius:6px;background:var(--a);color:var(--o);font:650 1rem Commissioner,system-ui,sans-serif;cursor:pointer;text-decoration:none}.b:hover{background:color-mix(in srgb,var(--a) 87%,var(--o))}.b.ghost{background:none;color:var(--i);border:1px solid var(--r)}.b.ghost:hover{background:color-mix(in srgb,var(--i) 6%,transparent)}.b.danger{background:var(--d-bg);color:var(--d-fg)}.b.danger:hover{background:color-mix(in srgb,var(--d-bg) 86%,#000)}.b.danger:disabled{opacity:.65;cursor:not-allowed}.b.wide{width:100%}.b.sm{min-height:40px;padding:0 12px;font-size:.875rem}.b[aria-busy=true]{opacity:.6}.b:disabled{opacity:.6;cursor:default}
 .link-btn{background:none;border:0;padding:0;color:var(--a);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-.filters{margin:clamp(32px,4vw,52px) 0 0;background:var(--c);border:1px solid var(--r);border-radius:10px;padding:16px}
-.flt-row{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));gap:10px;align-items:end}
-.flt-row label{margin:0 0 5px;font-size:.8125rem;color:var(--q)}
-.flt-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:10px;min-height:28px}
-.flt-count{margin:0;font:500 .875rem Commissioner,system-ui,sans-serif;color:var(--q)}
+.filters{margin:clamp(32px,4vw,52px) 0 0;background:var(--c);border:1px solid var(--r);border-radius:10px;padding:18px}
+.flt-row{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));gap:14px 12px;align-items:end}
+.flt-row label{margin:0 0 7px;font:580 .9375rem/1.3 Commissioner,system-ui,sans-serif;color:var(--i)}
+.flt-row input,.flt-row select{min-height:46px;font:500 1rem/1.35 Commissioner,system-ui,sans-serif;padding:10px 12px;border:1px solid color-mix(in srgb,var(--q) 65%,var(--r));background-color:var(--p);color:var(--i)}
+.flt-row select{padding-right:38px}
+.flt-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;min-height:32px}
+.flt-foot .b{min-height:44px}
+.flt-count{margin:0;font:500 .9375rem Commissioner,system-ui,sans-serif;color:var(--q)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:16px;margin:20px 0 0;padding:0;list-style:none}
 .fig{background:var(--c);border:1px solid var(--r);border-radius:10px;padding:20px;display:flex;flex-direction:column;gap:8px}
 .fig.fig-me{cursor:pointer;border-color:color-mix(in srgb,var(--g) 70%,var(--r))}.fig.fig-me:hover{border-color:var(--g)}
@@ -616,13 +670,14 @@ p{margin:0 0 12px;color:var(--q)}
 .self-cue{display:inline-flex;align-items:center;min-height:36px;font:600 .875rem Commissioner,system-ui,sans-serif;color:var(--a);text-decoration:underline;text-underline-offset:3px}
 label{display:block;font:600 .9375rem Commissioner,system-ui,sans-serif;margin:16px 0 6px}
 input,textarea,select{width:100%;font:inherit;font-size:1rem;padding:10px 12px;border:1px solid var(--q);border-radius:6px;background:var(--p);color:var(--i);caret-color:var(--a);min-height:44px}
-select{cursor:pointer}
+select{cursor:pointer;-webkit-appearance:none;appearance:none;min-height:46px;padding:10px 38px 10px 12px;background-color:var(--p);background-image:var(--chev);background-repeat:no-repeat;background-position:right 12px center;background-size:16px 16px}
 input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 .hint{margin:4px 0 0;font:500 .85rem/1.45 Commissioner,system-ui,sans-serif;color:var(--q)}
 .check{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding-top:6px;font-weight:400;font-family:Source,Georgia,serif;cursor:pointer}.check input{width:18px;height:18px;min-height:18px;flex:none;margin:4px 0 0;accent-color:var(--a)}
 .ct-list{display:grid;gap:12px;margin:12px 0}
 .ct-row{border:1px solid var(--r);border-radius:8px;padding:12px;background:var(--p);display:grid;gap:8px}
-.ct-top{display:grid;grid-template-columns:minmax(110px,136px) minmax(0,1fr);gap:8px;align-items:start}
+.ct-top{display:grid;grid-template-columns:minmax(150px,186px) minmax(0,1fr);gap:8px;align-items:start}
+.ct-top select{font:500 1rem/1.3 Commissioner,system-ui,sans-serif}
 .ct-val{display:flex;gap:6px;align-items:stretch;min-width:0;position:relative}
 .ct-val input{min-width:0;flex:1}
 .ct-bot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -643,8 +698,10 @@ input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 .badge{display:inline-block;padding:2px 7px;border-radius:6px;background:color-mix(in srgb,var(--g) 22%,transparent);color:var(--i);font:600 .75rem Commissioner,system-ui,sans-serif;margin-left:6px}
 .reauth-box{border:1px solid var(--r);border-radius:8px;padding:14px;background:var(--p);margin-bottom:14px}
 .reauth-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.comm-acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.comm-acts .b,.tg-out .b{padding:10px 20px;text-align:center;max-width:100%}
-.tg-out{margin-top:16px;padding:14px;border:1px solid var(--r);border-radius:8px;background:var(--p)}.tg-out .hint{margin-top:8px}
+.comm-acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.comm-acts .b,.tg-acts .b{padding:10px 18px;text-align:center;max-width:100%}
+.tg-out{margin-top:18px;padding-top:16px;border-top:1px solid var(--r)}.tg-out .hint{margin-top:10px}
+.tg-acts{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.tg-url{display:block;width:100%;margin-top:12px;padding:10px 12px;border:1px solid var(--r);border-radius:6px;background:var(--p);color:var(--i);font:500 .9375rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;user-select:all;-webkit-user-select:all;word-break:break-all}
 .id-bar{display:flex;align-items:center;gap:14px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--r)}
 .net{display:block;width:100%;height:auto;color:var(--g);overflow:visible}
 .net line{stroke:currentColor;stroke-opacity:.7;stroke-width:1;vector-effect:non-scaling-stroke}.net line.open{stroke-dasharray:2 5;stroke-opacity:.65}
@@ -658,14 +715,16 @@ input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 @keyframes etch{0%{stroke-dashoffset:1}65%,100%{stroke-dashoffset:0}}@keyframes sit{0%,40%{opacity:0}100%{opacity:1}}}}
 @media(max-width:900px){.mast{height:63px;padding-bottom:7px}.name{font-size:1.75rem}.name img{width:36px;height:36px}.part>header{top:88px}.flt-row{grid-template-columns:1fr 1fr}}
 @media(max-width:760px){.hello,.part{grid-template-columns:1fr}.hello{gap:28px}.hello .net{max-width:340px}.part{gap:16px;margin-top:56px}.part>header{position:static}}
-@media(max-width:620px){:root{--gutter:20px}.mast{height:55px}.name{gap:10px;font-size:clamp(1.35rem,6.2vw,1.75rem)}.name img{width:32px;height:32px}.tools{gap:2px}.tool{min-height:40px;padding-inline:8px;font-size:.8125rem}.tools .b{min-height:40px;padding:0 12px;font-size:.8125rem}
+@media(max-width:620px){:root{--gutter:20px}.mast{height:55px;gap:6px}.name{gap:8px;font-size:clamp(1.25rem,5.6vw,1.7rem)}.name img{width:32px;height:32px}.tools{gap:2px}.tools .icon{min-width:40px;width:40px;height:40px}.tool{min-height:40px;padding-inline:8px;font-size:.8125rem}.tools .b{min-height:40px;padding:0 12px;font-size:.8125rem}
 .door{padding-top:40px}.door .name{gap:14px;font-size:clamp(1.9rem,9.8vw,2.4rem)}.door .name img{width:48px;height:48px}.box{padding:22px 18px}.flt-row{grid-template-columns:1fr}.ct-top{grid-template-columns:1fr}}
-@media(max-width:355px){.name{gap:7px;font-size:1.25rem}.name img{width:28px;height:28px}}
+@media(max-width:370px){:root{--gutter:16px}}
+@media(max-width:355px){.name{gap:6px;font-size:1.18rem}.name img{width:28px;height:28px}.tools{gap:0}.tools .icon{min-width:38px;width:38px;height:40px}.avatar-btn{width:42px;height:42px}.avatar{width:36px;height:36px}}
 ${MORPH}`;
 
 const RUN = `const bar=document.getElementById('progress');if(bar){const u=()=>{const a=document.documentElement.scrollHeight-innerHeight;bar.style.transform='scaleX('+(a>0?Math.min(1,Math.max(0,scrollY/a)):0)+')'};addEventListener('scroll',u,{passive:true});new ResizeObserver(u).observe(document.body);u()}
 const post=(u,d)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||r.status),{j,status:r.status});return j});
 const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');const unb64u=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((s.length+3)%4)),c=>c.charCodeAt(0));
+{const theme=document.querySelector('[data-theme-toggle]');if(theme){const root=document.documentElement,modes=['light','dark','system'],lbl={light:'chiaro',dark:'scuro',system:'come il sistema'};const apply=c=>{if(c==='system')root.removeAttribute('data-theme');else root.dataset.theme=c;root.dataset.themeChoice=c;const next=modes[(modes.indexOf(c)+1)%modes.length];theme.setAttribute('aria-label','Tema: '+lbl[c]+'. Passa a: '+lbl[next]+'.');theme.title='Tema: '+lbl[c]};apply(root.dataset.themeChoice||'system');theme.addEventListener('click',()=>{const next=modes[(modes.indexOf(root.dataset.themeChoice||'system')+1)%modes.length];apply(next);try{if(next==='system')localStorage.removeItem('alumni-theme');else localStorage.setItem('alumni-theme',next)}catch{}})}}
 {const btn=document.getElementById('acct-btn'),menu=document.getElementById('acct-menu');if(btn&&menu){const close=()=>{menu.hidden=true;btn.setAttribute('aria-expanded','false')};btn.addEventListener('click',e=>{e.stopPropagation();const open=menu.hidden;menu.hidden=!open;btn.setAttribute('aria-expanded',String(open));if(open){const first=menu.querySelector('a,button');if(first)first.focus()}});document.addEventListener('click',e=>{if(!menu.hidden&&!e.target.closest('#acct'))close()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){close();btn.focus()}})}}`;
 
 const NETS = {
@@ -693,19 +752,122 @@ else window.agTurn.then(()=>new Promise(r=>setTimeout(r,200))).then(async()=>{fo
 seat.g.classList.add('taken');seat.fill.animate([{opacity:0},{opacity:1}],{duration:640,easing:E,fill:'forwards'});seat.head.animate([{fillOpacity:.25},{fillOpacity:1}],{duration:640,easing:E,fill:'forwards'})})}}`;
 const CHIJS = `{const svg=document.getElementById('net-chi');if(svg)drawNet(svg,${jsJson(NETS.chi)})}`;
 
+const SEARCH_DIALOG = `<dialog class="search" id="search" aria-label="Cerca nell’area riservata"><div class="search-head"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.25"/><path d="m15.2 15.2 5.3 5.3"/></svg><input id="q" type="search" aria-label="Cerca nell’area riservata" placeholder="Cerca nell’area riservata" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list"><button class="icon" id="close-search" type="button" aria-label="Chiudi la ricerca"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="results" id="results" role="listbox" aria-label="Risultati"></div><p id="search-note" aria-live="polite" class="sr-only"></p></dialog>`;
+
+function searchScript(items, adult) {
+  return `{const dialog=document.getElementById('search'),inp=document.getElementById('q'),out=document.getElementById('results'),note=document.getElementById('search-note'),openBtn=document.getElementById('open-search'),closeBtn=document.getElementById('close-search');
+if(dialog&&inp&&out&&openBtn){
+const snorm=t=>String(t||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+const stem=w=>w.length>=4?w.replace(/[aeiou]$/,''):w;
+const wordsOf=s=>snorm(s).split(/[^a-z0-9]+/).filter(w=>w.length>1).map(stem);
+const raw=${jsJson(items)};
+const dir=document.getElementById('dir-grid');
+if(dir){for(const li of dir.children){const h2=li.querySelector('h2'),m=li.querySelector('.meta');if(!h2||!li.id)continue;raw.push({t:h2.textContent.trim(),d:'Scheda · '+(m?m.textContent.trim():''),q:li.dataset.q||h2.textContent,h:'/area#'+li.id,k:'card'})}}
+const index=raw.map(r=>({...r,tokens:wordsOf(r.t+' '+r.d+' '+(r.q||'')),primary:wordsOf(r.t)}));
+const highlights=(target,str,words)=>{let from=0;for(const m of str.matchAll(/[\\p{L}\\p{N}]+/gu)){if(!words.some(w=>snorm(m[0]).startsWith(w)))continue;target.append(str.slice(from,m.index));const mk=document.createElement('mark');mk.textContent=m[0];target.append(mk);from=m.index+m[0].length}target.append(str.slice(from))};
+let hits=[],sel=0;
+const render=()=>{const words=wordsOf(inp.value);
+hits=!words.length?[]:index.map(r=>{let score=0;for(const w of words){if(r.primary.some(x=>x.startsWith(w)))score+=3;else if(r.tokens.some(x=>x.startsWith(w)))score+=1;else return null}return{r,score}}).filter(Boolean).sort((a,b)=>b.score-a.score).map(x=>x.r);
+out.replaceChildren();sel=0;inp.setAttribute('aria-expanded',String(Boolean(hits.length)));
+if(!hits.length){inp.removeAttribute('aria-activedescendant');const p=document.createElement('p');p.className='hint';p.textContent=words.length?'Niente per «'+inp.value.trim()+'».':${jsJson(adult ? 'Prova un nome, «password», «recapiti» o «Telegram».' : 'Prova «password», «sessioni» o «WhatsApp».')};out.append(p);note.textContent=words.length?'Nessun risultato.':'';return}
+note.textContent=hits.length===1?'Un risultato.':hits.length+' risultati.';
+hits.forEach((hit,i)=>{const b=document.createElement('button');b.type='button';b.className='result';b.id='r'+i;b.dataset.i=i;b.setAttribute('role','option');b.setAttribute('aria-selected',String(i===0));
+const tt=document.createElement('span');tt.className='t';highlights(tt,hit.t,words);
+const dd=document.createElement('span');dd.className='desc';highlights(dd,hit.d,words);
+b.append(tt,dd);out.append(b)});inp.setAttribute('aria-activedescendant','r0')};
+const pick=i=>{sel=(i+hits.length)%hits.length;const id='r'+sel;out.querySelectorAll('.result').forEach(b=>b.setAttribute('aria-selected',String(b.id===id)));inp.setAttribute('aria-activedescendant',id);const cur=document.getElementById(id);if(cur)cur.scrollIntoView({block:'nearest'})};
+const open=()=>{const am=document.getElementById('acct-menu'),ab=document.getElementById('acct-btn');if(am&&!am.hidden){am.hidden=true;if(ab)ab.setAttribute('aria-expanded','false')}if(!dialog.open){inp.value='';render();dialog.showModal();inp.focus()}};
+const close=()=>{if(dialog.open)dialog.close()};
+const goTo=hit=>{close();const u=new URL(hit.h,location.href);if(u.pathname===location.pathname){const id=u.hash.slice(1);if(id){if(id.startsWith('scheda-')){const rst=document.getElementById('f-reset');if(rst&&!rst.hidden)rst.click()}const el=document.getElementById(id);if(el){if(el.classList.contains('tl')&&!el.classList.contains('open')){const eb=el.querySelector('.exp');if(eb)eb.click()}const f=el.querySelector('h2,h3,summary,input,button')||el;f.setAttribute('tabindex','-1');f.focus({preventScroll:true});el.scrollIntoView({block:'start'});if(location.hash!==u.hash)history.replaceState(null,'',u.hash);return}}scrollTo({top:0});return}location.href=hit.h};
+openBtn.addEventListener('click',open);closeBtn.addEventListener('click',close);
+dialog.addEventListener('click',e=>{if(e.target===dialog)close()});
+inp.addEventListener('input',render);
+inp.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();return}if(!hits.length)return;if(e.key==='ArrowDown'){e.preventDefault();pick(sel+1)}else if(e.key==='ArrowUp'){e.preventDefault();pick(sel-1)}else if(e.key==='Enter'){e.preventDefault();goTo(hits[sel])}});
+out.addEventListener('click',e=>{const it=e.target.closest('.result');if(it)goTo(hits[Number(it.dataset.i)])});
+addEventListener('keydown',e=>{const ae=document.activeElement,typing=ae&&ae.matches('input,textarea,select,[contenteditable=true]');if((e.key.toLowerCase()==='k'&&(e.metaKey||e.ctrlKey))||(e.key==='/'&&!typing)){e.preventDefault();if(dialog.open)close();else open()}})}}`;
+}
+
+function areaSearchItems(me, env, cards = []) {
+  const adult = isAdult(me), founder = me.v.fondatore === true;
+  const hasWa = Boolean(env.WHATSAPP_URL), hasTg = adult && Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
+  const items = [];
+  if (adult) {
+    items.push({t: 'Directory iscritti', d: 'Area · Schede degli iscritti maggiorenni, filtri per anno, sezione, città e università.', q: 'area rete directory schede iscritti alumni ex studenti filtri cerca anno diploma sezione citta universita', h: '/area#directory'});
+  }
+  if (hasWa || hasTg) {
+    items.push({
+      t: 'Community',
+      d: adult ? 'Area · Community WhatsApp dai 14 anni e gruppo Telegram riservato ai maggiorenni.' : 'Area · Community WhatsApp della rete, aperta a tutti gli iscritti dai 14 anni.',
+      q: adult ? 'community whatsapp telegram gruppo gruppi invito link chat' : 'community whatsapp gruppo gruppi chat regole',
+      h: '/area#community',
+    });
+  }
+  if (adult) {
+    items.push(
+      {t: 'Collabora', d: 'Area · Candidati per il gruppo che guiderà l’associazione o proponi come dare una mano.', q: 'collabora gruppo associazione candidatura volontari aiuto contribuire direttivo', h: '/area#collabora'},
+      {t: 'La tua scheda', d: 'Profilo · Settore, città attuale, università, in cosa puoi dare una mano e visibilità.', q: 'profilo la tua scheda lavoro studi settore citta universita aiuto visibile mostra', h: '/area/profilo#scheda'},
+      {t: 'Recapiti', d: 'Profilo · Email, telefono, username Telegram e LinkedIn facoltativi sulla tua scheda.', q: 'recapiti contatti email telefono prefisso telegram linkedin mostra sulla scheda profilo', h: '/area/profilo#recapiti'},
+    );
+  } else {
+    items.push({t: 'Profilo', d: 'Profilo · I tuoi dati d’iscrizione e lo stato del profilo.', q: 'profilo dati iscrizione minorenne', h: '/area/profilo#profilo'});
+  }
+  items.push(
+    {t: 'Password', d: 'Impostazioni · Aggiungi o aggiorna la password per accedere all’area riservata.', q: 'password accesso credenziali cambia imposta impostazioni', h: '/area/impostazioni#password'},
+    {t: 'Passkey e chiavi d’accesso', d: 'Impostazioni · Gestisci le chiavi d’accesso (passkey) registrate sull’account.', q: 'passkey chiave chiavi accesso impronta viso biometrico rimuovi impostazioni', h: '/area/impostazioni#passkey'},
+    {t: 'Sessioni attive', d: 'Impostazioni · Dispositivi connessi negli ultimi 30 giorni e chiusura delle altre sessioni.', q: 'sessioni attive dispositivi browser chiudi revoca sicurezza impostazioni', h: '/area/impostazioni#sessioni'},
+  );
+  if (!adult) {
+    items.push({t: 'Passaggio alla maggiore età', d: 'Impostazioni · Chiedi ai fondatori l’attivazione delle funzioni per maggiorenni (18+).', q: 'maggiore eta maggiorenne 18 anni attivazione directory telegram impostazioni', h: '/area/impostazioni#maggiore-eta'});
+  }
+  items.push(
+    {t: 'Esci da questo dispositivo', d: 'Impostazioni · Chiudi solo la sessione su questo dispositivo.', q: 'esci logout disconnetti sessione dispositivo impostazioni', h: '/area/impostazioni#esci-sessione'},
+    {t: 'Esci dalla rete', d: 'Impostazioni · Zona pericolosa: cancella definitivamente il tuo account e i tuoi dati sul sito.', q: 'esci dalla rete zona pericolosa cancella elimina account dati uscita impostazioni', h: '/area/impostazioni#zona-pericolosa'},
+  );
+  if (founder) {
+    items.push(
+      {t: 'Dashboard fondatori', d: 'Quadro della rete: richieste, iscritti, email in uscita, canali e promemoria.', q: 'dashboard fondatori amministrazione gestione rete', h: '/fondatori'},
+      {t: 'Richieste da decidere', d: 'Dashboard fondatori · Richieste d’iscrizione in attesa di verifica e approvazione.', q: 'dashboard fondatori richieste approva rifiuta verifica attesa', h: '/fondatori#tile-richieste'},
+      {t: 'Iscritti', d: 'Dashboard fondatori · Elenco iscritti, nuovo link d’accesso, conferma 18+ e revoca.', q: 'dashboard fondatori iscritti membri nuovo link conferma revoca togli accesso', h: '/fondatori#tile-iscritti'},
+      {t: 'Email in uscita', d: 'Dashboard fondatori · Stato della coda email verso la casella dell’associazione.', q: 'dashboard fondatori email posta uscita coda recapito', h: '/fondatori#tile-posta'},
+      {t: 'Canali', d: 'Dashboard fondatori · Casella Gmail, community WhatsApp, Instagram e regole.', q: 'dashboard fondatori canali gmail whatsapp instagram regole', h: '/fondatori#tile-canali'},
+      {t: 'Come si fa', d: 'Dashboard fondatori · Promemoria operativo per approvazioni, link persi e segnalazioni.', q: 'dashboard fondatori come si fa guida promemoria segnalazioni', h: '/fondatori#tile-promemoria'},
+    );
+  }
+  if (adult && cards.length) {
+    for (const {id, c} of cards) {
+      const q = [c.n, c.r === 'st' ? 'studente' : c.a, c.s, c.set, c.cit, c.uni, c.aiu].filter(Boolean).join(' ');
+      items.push({t: c.n, d: `Scheda · ${cardMeta(c)}`, q, h: `/area#scheda-${encodeURIComponent(id)}`, k: 'card'});
+    }
+  }
+  return items;
+}
+
+async function listVisibleCards(env, me) {
+  if (!isAdult(me)) return [];
+  const cards = [];
+  let cursor;
+  do {
+    const l = await env.MESSAGGI.list({prefix: 'm:', cursor});
+    for (const k of l.keys) if (k.metadata) cards.push({id: k.name.slice(2), c: k.metadata});
+    cursor = l.list_complete ? undefined : l.cursor;
+  } while (cursor);
+  cards.sort((a, b) => (a.id === me.id) - (b.id === me.id) || a.c.n.localeCompare(b.c.n, 'it'));
+  return cards;
+}
+
 function accountNav(me, current = '') {
   const roleLabel = me.v.ruolo === 'studente' ? (isAdult(me) ? 'Studente · 18+' : 'Studente') : (isAdult(me) ? 'Ex studente' : 'Ex studente · minorenne');
-  const back = current && current !== 'area' ? '<a class="tool" href="/area">Area</a>' : '';
-  return `${back}<div class="acct" id="acct"><button type="button" class="avatar-btn" id="acct-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="acct-menu" aria-label="Menu account: ${esc(me.v.nome)}"><span class="avatar" aria-hidden="true">${esc(initials(me.v.nome))}</span></button><div class="acct-menu" id="acct-menu" role="menu" hidden><div class="acct-head"><strong>${esc(me.v.nome)}</strong><span>${esc(roleLabel)}</span></div><a role="menuitem" href="/area"${current === 'area' ? ' aria-current="page"' : ''}>Area riservata</a><a role="menuitem" href="/area/profilo"${current === 'profilo' ? ' aria-current="page"' : ''}>Profilo</a><a role="menuitem" href="/area/impostazioni"${current === 'impostazioni' ? ' aria-current="page"' : ''}>Impostazioni</a>${me.v.fondatore === true ? `<a role="menuitem" href="/fondatori"${current === 'fondatori' ? ' aria-current="page"' : ''}>Fondatori</a>` : ''}<hr><form method="post" action="/esci"><button role="menuitem" type="submit" class="acct-out">Esci</button></form></div></div>`;
+  return `<button class="icon" id="open-search" type="button" aria-haspopup="dialog" aria-label="Cerca nell’area riservata"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.25"/><path d="m15.2 15.2 5.3 5.3"/></svg></button><button class="icon" data-theme-toggle type="button" aria-label="Tema: come il sistema. Passa a: chiaro."><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4.25"/><path d="M12 2.5v2m0 15v2m9.5-9.5h-2m-15 0h-2m16.2-6.7-1.4 1.4M6.7 17.3l-1.4 1.4m13.4 0-1.4-1.4M6.7 6.7 5.3 5.3"/></g><g class="moon"><path d="M20.6 14.65A9 9 0 0 1 9.35 3.4 9 9 0 1 0 20.6 14.65Z"/></g><g class="auto"><circle cx="12" cy="12" r="8"/><path fill="currentColor" stroke="none" d="M12 4a8 8 0 0 0 0 16Z"/></g></svg></button><div class="acct" id="acct"><button type="button" class="avatar-btn" id="acct-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="acct-menu" aria-label="Menu account: ${esc(me.v.nome)}"><span class="avatar" aria-hidden="true">${esc(initials(me.v.nome))}</span></button><div class="acct-menu" id="acct-menu" role="menu" hidden><div class="acct-head"><strong>${esc(me.v.nome)}</strong><span>${esc(roleLabel)}</span></div><a role="menuitem" href="/area"${current === 'area' ? ' aria-current="page"' : ''}>Area</a><a role="menuitem" href="/area/profilo"${current === 'profilo' ? ' aria-current="page"' : ''}>Profilo</a><a role="menuitem" href="/area/impostazioni"${current === 'impostazioni' ? ' aria-current="page"' : ''}>Impostazioni</a>${me.v.fondatore === true ? `<a role="menuitem" href="/fondatori"${current === 'fondatori' ? ' aria-current="page"' : ''}>Dashboard fondatori</a>` : ''}<hr><form method="post" action="/esci"><button role="menuitem" type="submit" class="acct-out">Esci</button></form></div></div>`;
 }
 
 const cspHash = async s => `'sha256-${btoa(String.fromCharCode(...(await sha256(enc.encode(s)))))}'`;
 
-async function shell(title, body, {script = '', wide = false, door = false, head = '', home = '/', nets = '', status = 200, google = false, referrer = 'strict-origin-when-cross-origin', headers = {}} = {}) {
+async function shell(title, body, {script = '', wide = false, door = false, head = '', home = '/', nets = '', status = 200, google = false, referrer = 'strict-origin-when-cross-origin', headers = {}, search = null} = {}) {
   const logo = (w) => `<a class="name" id="ag-logo" href="${home}" aria-label="Alumni Galilei"><img class="vt-mark" src="/mark.svg" alt="" width="${w}" height="${w}"><span class="vt-name">Alumni <i>Galilei</i></span></a>`;
   const top = door ? `<header class="door">${logo(56)}</header>` : `<header class="shell"><div class="frame mast">${logo(40)}${body.nav ? `<nav class="tools" aria-label="Area riservata">${body.nav}</nav>` : ''}</div><span id="progress" aria-hidden="true"></span></header>`;
-  const headJs = `try{const t=localStorage.getItem('alumni-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}\n${TURN}`;
-  const bodyJs = `${RUN}\n${nets ? NETJS + nets : ''}\n${script}`;
+  const headJs = `try{const t=localStorage.getItem('alumni-theme');if(t==='light'||t==='dark'){document.documentElement.dataset.theme=t;document.documentElement.dataset.themeChoice=t}}catch{}\n${TURN}`;
+  const searchJs = search ? searchScript(search.items, search.adult) : '';
+  const bodyJs = `${RUN}\n${searchJs}\n${nets ? NETJS + nets : ''}\n${script}`;
   const hashes = `${await cspHash(headJs)} ${await cspHash(bodyJs)}`;
   const csp = google
     ? `default-src 'self'; script-src 'self' ${hashes} https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; font-src 'self'; connect-src 'self' https://accounts.google.com/gsi/; form-action 'self'; frame-src https://accounts.google.com/gsi/; frame-ancestors 'none'; base-uri 'self'; object-src 'none'`
@@ -714,11 +876,11 @@ async function shell(title, body, {script = '', wide = false, door = false, head
   h.set('Content-Type', 'text/html; charset=utf-8');
   h.set('X-Robots-Tag', 'noindex');
   for (const [k, v] of Object.entries(headers)) for (const x of [].concat(v)) h.append(k, x);
-  return new Response(`<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Alumni Galilei</title><link rel="icon" href="/favicon.svg">
+  return new Response(`<!doctype html><html lang="it" data-theme-choice="system"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Alumni Galilei</title><link rel="icon" href="/favicon.svg">
 <link rel="preload" href="/fonts/wm-ebg.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/wm-ebgi.woff2" as="font" type="font/woff2" crossorigin><link rel="expect" href="#ag-logo" blocking="render">${head}
 <script>${headJs}</script>
 <style>${CSS}</style></head>
-<body>${top}<main class="${wide || !door ? 'frame wide' : 'narrow'}">${body.main}</main>
+<body>${top}<main class="${wide || !door ? 'frame wide' : 'narrow'}">${body.main}</main>${search ? SEARCH_DIALOG : ''}
 <script>${bodyJs}</script></body></html>`, {status, headers: h});
 }
 const rateOk = async (r, lim) => !lim || (await lim.limit({key: r.headers.get('CF-Connecting-IP') || 'local'})).success;
@@ -777,7 +939,7 @@ function cardContacts(c) {
 function contactButton(item) {
   if (item.t === 'email') return `<a class="b ghost" href="${esc(item.href)}">Email: ${esc(item.v)}</a>`;
   if (item.t === 'tel') return `<a class="b ghost" href="${esc(item.href)}">${esc(formatPhone(item.v))}</a>`;
-  if (item.t === 'tg') return `<a class="b ghost" href="${esc(item.href)}" rel="noopener noreferrer" target="_blank">Telegram: ${esc(item.v)}</a>`;
+  if (item.t === 'tg') return `<a class="b ghost" href="${esc(item.href)}" rel="noopener noreferrer" target="_blank"><span>${TG_TAG}: ${esc(item.v)}</span></a>`;
   if (item.t === 'li') return `<a class="b ghost" href="${esc(item.href)}" rel="noopener noreferrer" target="_blank">LinkedIn</a>`;
   return '';
 }
@@ -787,46 +949,47 @@ function cardMeta(c) {
   return [c.a && `Diploma ${c.a}`, c.s, c.set, c.cit, c.uni].filter(Boolean).join(' · ') || 'Fondatore';
 }
 
-function areaPage(me, cards, wa = '', hasTg = false) {
-  const adult = isAdult(me), v = me.v, showTg = adult && Boolean(hasTg);
+function areaPage(me, cards, env) {
+  const wa = env.WHATSAPP_URL || '', hasTg = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
+  const adult = isAdult(me), v = me.v, showTg = adult && hasTg;
   const years = [...new Set(cards.filter(({c}) => c.r !== 'st' && c.a).map(({c}) => String(c.a)))].sort((a, b) => Number(b) - Number(a));
   const sections = [...new Set(cards.map(({c}) => c.s).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
   const cities = [...new Set(cards.map(({c}) => c.cit).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
 
   const filterBar = cards.length ? `<div class="filters" id="flt"><div class="flt-row">
     <div><label for="f-q">Cerca</label><input id="f-q" type="search" placeholder="Nome, attività, città, università…" autocomplete="off"></div>
-    <div><label for="f-anno">Anno diploma</label><select id="f-anno"><option value="">Tutti</option>${years.map(y => `<option value="${esc(y)}">${esc(y)}</option>`).join('')}</select></div>
+    <div><label for="f-anno">Anno di diploma</label><select id="f-anno"><option value="">Tutti</option>${years.map(y => `<option value="${esc(y)}">${esc(y)}</option>`).join('')}</select></div>
     <div><label for="f-sez">Sezione</label><select id="f-sez"><option value="">Tutte</option>${sections.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div>
     <div><label for="f-cit">Città</label><select id="f-cit"><option value="">Tutte</option>${cities.map(ci => `<option value="${esc(ci)}">${esc(ci)}</option>`).join('')}</select></div>
   </div><div class="flt-foot"><p class="flt-count" id="f-count" aria-live="polite">${cards.length === 1 ? '1 scheda visibile' : `${cards.length} schede visibili`}</p><button type="button" class="b ghost sm" id="f-reset" hidden>Azzera filtri</button></div></div>` : '';
 
-  const figs = cards.length ? `${filterBar}<ul class="grid" id="dir-grid">${cards.map(({id, c}) => {
+  const figs = cards.length ? `<section id="directory">${filterBar}<ul class="grid" id="dir-grid">${cards.map(({id, c}) => {
     const isMe = id === me.id;
     const cts = cardContacts(c);
     const meta = cardMeta(c);
     const qText = [c.n, c.r === 'st' ? 'studente' : c.a, c.s, c.set, c.cit, c.uni, c.aiu].filter(Boolean).join(' ');
     const acts = `${isMe ? '<a class="self-cue" href="/area/profilo">La tua scheda · Modifica</a>' : ''}${cts.map(contactButton).join('')}`;
-    return `<li class="fig${isMe ? ' fig-me' : ''}"${isMe ? ' data-self="/area/profilo"' : ''} data-anno="${c.r === 'st' ? '' : esc(c.a || '')}" data-sez="${esc(c.s || '')}" data-cit="${esc((c.cit || '').toLowerCase())}" data-q="${esc(qText)}"><div class="who">${FIG}<div><h2>${esc(c.n)}</h2><span class="meta">${esc(meta)}</span></div></div>${c.aiu ? `<p><strong>Può aiutare:</strong> ${esc(c.aiu)}</p>` : ''}${acts ? `<div class="act">${acts}</div>` : ''}</li>`;
-  }).join('')}</ul><p class="empty" id="f-empty" hidden>Nessuna scheda corrisponde ai filtri scelti. <button type="button" class="link-btn" id="f-empty-reset">Azzera i filtri</button></p>`
-    : '<p class="empty">Nessuno ha ancora reso visibile la propria scheda. Puoi attivare la tua da <a href="/area/profilo">Profilo</a>.</p>';
+    return `<li class="fig${isMe ? ' fig-me' : ''}" id="scheda-${esc(encodeURIComponent(id))}"${isMe ? ' data-self="/area/profilo"' : ''} data-anno="${c.r === 'st' ? '' : esc(c.a || '')}" data-sez="${esc(c.s || '')}" data-cit="${esc((c.cit || '').toLowerCase())}" data-q="${esc(qText)}"><div class="who">${FIG}<div><h2>${esc(c.n)}</h2><span class="meta">${esc(meta)}</span></div></div>${c.aiu ? `<p><strong>Può aiutare:</strong> ${esc(c.aiu)}</p>` : ''}${acts ? `<div class="act">${acts}</div>` : ''}</li>`;
+  }).join('')}</ul><p class="empty" id="f-empty" hidden>Nessuna scheda corrisponde ai filtri scelti. <button type="button" class="link-btn" id="f-empty-reset">Azzera i filtri</button></p></section>`
+    : '<section id="directory"><p class="empty">Nessuno ha ancora reso visibile la propria scheda. Puoi attivare la tua da <a href="/area/profilo">Profilo</a>.</p></section>';
 
   const hello = text => `<section class="hello"><div><h1>Ciao ${esc(first(v.nome))}</h1>${text}</div><svg class="net" id="net-you" viewBox="0 0 360 170" aria-hidden="true"></svg></section>`;
   const commText = adult
     ? (wa && showTg
-      ? 'La community WhatsApp è aperta a tutta la rete dai 14 anni; il gruppo Telegram è riservato ai maggiorenni e puoi ottenere qui il tuo invito personale. Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare ai gruppi.'
+      ? `La community ${WA_TAG} è aperta a tutta la rete dai 14 anni; il gruppo ${TG_TAG} è riservato ai maggiorenni e puoi ottenere qui il tuo invito personale. Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare ai gruppi.`
       : wa
-        ? 'La community WhatsApp è aperta a tutta la rete dai 14 anni; il gruppo Telegram è riservato ai maggiorenni. Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare ai gruppi.'
-        : 'Il gruppo Telegram è riservato ai maggiorenni: puoi ottenere qui il tuo invito personale. Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare.')
-    : 'La community WhatsApp della rete è aperta a tutti gli iscritti dai 14 anni. Nel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono; prima di entrare leggi le <a href="/regole">regole della community</a>.';
+        ? `La community ${WA_TAG} è aperta a tutta la rete dai 14 anni; il gruppo ${TG_TAG} è riservato ai maggiorenni. Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare ai gruppi.`
+        : `Il gruppo ${TG_TAG} è riservato ai maggiorenni: puoi ottenere qui il tuo invito personale. Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare.`)
+    : `La community ${WA_TAG} della rete è aperta a tutti gli iscritti dai 14 anni. Nel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono; prima di entrare leggi le <a href="/regole">regole della community</a>.`;
   const commBody = adult
-    ? `<div class="comm-acts" id="comm-acts">${wa ? `<a class="b" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">Entra nella community WhatsApp</a>` : ''}${showTg ? `<button type="button" class="b${wa ? ' ghost' : ''}" id="tg-btn">Ottieni il tuo invito Telegram</button>` : ''}</div>${showTg ? '<div class="tg-out" id="tg-out" aria-live="polite" hidden><a class="b" id="tg-link" href="https://t.me/" rel="noopener noreferrer" target="_blank">Apri Telegram</a><p class="hint">Il link vale 24 ore e per una sola persona: non inoltrarlo.</p></div><p class="st" id="st-tg" role="status"></p>' : ''}`
-    : `<a class="b" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">Entra nella community WhatsApp</a>`;
-  const commSection = (wa || showTg) ? `<section class="part"><header><h2>Community</h2><p>Lo spazio condiviso della rete.</p></header><div><div class="box"><p>${commText}</p>${commBody}</div></div></section>` : '';
+    ? `<div class="comm-acts" id="comm-acts">${wa ? `<a class="b" href="${esc(wa)}" rel="noopener noreferrer" target="_blank"><span>Entra nella community ${WA_TAG}</span></a>` : ''}${showTg ? `<button type="button" class="b${wa ? ' ghost' : ''}" id="tg-btn"><span>Ottieni il tuo invito ${TG_TAG}</span></button>` : ''}</div>${showTg ? `<div class="tg-out" id="tg-out" aria-live="polite" hidden><div class="tg-acts"><a class="b" id="tg-link" href="https://t.me/" rel="noopener noreferrer" target="_blank"><span>Apri ${TG_TAG}</span></a><button type="button" class="b ghost" id="tg-copy">Copia</button></div><code class="tg-url" id="tg-url" tabindex="0"></code><p class="st" id="st-tg-copy" role="status"></p><p class="hint">Il link vale 24 ore e per una sola persona: non inoltrarlo.</p></div><p class="st" id="st-tg" role="status"></p>` : ''}`
+    : `<a class="b" href="${esc(wa)}" rel="noopener noreferrer" target="_blank"><span>Entra nella community ${WA_TAG}</span></a>`;
+  const commSection = (wa || showTg) ? `<section class="part" id="community"><header><h2>Community</h2><p>Lo spazio condiviso della rete.</p></header><div><div class="box"><p>${commText}</p>${commBody}</div></div></section>` : '';
 
   const main = adult ? `${HATCH}${hello(`<p>Scopri gli iscritti maggiorenni che hanno scelto di condividere la propria scheda e scrivi direttamente a chi ha reso disponibile un recapito.${!me.visibile ? ' La tua scheda è nascosta: puoi gestirla da <a href="/area/profilo">Profilo</a>.' : ''}</p>`)}
 ${figs}${commSection}
-<section class="part"><header><h2>Collabora</h2><p>Stiamo formando il gruppo che guiderà l’associazione. Puoi candidarti, o dirci in che altro modo vuoi dare una mano.</p></header><div><form class="box" id="col"><label class="check"><input type="checkbox" id="c-board"><span>Mi candido per il gruppo che guiderà l’associazione</span></label><label for="c-come">Come vorresti contribuire</label><textarea id="c-come" maxlength="1500" rows="3"></textarea><button class="b" style="margin-top:18px">Invia</button><p class="st" id="st-col" role="status"></p></form></div></section>`
-    : `${hello('<p>Qui trovi notizie, inviti alle iniziative e l’accesso alla community WhatsApp. Finché sei minorenne non compari nella directory e non vedi le schede degli altri iscritti.</p><p class="empty">Ancora nessuna iniziativa in programma. Ti avvisiamo noi.</p>')}${commSection}`;
+<section class="part" id="collabora"><header><h2>Collabora</h2><p>Stiamo formando il gruppo che guiderà l’associazione. Puoi candidarti, o dirci in che altro modo ti piacerebbe dare una mano.</p></header><div><form class="box" id="col"><label for="c-come" style="margin-top:0">Come vorresti contribuire</label><textarea id="c-come" maxlength="1500" rows="3"></textarea><label class="check" style="margin-top:12px"><input type="checkbox" id="c-board"><span>Mi candido per partecipare al gruppo che guiderà l’associazione</span></label><button class="b" style="margin-top:18px">Invia</button><p class="st" id="st-col" role="status"></p></form></div></section>`
+    : `${hello(`<p>Qui trovi notizie, inviti alle iniziative e l’accesso alla community ${WA_TAG}. Finché sei minorenne non compari nella directory e non vedi le schede degli altri iscritti.</p><p class="empty">Ancora nessuna iniziativa in programma. Ti avvisiamo noi.</p>`)}${commSection}`;
 
   const adultScript = `
 const norm=s=>String(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().trim();
@@ -853,13 +1016,25 @@ if(grid){
 document.getElementById('col').onsubmit=async e=>{e.preventDefault();const st=document.getElementById('st-col');try{await post('/api/area/collabora',{board:document.getElementById('c-board').checked,come:document.getElementById('c-come').value});e.target.querySelectorAll('input,textarea,button').forEach(x=>x.disabled=true);st.textContent='Grazie. Ti scriviamo presto per conoscerci.'}catch(x){st.textContent='Non è partita. Riprova tra un minuto.'}};
 const tgBtn=document.getElementById('tg-btn');
 if(tgBtn){
-  const tgOut=document.getElementById('tg-out'),tgLink=document.getElementById('tg-link'),stTg=document.getElementById('st-tg'),acts=document.getElementById('comm-acts');
+  const tgOut=document.getElementById('tg-out'),tgLink=document.getElementById('tg-link'),tgUrl=document.getElementById('tg-url'),tgCopy=document.getElementById('tg-copy'),stCopy=document.getElementById('st-tg-copy'),stTg=document.getElementById('st-tg'),acts=document.getElementById('comm-acts');
+  if(tgCopy&&tgUrl){
+    tgCopy.onclick=async()=>{
+      const u=tgUrl.textContent.trim();if(!u)return;
+      try{
+        if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(u);stCopy.textContent='Link copiato.'}
+        else throw 0;
+      }catch{
+        try{const rg=document.createRange();rg.selectNodeContents(tgUrl);const s=getSelection();s.removeAllRanges();s.addRange(rg)}catch{}
+        stCopy.textContent='Link selezionato: copialo dal dispositivo.';
+      }
+    };
+  }
   tgBtn.onclick=async()=>{
-    stTg.textContent='';tgBtn.disabled=true;tgBtn.setAttribute('aria-busy','true');
+    stTg.textContent='';if(stCopy)stCopy.textContent='';tgBtn.disabled=true;tgBtn.setAttribute('aria-busy','true');
     try{
       const r=await post('/api/area/telegram',{});
       if(!r||!r.ok||typeof r.link!=='string'||!/^https:\\/\\/t\\.me\\//.test(r.link))throw new Error('telegram');
-      tgLink.href=r.link;tgBtn.hidden=true;if(acts&&!acts.querySelector('a'))acts.hidden=true;tgOut.hidden=false;
+      tgLink.href=r.link;if(tgUrl)tgUrl.textContent=r.link;tgBtn.hidden=true;if(acts&&!acts.querySelector('a'))acts.hidden=true;tgOut.hidden=false;
     }catch(x){
       tgBtn.disabled=false;tgBtn.removeAttribute('aria-busy');
       stTg.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':x.message==='limite'?'Servizio momentaneamente occupato: riprova più tardi.':x.message==='telegram'?'L’invito Telegram non è disponibile al momento. Riprova più tardi o scrivici.':'Non è stato possibile creare l’invito. Riprova tra un minuto.';
@@ -867,20 +1042,20 @@ if(tgBtn){
   };
 }`;
 
-  return shell('Area riservata', {nav: accountNav(me, 'area'), main}, {wide: true, home: '/area', nets: YOUJS, script: adult ? adultScript : ''});
+  return shell('Area riservata', {nav: accountNav(me, 'area'), main}, {wide: true, home: '/area', nets: YOUJS, script: adult ? adultScript : '', search: {items: areaSearchItems(me, env), adult}});
 }
 
-function profiloPage(me) {
+function profiloPage(me, env, cards = []) {
   const adult = isAdult(me), v = me.v;
   const idLine = v.ruolo === 'studente'
     ? `Studente · sezione ${esc(v.sezione || '')}${adult ? ' · 18+ verificato' : ''}`
     : `Diploma ${esc(v.anno || '')} · sezione ${esc(v.sezione || '')}${adult ? '' : ' · minorenne'}`;
   if (!adult) {
-    return shell('Profilo', {nav: accountNav(me, 'profilo'), main: `<a class="crumb" href="/area">← Torna all’area</a><h1>Profilo</h1><div class="box" style="max-width:640px"><div class="id-bar">${FIG.replace('class="medal"', 'class="medal" style="width:48px;height:48px"')}<div><h3>${esc(v.nome)}</h3><p style="margin:0">${idLine}</p></div></div><p>Finché sei minorenne il tuo profilo non compare nella directory degli iscritti e nessun recapito viene mostrato agli altri membri.</p><p style="margin:0">Quando compi 18 anni puoi chiedere l’attivazione delle funzioni per maggiorenni dalle <a href="/area/impostazioni">Impostazioni</a>.</p></div>${HATCH}`}, {wide: true, home: '/area'});
+    return shell('Profilo', {nav: accountNav(me, 'profilo'), main: `<a class="crumb" href="/area">← Torna all’area</a><h1 id="profilo">Profilo</h1><div class="box" style="max-width:640px"><div class="id-bar">${FIG.replace('class="medal"', 'class="medal" style="width:48px;height:48px"')}<div><h3>${esc(v.nome)}</h3><p style="margin:0">${idLine}</p></div></div><p>Finché sei minorenne il tuo profilo non compare nella directory degli iscritti e nessun recapito viene mostrato agli altri membri.</p><p style="margin:0">Quando compi 18 anni puoi chiedere l’attivazione delle funzioni per maggiorenni dalle <a href="/area/impostazioni">Impostazioni</a>.</p></div>${HATCH}`}, {wide: true, home: '/area', search: {items: areaSearchItems(me, env), adult: false}});
   }
-  const initialContacts = memberContacts(me);
+  const initialContacts = initialContactRows(me);
   const main = `${HATCH}<a class="crumb" href="/area">← Torna all’area</a><h1>Profilo</h1>
-<section class="part first"><header><h2>La tua scheda</h2><p>Studi o lavoro, settore, città attuale, università, interessi e disponibilità ad aiutare: tutti i campi sono facoltativi. Scegli tu se rendere visibile la scheda e quali recapiti mostrare agli altri iscritti maggiorenni.</p></header><div><form class="box" id="prof" novalidate>
+<section class="part first" id="scheda"><header><h2>La tua scheda</h2><p>Studi o lavoro, settore, città attuale, università, interessi e disponibilità ad aiutare: tutti i campi sono facoltativi. Scegli tu se rendere visibile la scheda e quali recapiti mostrare agli altri iscritti maggiorenni.</p></header><div><form class="box" id="prof" novalidate autocomplete="off">
 <div class="id-bar">${FIG.replace('class="medal"', 'class="medal" style="width:48px;height:48px"')}<div><h3>${esc(v.nome)}</h3><p style="margin:0">${idLine}</p></div></div>
 <label for="p-set">Di cosa ti occupi <span style="font-weight:400;color:var(--q)">(facoltativo)</span></label>
 <input id="p-set" maxlength="120" value="${esc(v.settore || '')}" placeholder="Es. Ingegneria aerospaziale, medicina, ricerca, design">
@@ -891,7 +1066,7 @@ function profiloPage(me) {
 <input id="p-uni" maxlength="100" value="${esc(v.universita || '')}" placeholder="Es. Sapienza Università di Roma, Politecnico di Torino">
 <label for="p-aiu">In cosa puoi dare una mano <span style="font-weight:400;color:var(--q)">(facoltativo)</span></label>
 <textarea id="p-aiu" maxlength="600" rows="3" placeholder="Es. Scelta dell’università, primi colloqui, esperienza all’estero, interessi">${esc(v.aiuto || '')}</textarea>
-<div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--r)">
+<div id="recapiti" style="margin-top:20px;padding-top:16px;border-top:1px solid var(--r)">
 <h3 style="margin-bottom:4px">Recapiti sulla tua scheda</h3>
 <p class="hint" style="margin-top:0">Facoltativi: puoi partecipare ai gruppi e mostrare la scheda anche senza alcun recapito. LinkedIn non è obbligatorio e si mostra solo se lo selezioni qui.</p>
 <div class="ct-list" id="ct-list"></div>
@@ -908,7 +1083,7 @@ function profiloPage(me) {
 const DIALS=[...new Set(COUNTRIES.map(c=>c[2]))].sort((a,b)=>b.length-a.length);
 const list=document.getElementById('ct-list'),addBtn=document.getElementById('ct-add'),st=document.getElementById('st-prof');
 const PLACE={email:'nome@esempio.it',tel:'333 123 4567 oppure 0971 123456',tg:'@utente',li:'https://www.linkedin.com/in/nome-cognome'};
-const findCountry=dial=>COUNTRIES.find(c=>c[2]===dial)||COUNTRIES[0];
+const findCountry=dial=>COUNTRIES.find(c=>c[2]===dial)||null;
 const splitPhone=e164=>{const s=String(e164||'').trim();if(!s.startsWith('+'))return{dial:'+39',local:s};const d=DIALS.find(x=>s.startsWith(x));return d?{dial:d,local:s.slice(d.length)}:{dial:'+39',local:s}};
 const updateAdd=()=>{addBtn.disabled=list.children.length>=${MAX_CONTACTS}};
 let openPop=null;
@@ -916,16 +1091,16 @@ const closePop=()=>{if(openPop){openPop.remove();openPop=null}};
 document.addEventListener('click',e=>{if(openPop&&!e.target.closest('.ct-val'))closePop()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePop()});
 
-function makeRow(item={t:'email',v:'',vis:true}){
+function makeRow(item={t:'email',v:'',vis:false}){
   const row=document.createElement('div');row.className='ct-row';
   const top=document.createElement('div');top.className='ct-top';
   const sel=document.createElement('select');sel.setAttribute('aria-label','Tipo di recapito');
-  for(const[k,lbl]of[['email','Email'],['tel','Telefono'],['tg','Telegram'],['li','LinkedIn']]){const o=document.createElement('option');o.value=k;o.textContent=lbl;if(k===item.t)o.selected=true;sel.append(o)}
+  for(const[k,lbl]of[['email','Email'],['tel','Telefono'],['tg','Username Telegram'],['li','LinkedIn']]){const o=document.createElement('option');o.value=k;o.textContent=lbl;if(k===item.t)o.selected=true;sel.append(o)}
   const valWrap=document.createElement('div');valWrap.className='ct-val';
   let dial='+39',local=item.v||'';
   if(item.t==='tel'&&local){const sp=splitPhone(local);dial=sp.dial;local=sp.local}
   const dialBtn=document.createElement('button');dialBtn.type='button';dialBtn.className='dial-btn';dialBtn.setAttribute('aria-label','Prefisso internazionale');
-  const setDial=d=>{dial=d;const c=findCountry(d);dialBtn.textContent=c[1]+' '+d+' ▾';dialBtn.dataset.dial=d};
+  const setDial=d=>{dial=d;const c=findCountry(d);dialBtn.textContent=(c?c[1]:'🌐')+' '+d+' ▾';dialBtn.dataset.dial=d};
   setDial(dial);
   const inp=document.createElement('input');inp.value=local;
   const syncType=()=>{
@@ -934,7 +1109,7 @@ function makeRow(item={t:'email',v:'',vis:true}){
     inp.type=t==='email'?'email':t==='tel'?'tel':t==='li'?'url':'text';
     inp.placeholder=PLACE[t]||'';
     inp.setAttribute('aria-label','Valore recapito');
-    if(t==='tel')inp.autocomplete='tel-national';else inp.autocomplete='off';
+    inp.autocomplete='off';
     closePop();
   };
   dialBtn.addEventListener('click',e=>{
@@ -945,10 +1120,17 @@ function makeRow(item={t:'email',v:'',vis:true}){
     const q=document.createElement('input');q.type='search';q.placeholder='Cerca paese o prefisso (es. +44)';q.setAttribute('aria-label','Cerca prefisso');
     const ul=document.createElement('ul');ul.className='dial-opts';
     const render=()=>{
-      const v=q.value.trim().toLowerCase();
+      const raw=q.value.trim(),v=raw.toLowerCase();
       ul.replaceChildren();
       const hits=COUNTRIES.filter(c=>!v||c[3].toLowerCase().includes(v)||c[4].toLowerCase().includes(v)||c[2].includes(v)||c[0].toLowerCase()===v).slice(0,7);
-      if(!hits.length){const li=document.createElement('li');li.style.padding='6px 8px';li.style.fontSize='.85rem';li.style.color='var(--q)';li.textContent='Puoi anche scrivere il prefisso con + direttamente nel numero.';ul.append(li);return}
+      const custom=raw.startsWith('00')?'+'+raw.slice(2):raw;
+      if(/^\\+[1-9]\\d{0,3}$/.test(custom)&&!hits.some(c=>c[2]===custom)){
+        const li=document.createElement('li'),b=document.createElement('button');b.type='button';
+        b.innerHTML='<span>🌐 Usa prefisso</span><span class="dc">'+custom+'</span>';
+        b.addEventListener('click',()=>{setDial(custom);closePop();inp.focus()});
+        li.append(b);ul.append(li);
+      }
+      if(!hits.length&&!ul.children.length){const li=document.createElement('li');li.style.padding='6px 8px';li.style.fontSize='.85rem';li.style.color='var(--q)';li.textContent='Puoi anche scrivere il prefisso con + direttamente nel numero.';ul.append(li);return}
       for(const c of hits){
         const li=document.createElement('li'),b=document.createElement('button');b.type='button';
         b.innerHTML='<span>'+c[1]+' '+c[3]+'</span><span class="dc">'+c[2]+'</span>';
@@ -970,7 +1152,7 @@ function makeRow(item={t:'email',v:'',vis:true}){
   top.append(sel,valWrap);
   const bot=document.createElement('div');bot.className='ct-bot';
   const visLbl=document.createElement('label');visLbl.className='ct-vis';
-  const visChk=document.createElement('input');visChk.type='checkbox';visChk.checked=item.vis!==false;
+  const visChk=document.createElement('input');visChk.type='checkbox';visChk.checked=item.vis===true;
   const visTxt=document.createElement('span');visTxt.textContent='Mostra sulla scheda';
   visLbl.append(visChk,visTxt);
   const rem=document.createElement('button');rem.type='button';rem.className='b ghost sm';rem.textContent='Rimuovi';
@@ -983,7 +1165,7 @@ function makeRow(item={t:'email',v:'',vis:true}){
 }
 
 for(const c of ${jsJson(initialContacts)})makeRow(c);
-addBtn.addEventListener('click',()=>{if(list.children.length<${MAX_CONTACTS})makeRow({t:'email',v:'',vis:true})});
+addBtn.addEventListener('click',()=>{if(list.children.length<${MAX_CONTACTS})makeRow({t:'email',v:'',vis:false})});
 document.getElementById('prof').onsubmit=async e=>{
   e.preventDefault();st.textContent='';
   const contatti=[...list.children].map(r=>r._read()).filter(x=>x.v);
@@ -996,7 +1178,7 @@ document.getElementById('prof').onsubmit=async e=>{
   }
 };`;
 
-  return shell('Profilo', {nav: accountNav(me, 'profilo'), main}, {wide: true, home: '/area', script});
+  return shell('Profilo', {nav: accountNav(me, 'profilo'), main}, {wide: true, home: '/area', script, search: {items: areaSearchItems(me, env, cards), adult: true}});
 }
 
 function formatWhen(iso) {
@@ -1004,7 +1186,8 @@ function formatWhen(iso) {
   try { return new Date(iso).toLocaleString('it-IT', {timeZone: 'Europe/Rome', dateStyle: 'medium', timeStyle: 'short'}); } catch { return ''; }
 }
 
-function impostazioniPage(me, curSid, googleId, sessions = []) {
+function impostazioniPage(me, curSid, env, sessions = [], cards = []) {
+  const googleId = env.GOOGLE_CLIENT_ID;
   const adult = isAdult(me);
   const otherSessions = sessions.filter(s => s.sid && s.sid !== curSid);
   const hasPasskey = Array.isArray(me.keys) && me.keys.length > 0;
@@ -1014,7 +1197,7 @@ function impostazioniPage(me, curSid, googleId, sessions = []) {
 
   const reauthUi = !hasPw ? `<div class="reauth-box" id="reauth-box"><p style="margin:0;color:var(--i)"><strong>Conferma la tua identità prima di aggiungere una password</strong></p><p class="hint">Per sicurezza chiediamo una nuova autenticazione prima di modificare le credenziali.</p><div class="reauth-acts">${hasPasskey ? '<button type="button" class="b ghost sm" id="ra-pk" data-ra-pk>Conferma con chiave d’accesso</button>' : ''}${hasGoogle ? '<div id="ra-g" class="gbtn" style="margin-top:0"></div>' : ''}</div><p class="st" id="st-ra" role="status"></p></div>` : '';
 
-  const pwSection = `<section class="part first"><header><h2>Accesso e password</h2><p>${hasPasskey || hasGoogle ? 'La password è facoltativa se entri con la chiave d’accesso o con Google.' : 'Usa almeno 10 caratteri.'}</p><p class="hint">Se cambi dispositivo o dimentichi la password, dalla pagina <a href="/accedi">Accedi</a> puoi chiedere un nuovo link ai fondatori.</p></header><div><div class="box">${reauthUi}<form id="npw">
+  const pwSection = `<section class="part first" id="password"><header><h2>Accesso e password</h2><p>${hasPasskey || hasGoogle ? 'La password è facoltativa se entri con la chiave d’accesso o con Google.' : 'Usa almeno 10 caratteri.'}</p><p class="hint">Se cambi dispositivo o dimentichi la password, dalla pagina <a href="/accedi">Accedi</a> puoi chiedere un nuovo link ai fondatori.</p></header><div><div class="box"${hasPasskey ? '' : ' id="passkey"'}>${reauthUi}<form id="npw">
 ${hasPw ? '<label for="cpw">Password attuale</label><input id="cpw" type="password" autocomplete="current-password" required>' : ''}
 <label for="n1">${hasPw ? 'Nuova password' : 'Password, se la vuoi'} (almeno 10 caratteri)</label>
 <input id="n1" type="password" autocomplete="new-password" minlength="10" required>
@@ -1022,22 +1205,22 @@ ${hasPw ? '<label for="cpw">Password attuale</label><input id="cpw" type="passwo
 <input id="n2" type="password" autocomplete="new-password" minlength="10" required>
 <button class="b" style="margin-top:16px">${hasPw ? 'Aggiorna la password' : 'Aggiungi password'}</button>
 <p class="st" id="st-pw" role="status"></p></form></div>
-${hasPasskey ? `<div class="box"><h3>Chiavi d’accesso</h3><p class="hint" style="margin-top:0">Hai ${me.keys.length === 1 ? 'una chiave registrata' : `${me.keys.length} chiavi registrate`} su questo account.</p><ul class="rows">${me.keys.map((k, idx) => `<li><div><strong>Chiave ${idx + 1}</strong><span>Aggiunta: ${esc(formatWhen(k.at))}</span></div>${canRemoveKey ? `<button type="button" class="b ghost sm" data-del-key="${esc(k.id)}">Rimuovi</button>` : ''}</li>`).join('')}</ul><p class="st" id="st-key" role="status"></p></div>` : ''}
+${hasPasskey ? `<div class="box" id="passkey"><h3>Chiavi d’accesso</h3><p class="hint" style="margin-top:0">Hai ${me.keys.length === 1 ? 'una chiave registrata' : `${me.keys.length} chiavi registrate`} su questo account.</p><ul class="rows">${me.keys.map((k, idx) => `<li><div><strong>Chiave ${idx + 1}</strong><span>Aggiunta: ${esc(formatWhen(k.at))}</span></div>${canRemoveKey ? `<button type="button" class="b ghost sm" data-del-key="${esc(k.id)}">Rimuovi</button>` : ''}</li>`).join('')}</ul><p class="st" id="st-key" role="status"></p></div>` : ''}
 </div></section>`;
 
-  const sessSection = `<section class="part"><header><h2>Sessioni attive</h2><p>I dispositivi su cui sei entrato negli ultimi 30 giorni. Puoi chiudere le altre sessioni in qualsiasi momento.</p></header><div><div class="box">${sessions.length ? `<ul class="rows" id="ses-list">${sessions.map(s => `<li><div><strong>${esc(s.label || 'Browser')}${s.sid === curSid ? '<span class="badge">Questa sessione</span>' : ''}</strong><span>Accesso: ${esc(formatWhen(s.at))}</span></div>${s.sid && s.sid !== curSid ? `<button type="button" class="b ghost sm" data-rev-ses="${esc(s.sid)}">Chiudi</button>` : ''}</li>`).join('')}</ul>` : '<p style="margin:0">Questa sessione è attiva.</p>'}${otherSessions.length ? '<p style="margin:16px 0 0"><button type="button" class="b ghost sm" id="rev-all">Chiudi tutte le altre sessioni</button></p>' : ''}<p class="st" id="st-ses" role="status"></p></div></div></section>`;
+  const sessSection = `<section class="part" id="sessioni"><header><h2>Sessioni attive</h2><p>I dispositivi su cui sei entrato negli ultimi 30 giorni. Puoi chiudere le altre sessioni in qualsiasi momento.</p></header><div><div class="box">${sessions.length ? `<ul class="rows" id="ses-list">${sessions.map(s => `<li><div><strong>${esc(s.label || 'Browser')}${s.sid === curSid ? '<span class="badge">Questa sessione</span>' : ''}</strong><span>Accesso: ${esc(formatWhen(s.at))}</span></div>${s.sid && s.sid !== curSid ? `<button type="button" class="b ghost sm" data-rev-ses="${esc(s.sid)}">Chiudi</button>` : ''}</li>`).join('')}</ul>` : '<p style="margin:0">Questa sessione è attiva.</p>'}${otherSessions.length ? '<p style="margin:16px 0 0"><button type="button" class="b ghost sm" id="rev-all">Chiudi tutte le altre sessioni</button></p>' : ''}<p class="st" id="st-ses" role="status"></p></div></div></section>`;
 
-  const adultSection = !adult ? `<section class="part"><header><h2>Passaggio alla maggiore età</h2><p>L’accesso alla directory e al gruppo Telegram dipende dall’età verificata, non dallo stato scolastico.</p></header><div><div class="box"><p>Hai compiuto 18 anni? Invia una richiesta ai fondatori: dopo la verifica potrai vedere le schede degli iscritti maggiorenni, ricevere l’invito a Telegram e scegliere nel Profilo se mostrare la tua scheda.</p><button type="button" class="b" id="ask-adult">Ho compiuto 18 anni: chiedi l’attivazione</button><p class="st" id="st-adult" role="status"></p></div></div></section>` : '';
+  const adultSection = !adult ? `<section class="part" id="maggiore-eta"><header><h2>Passaggio alla maggiore età</h2><p>L’accesso alla directory e al gruppo ${TG_TAG} dipende dall’età verificata, non dallo stato scolastico.</p></header><div><div class="box"><p>Hai compiuto 18 anni? Invia una richiesta ai fondatori: dopo la verifica potrai vedere le schede degli iscritti maggiorenni, ricevere l’invito a ${TG_TAG} e scegliere nel Profilo se mostrare la tua scheda.</p><button type="button" class="b" id="ask-adult">Ho compiuto 18 anni: chiedi l’attivazione</button><p class="st" id="st-adult" role="status"></p></div></div></section>` : '';
 
-  const exitSection = `<section class="part"><header><h2>Uscita</h2><p>«Esci» chiude solo la sessione su questo dispositivo. «Esci dalla rete» cancella definitivamente il tuo profilo sul sito.</p></header><div><div class="box"><h3>Chiudi la sessione</h3><p>Potrai rientrare in qualsiasi momento da Accedi.</p><form method="post" action="/esci"><button class="b ghost">Esci da questo dispositivo</button></form></div>
-<div class="box danger"><h3>Esci dalla rete</h3><p>Questa azione cancella subito i tuoi dati sul server dell’area riservata e avvisa i fondatori di rimuoverti dai gruppi e cancellare le email entro 30 giorni.</p>
+  const exitSection = `<section class="part" id="esci-sessione"><header><h2>Uscita</h2><p>Chiudi solo la sessione attiva su questo dispositivo.</p></header><div><div class="box"><h3>Chiudi la sessione</h3><p>Potrai rientrare in qualsiasi momento da Accedi.</p><form method="post" action="/esci"><button class="b ghost">Esci da questo dispositivo</button></form></div></div></section>
+<section class="part danger-zone" id="zona-pericolosa"><header><h2 class="danger-h">${WARN_ICO}<span>Zona pericolosa</span></h2><p>Questa azione è definitiva e cancella subito il tuo account sul sito.</p></header><div><div class="box danger"><h3>Esci dalla rete</h3><p>Questa azione cancella subito i tuoi dati sul server dell’area riservata e avvisa i fondatori di rimuoverti dai gruppi e cancellare le email entro 30 giorni.</p>
 <details class="help" id="leave-box" style="margin-top:8px"><summary>Voglio uscire dalla rete e cancellare i miei dati</summary>
 <div class="reauth-box" style="margin-top:10px"><p style="margin:0;color:var(--i)"><strong>Conferma prima la tua identità</strong></p><p class="hint">Per sicurezza chiediamo una nuova autenticazione prima di cancellare l’account.</p>
 ${hasPw ? '<label for="leave-pw">Password attuale</label><input id="leave-pw" type="password" autocomplete="current-password">' : ''}
 ${hasPasskey || hasGoogle ? `<div class="reauth-acts">${hasPasskey ? '<button type="button" class="b ghost sm" data-ra-pk>Conferma con chiave d’accesso</button>' : ''}${hasGoogle ? '<div id="leave-ra-g" class="gbtn" style="margin-top:0"></div>' : ''}</div>` : ''}
 <p class="st" id="st-leave-ra" role="status"></p></div>
 <label class="check"><input type="checkbox" id="leave-ok"><span>Confermo di voler lasciare Alumni Galilei · Potenza e cancellare subito il mio account sul sito.</span></label>
-<button type="button" class="b ghost" id="leave-go" style="margin-top:12px" disabled>Conferma: esci dalla rete</button>
+<button type="button" class="b danger" id="leave-go" style="margin-top:12px" disabled>Conferma: esci dalla rete</button>
 <p class="st" id="st-leave" role="status"></p></details></div></div></section>`;
 
   const script = `const say=(id,t)=>{const e=document.getElementById(id);if(e)e.textContent=t};
@@ -1059,7 +1242,7 @@ const lok=document.getElementById('leave-ok'),lgo=document.getElementById('leave
 lok.addEventListener('change',()=>{lgo.disabled=!lok.checked});
 lgo.onclick=async()=>{if(!lok.checked)return;say('st-leave','');lgo.setAttribute('aria-busy','true');try{await post('/api/area/cancella',lpw&&lpw.value?{currentPw:lpw.value}:{});location.href='/'}catch(x){lgo.removeAttribute('aria-busy');say('st-leave',x.message==='riautentica'?'Conferma prima la tua identità (password attuale, chiave d’accesso o Google).':x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Non è andata. Scrivici a alumnigalileipz@gmail.com.')}};`;
 
-  return shell('Impostazioni', {nav: accountNav(me, 'impostazioni'), main: `<a class="crumb" href="/area">← Torna all’area</a><h1>Impostazioni</h1>${pwSection}${sessSection}${adultSection}${exitSection}`}, {wide: true, home: '/area', head: hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', script, google: hasGoogle});
+  return shell('Impostazioni', {nav: accountNav(me, 'impostazioni'), main: `<a class="crumb" href="/area">← Torna all’area</a><h1>Impostazioni</h1>${pwSection}${sessSection}${adultSection}${exitSection}`}, {wide: true, home: '/area', head: hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', script, google: hasGoogle, search: {items: areaSearchItems(me, env, cards), adult}});
 }
 
 export const siteOrigin = (env, url) => env.DEV === '1' && env.DEV_ORIGIN ? env.DEV_ORIGIN : url.origin;
@@ -1112,32 +1295,29 @@ export async function handle(request, env, ctx, url, deps) {
     const me = await sessionMember(request, env);
     if (!me) return redirect('/accedi');
     if (me.v.fondatore !== true) return redirect('/area');
-    return shell('Fondatori', {nav: accountNav(me, 'fondatori'), main: F.page(await F.data(env, deps.link), me, env)}, {wide: true, home: '/area', head: `<style>${F.CSS}</style>`, nets: CHIJS, script: F.SCRIPT});
+    const [dashData, cards] = await Promise.all([F.data(env, deps.link), listVisibleCards(env, me)]);
+    return shell('Dashboard fondatori', {nav: accountNav(me, 'fondatori'), main: F.page(dashData, me, env, {WA_TAG, TG_TAG})}, {wide: true, home: '/area', head: `<style>${F.CSS}</style>`, nets: CHIJS, script: F.SCRIPT, search: {items: areaSearchItems(me, env, cards), adult: isAdult(me)}});
   }
   if (p === '/area') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const me = await sessionMember(request, env);
     if (!me) return redirect('/accedi');
-    let cards = [];
-    if (isAdult(me)) {  // minors never get the directory
-      let cursor;
-      do { const l = await env.MESSAGGI.list({prefix: 'm:', cursor}); for (const k of l.keys) if (k.metadata) cards.push({id: k.name.slice(2), c: k.metadata}); cursor = l.list_complete ? undefined : l.cursor; } while (cursor);
-      cards.sort((a, b) => (a.id === me.id) - (b.id === me.id) || a.c.n.localeCompare(b.c.n, 'it'));
-    }
-    return areaPage(me, cards, env.WHATSAPP_URL, Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID));
+    const cards = await listVisibleCards(env, me);
+    return areaPage(me, cards, env);
   }
   if (p === '/area/profilo') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const me = await sessionMember(request, env);
     if (!me) return redirect('/accedi');
-    return profiloPage(me);
+    const cards = await listVisibleCards(env, me);
+    return profiloPage(me, env, cards);
   }
   if (p === '/area/impostazioni') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const info = await sessionInfo(request, env);
     if (!info) return redirect('/accedi');
-    const sessions = await listMemberSessions(env, info.me);
-    return impostazioniPage(info.me, info.ses.sid, env.GOOGLE_CLIENT_ID, sessions);
+    const [sessions, cards] = await Promise.all([listMemberSessions(env, info.me), listVisibleCards(env, info.me)]);
+    return impostazioniPage(info.me, info.ses.sid, env, sessions, cards);
   }
 
   // JSON APIs
@@ -1347,12 +1527,13 @@ export async function handle(request, env, ctx, url, deps) {
     let contatti;
     if (Array.isArray(data.contatti)) {
       contatti = [];
-      for (const raw of data.contatti.slice(0, MAX_CONTACTS)) {
+      for (const raw of data.contatti.slice(0, 20)) {
         if (!raw || typeof raw !== 'object') return json({ok: false, error: 'contatto'}, 400);
         const t = String(raw.t || '');
         if (!['email', 'tel', 'tg', 'li'].includes(t)) return json({ok: false, error: 'contatto'}, 400);
         const val = s(raw.v);
         if (!val) continue;
+        if (contatti.length >= MAX_CONTACTS) break;
         const norm = normalizeContact(t, val, s(raw.dial) || '+39');
         if (!norm) return json({ok: false, error: t === 'li' ? 'linkedin' : t}, 400);
         contatti.push({t, v: norm, vis: raw.vis === true});

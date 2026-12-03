@@ -255,7 +255,7 @@ await t(async () => {
   assert.doesNotMatch(html, /Chiedi una presentazione|\/api\/area\/presenta/i);
   assert.match(html, /id="acct-btn"/); assert.match(html, /href="\/area\/profilo"/); assert.match(html, /href="\/area\/impostazioni"/);
   assert.match(html, /id="f-q"/); assert.match(html, /id="f-anno"/); assert.match(html, /id="f-sez"/); assert.match(html, /id="f-cit"/);
-  assert.match(html, /Mi candido per il gruppo che guiderà l’associazione/);
+  assert.match(html, /Mi candido per partecipare al gruppo che guiderà l’associazione/);
   assert.doesNotMatch(html, /id="prof"/); assert.doesNotMatch(html, /id="npw"/);
   assert.match(html, new RegExp(`Diploma ${diplomaYear} · B · Ingegneria aerospaziale · Roma`));
   // Sara's card has no contacts, so no .act block inside her card
@@ -1062,8 +1062,8 @@ await t(async () => {
 
   // Adult with bot configured sees button, updated copy, Apri Telegram template with rel/target, and valid CSP hashes
   const htmlAdult = await checkCsp(await W.default.fetch(req('/area', {method: 'GET', cookie: 'SA'}), baseEnv, ctx));
-  assert.match(htmlAdult, /id="tg-btn"[^>]*>Ottieni il tuo invito Telegram<\/button>/);
-  assert.match(htmlAdult, /id="tg-link"[^>]*rel="noopener noreferrer" target="_blank">Apri Telegram<\/a>/);
+  assert.match(htmlAdult, /id="tg-btn"[^>]*><span>Ottieni il tuo invito <span class="brand-tag"><svg[^>]+aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Telegram<\/span><\/span><\/button>/);
+  assert.match(htmlAdult, /id="tg-link"[^>]*rel="noopener noreferrer" target="_blank"><span>Apri <span class="brand-tag"><svg[^>]+aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Telegram<\/span><\/span><\/a>/);
   assert.match(htmlAdult, /Il link vale 24 ore e per una sola persona: non inoltrarlo\./);
   assert.doesNotMatch(htmlAdult, /arriva nel benvenuto/i);
   assert.doesNotMatch(htmlAdult, /\bgratis\b/i);
@@ -1084,6 +1084,195 @@ await t(async () => {
   const htmlMinor = await checkCsp(await W.default.fetch(req('/area', {method: 'GET', cookie: 'SM'}), baseEnv, ctx));
   assert.doesNotMatch(htmlMinor, /id="tg-btn"|Ottieni il tuo invito Telegram|\/api\/area\/telegram|Apri Telegram/);
   assert.match(htmlMinor, /href="https:\/\/chat\.whatsapp\.com\/X"[^>]*rel="noopener noreferrer"/);
+});
+
+// ---- Round 17 UI: header tools, search across area, Dashboard fondatori rename, brand marks, Telegram copy, Collabora, filters ----
+await t(async () => {
+  const {kv, map} = mkKv();
+  const baseEnv = {...env, AREA: '1', WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_BOT_TOKEN: 'BOTTOK', TELEGRAM_CHAT_ID: '-100123', MESSAGGI: kv};
+  const founderId = await A.createMember(baseEnv, {...v, nome: 'Paolo Verdi', email: 'founder@x.it', fondatore: true, presentabile: true});
+  const adultId = await A.createMember(baseEnv, {...v, nome: 'Giulia Lorusso', email: 'giulia@x.it', settore: 'Medicina', citta: 'Bologna', presentabile: true});
+  const minorId = await A.createMember(baseEnv, {...stMinor, nome: 'Luca Verdi', email: 'luca@x.it'});
+  map.set('ses:SF', founderId); map.set('ses:SA', adultId); map.set('ses:SM', minorId);
+
+  const checkCsp = async res => {
+    const csp = res.headers.get('Content-Security-Policy') || '';
+    const scriptDir = (csp.match(/script-src[^;]+/) || [''])[0];
+    assert.doesNotMatch(scriptDir, /'unsafe-inline'/);
+    const html = await res.text();
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+    assert.ok(scripts.length >= 2);
+    for (const s of scripts) {
+      const h = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))).toString('base64');
+      assert.ok(scriptDir.includes(`'sha256-${h}'`), 'CSP hash must match inline script');
+    }
+    return html;
+  };
+
+  for (const [path, ck] of [['/area', 'SF'], ['/area/profilo', 'SF'], ['/area/impostazioni', 'SF'], ['/fondatori', 'SF']]) {
+    const html = await checkCsp(await W.default.fetch(req(path, {method: 'GET', cookie: ck}), baseEnv, ctx));
+    // No separate «Area» text link in header tools; has search button, theme switch, and search dialog
+    assert.doesNotMatch(html, /<a class="tool" href="\/area">Area<\/a>/);
+    assert.match(html, /id="open-search"/);
+    assert.match(html, /data-theme-toggle/);
+    assert.match(html, /localStorage\.getItem\('alumni-theme'\)/);
+    assert.match(html, /<dialog class="search" id="search"/);
+    // Avatar menu order: Area -> Profilo -> Impostazioni -> Dashboard fondatori -> Esci
+    const menu = html.match(/id="acct-menu"[\s\S]*?<\/div><\/div>/)?.[0] || '';
+    const iArea = menu.indexOf('>Area<');
+    const iProf = menu.indexOf('>Profilo<');
+    const iImp = menu.indexOf('>Impostazioni<');
+    const iDash = menu.indexOf('>Dashboard fondatori<');
+    const iEsci = menu.indexOf('>Esci<');
+    assert.ok(iArea > 0 && iArea < iProf && iProf < iImp && iImp < iDash && iDash < iEsci, `menu order on ${path}`);
+    assert.doesNotMatch(menu, />Fondatori</);
+  }
+
+  // Adult on Impostazioni gets member cards and reserved anchors in search index, but NOT founders' sections
+  const impAdult = await checkCsp(await W.default.fetch(req('/area/impostazioni', {method: 'GET', cookie: 'SA'}), baseEnv, ctx));
+  assert.match(impAdult, /Giulia Lorusso/);
+  assert.match(impAdult, /\/area\/impostazioni#password/);
+  assert.match(impAdult, /\/area\/impostazioni#passkey/);
+  assert.match(impAdult, /\/area\/impostazioni#sessioni/);
+  assert.match(impAdult, /\/area\/impostazioni#zona-pericolosa/);
+  assert.match(impAdult, /\/area\/profilo#recapiti/);
+  assert.match(impAdult, /\/area#collabora/);
+  assert.match(impAdult, /\/area#community/);
+  assert.doesNotMatch(impAdult, /\/fondatori#tile-/);
+
+  // Founder on Impostazioni also gets Dashboard fondatori sections in search index
+  const impFounder = await checkCsp(await W.default.fetch(req('/area/impostazioni', {method: 'GET', cookie: 'SF'}), baseEnv, ctx));
+  assert.match(impFounder, /\/fondatori#tile-richieste/);
+  assert.match(impFounder, /\/fondatori#tile-iscritti/);
+
+  // Minor on /area and /area/impostazioni NEVER gets member cards, adult-only sections, or founders' sections
+  for (const path of ['/area', '/area/impostazioni', '/area/profilo']) {
+    const htmlM = await checkCsp(await W.default.fetch(req(path, {method: 'GET', cookie: 'SM'}), baseEnv, ctx));
+    assert.doesNotMatch(htmlM, /Giulia Lorusso|Paolo Verdi|\/area#collabora|\/area\/profilo#recapiti|\/fondatori/);
+    assert.match(htmlM, /\/area\/impostazioni#password/);
+  }
+
+  // Dashboard fondatori rename (page title, h1, /api/esito & /api/accesso links) and scroll/drag CSS containment
+  const dashHtml = await checkCsp(await W.default.fetch(req('/fondatori', {method: 'GET', cookie: 'SF'}), baseEnv, ctx));
+  assert.match(dashHtml, /<title>Dashboard fondatori · Alumni Galilei<\/title>/);
+  assert.match(dashHtml, /<h1>Dashboard fondatori<\/h1>/);
+  assert.match(dashHtml, /overflow-x:clip/);
+  assert.match(dashHtml, /scrollbar-gutter:stable/);
+  assert.match(dashHtml, /\.grip\{touch-action:none\}/);
+  assert.doesNotMatch(dashHtml, /scale\(1\.02\)/);
+  assert.match(dashHtml, /class="brand-ico ico-wa"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>WhatsApp/);
+  assert.match(dashHtml, /class="brand-ico ico-tg"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Telegram/);
+
+  // Area: Telegram selectable link + Copia button + Collabora copy & order + directory filter sizing + WhatsApp brand mark
+  const areaHtml = await checkCsp(await W.default.fetch(req('/area', {method: 'GET', cookie: 'SA'}), baseEnv, ctx));
+  assert.match(areaHtml, /id="tg-url"/);
+  assert.match(areaHtml, /id="tg-copy"[^>]*>Copia<\/button>/);
+  assert.match(areaHtml, /id="st-tg-copy"/);
+  assert.match(areaHtml, /class="brand-ico ico-wa"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>WhatsApp/);
+  assert.match(areaHtml, /Puoi candidarti, o dirci in che altro modo ti piacerebbe dare una mano\./);
+  assert.match(areaHtml, /Mi candido per partecipare al gruppo che guiderà l’associazione/);
+  assert.ok(areaHtml.indexOf('id="c-come"') < areaHtml.indexOf('id="c-board"'), 'Collabora textarea must come before checkbox');
+  assert.match(areaHtml, /Anno di diploma/);
+  assert.match(areaHtml, /\.flt-row input,\.flt-row select\{min-height:46px;font:500 1rem/);
+  assert.doesNotMatch(areaHtml, /\bgratis\b/i);
+
+  // Impostazioni: Zona pericolosa red block with warning SVG, red destructive button, re-auth preserved
+  assert.match(impAdult, /id="zona-pericolosa"/);
+  assert.match(impAdult, /class="part danger-zone"/);
+  assert.match(impAdult, /class="warn-ico"[^>]*aria-hidden="true"[\s\S]*?Zona pericolosa/);
+  assert.match(impAdult, /class="b danger" id="leave-go"/);
+  assert.match(impAdult, /id="leave-ok"/);
+});
+
+// ---- Profilo Recapiti: four initial fields, add/remove, save with no contacts, visibility persistence, edit existing ----
+await t(async () => {
+  const {kv, map} = mkKv();
+  const baseEnv = {...env, AREA: '1', MESSAGGI: kv};
+  const id = await A.createMember(baseEnv, {...v, email: 'signup-private@example.com', linkedin: undefined, presentabile: true});
+  map.set('ses:S1', id);
+
+  // 1) First visit: four initial fields open (email, tel, tg, li), all empty, all vis: false, no sign-up email autofill
+  const mFresh = await kv.get(`m:${id}`, 'json');
+  assert.deepEqual(A.initialContactRows(mFresh), [
+    {t: 'email', v: '', vis: false},
+    {t: 'tel', v: '', vis: false},
+    {t: 'tg', v: '', vis: false},
+    {t: 'li', v: '', vis: false},
+  ]);
+  const profHtml1 = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'S1'}), baseEnv, ctx)).text();
+  assert.doesNotMatch(profHtml1, /signup-private@example\.com/);
+  assert.match(profHtml1, /Username Telegram/);
+  assert.match(profHtml1, /autocomplete="off"/);
+  assert.match(profHtml1, /visChk\.checked=item\.vis===true/);
+
+  // 2) Save with no contacts (all 4 empty rows submitted) -> saves cleanly with zero stored contacts and zero shown on card
+  const rEmpty = await W.default.fetch(req('/api/area/profilo', {cookie: 'S1', body: {
+    visibile: true,
+    contatti: [
+      {t: 'email', v: '', vis: false},
+      {t: 'tel', v: '   ', dial: '+39', vis: false},
+      {t: 'tg', v: '', vis: false},
+      {t: 'li', v: '', vis: false},
+    ],
+  }}), baseEnv, ctx);
+  assert.equal(rEmpty.status, 200);
+  const mEmpty = await kv.get(`m:${id}`, 'json');
+  assert.equal(mEmpty.v.contatti, undefined);
+  assert.equal(A.card(mEmpty).cts, undefined);
+
+  // 3) Visibility persistence & preload without duplicates
+  const rSave = await W.default.fetch(req('/api/area/profilo', {cookie: 'S1', body: {
+    visibile: true,
+    contatti: [
+      {t: 'email', v: 'public@example.com', vis: true},
+      {t: 'tel', v: '', dial: '+39', vis: false},
+      {t: 'tg', v: '@mario_galilei', vis: false},
+      {t: 'li', v: 'https://www.linkedin.com/in/mario-galilei/', vis: true},
+    ],
+  }}), baseEnv, ctx);
+  assert.equal(rSave.status, 200);
+  const mSaved = await kv.get(`m:${id}`, 'json');
+  assert.deepEqual(A.card(mSaved).cts, [
+    {t: 'email', v: 'public@example.com'},
+    {t: 'li', v: 'https://www.linkedin.com/in/mario-galilei/'},
+  ]);
+  // Preload has 4 rows (saved email, empty tel, saved hidden tg, saved visible li) with ZERO duplicates
+  assert.deepEqual(A.initialContactRows(mSaved), [
+    {t: 'email', v: 'public@example.com', vis: true},
+    {t: 'tel', v: '', vis: false},
+    {t: 'tg', v: '@mario_galilei', vis: false},
+    {t: 'li', v: 'https://www.linkedin.com/in/mario-galilei/', vis: true},
+  ]);
+
+  // 4) Edit existing + add extra row (5th contact) + remove a contact
+  const rEdit = await W.default.fetch(req('/api/area/profilo', {cookie: 'S1', body: {
+    visibile: true,
+    contatti: [
+      {t: 'email', v: 'edited@example.com', vis: false},
+      {t: 'tel', v: '333 123 4567', dial: '+39', vis: true},
+      {t: 'tel', v: '7700 900123', dial: '+44', vis: true},
+      {t: 'tg', v: '@mario_galilei', vis: true},
+    ],
+  }}), baseEnv, ctx);
+  assert.equal(rEdit.status, 200);
+  const mEdited = await kv.get(`m:${id}`, 'json');
+  assert.deepEqual(A.card(mEdited).cts, [
+    {t: 'tel', v: '+393331234567'},
+    {t: 'tel', v: '+447700900123'},
+    {t: 'tg', v: '@mario_galilei'},
+  ]);
+  // Preload keeps all 4 saved + 1 empty li = 5 rows, no duplicates
+  assert.deepEqual(A.initialContactRows(mEdited), [
+    {t: 'email', v: 'edited@example.com', vis: false},
+    {t: 'tel', v: '+393331234567', vis: true},
+    {t: 'tel', v: '+447700900123', vis: true},
+    {t: 'tg', v: '@mario_galilei', vis: true},
+    {t: 'li', v: '', vis: false},
+  ]);
+
+  // Telegram contact button on /area carries inline SVG brand mark
+  const areaAfter = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S1'}), baseEnv, ctx)).text();
+  assert.match(areaAfter, /href="https:\/\/t\.me\/mario_galilei"[^>]*><span><span class="brand-tag"><svg class="brand-ico ico-tg"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Telegram<\/span>: @mario_galilei<\/span><\/a>/);
 });
 
 console.log(`${n} checks pass`);

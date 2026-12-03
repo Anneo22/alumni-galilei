@@ -280,7 +280,7 @@ export function page(title, text, extra = '', status = 200, {referrer = 'no-refe
 body{margin:0;min-height:100svh;display:grid;place-items:center;background:var(--p);color:var(--i);font:400 1.0625rem/1.55 Source,Georgia,serif;padding:24px;box-sizing:border-box}
 main{width:100%;max-width:30rem;background:var(--c);border:1px solid var(--r);border-radius:10px;padding:32px 28px;box-sizing:border-box}img{width:56px;display:block}h1{font:600 1.75rem/1.2 Source,Georgia,serif;letter-spacing:-.015em;margin:18px 0 6px}p{margin:0;color:var(--q)}
 .b{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border:0;border-radius:6px;background:var(--a);color:var(--o);font:650 1rem Commissioner,system-ui,sans-serif;cursor:pointer;text-decoration:none;margin-top:22px}
-.s{display:inline-block;margin:14px 0 0 2px;color:var(--q);font:500 .9375rem Commissioner,system-ui,sans-serif;text-underline-offset:3px}form{margin:0}</style></head>
+.s{display:inline-block;margin:14px 0 0 2px;color:var(--q);font:500 .9375rem Commissioner,system-ui,sans-serif;text-underline-offset:3px}form{margin:0}.brand-tag{white-space:nowrap}svg.brand-ico{display:inline-block;width:1.05em;height:1.05em;vertical-align:-.16em;margin-right:.26em}.ico-wa{color:#25D366}.ico-tg{color:#26A5E4}</style></head>
 <body><main><img src="/mark.svg" alt=""><h1>${esc(title)}</h1><p>${text}</p>${extra || '<a class="b" href="/">Vai al sito</a>'}</main></body></html>`,
     {status, headers: h});
 }
@@ -330,14 +330,14 @@ async function esito(request, env, url) {
   const id = url.searchParams.get('id') || '', a = url.searchParams.get('a'), exp = url.searchParams.get('exp'), s = url.searchParams.get('s');
   const payload = exp != null ? `/api/esito?id=${id}&a=${a}&exp=${exp}` : `/api/esito?id=${id}&a=${a}`;
   if (!['ok', 'no'].includes(a) || (exp != null && !/^\d+$/.test(exp)) || !(await verified(env, payload, s))) return page('Link non valido', 'Questo link non è valido o è stato modificato.', '', 400);
-  if (exp != null && Number(exp) < Math.floor(Date.now() / 1000)) return page('Link scaduto', 'Questo link è scaduto. Puoi gestire le richieste ancora aperte dalla pagina Fondatori.', '', 410);
+  if (exp != null && Number(exp) < Math.floor(Date.now() / 1000)) return page('Link scaduto', 'Questo link è scaduto. Puoi gestire le richieste ancora aperte dalla Dashboard fondatori.', '', 410);
   const rec = await env.MESSAGGI.get(`pending:${id}`, 'json');
   if (!rec) return page('Già deciso', 'Questa richiesta è già stata decisa o è scaduta. L’email con i dati resta nella casella.');
   let v = rec.v;
   const who = `${esc(v.nome)} · ${RUOLO[v.ruolo]} ${v.anno} ${esc(v.sezione)}<br>${esc(v.email)}`;
   if (request.method !== 'POST') {  // a GET only shows the button, so mail scanners that open links cannot decide
     const ageCheck = a === 'ok'
-      ? `<input type="hidden" name="verifica_eta" value="1"><label style="display:flex;gap:10px;align-items:flex-start;margin-top:16px;font:500 .9375rem/1.4 Commissioner,system-ui,sans-serif;color:var(--i);cursor:pointer"><input type="checkbox" name="maggiorenne" value="1"${isAdultV(v) ? ' checked' : ''} style="width:18px;height:18px;margin-top:2px;flex:none;accent-color:var(--a)"><span>Maggiorenne verificato (18+: abilita directory e Telegram)</span></label>`
+      ? `<input type="hidden" name="verifica_eta" value="1"><label style="display:flex;gap:10px;align-items:flex-start;margin-top:16px;font:500 .9375rem/1.4 Commissioner,system-ui,sans-serif;color:var(--i);cursor:pointer"><input type="checkbox" name="maggiorenne" value="1"${isAdultV(v) ? ' checked' : ''} style="width:18px;height:18px;margin-top:2px;flex:none;accent-color:var(--a)"><span>Maggiorenne verificato (18+: abilita directory e ${area.TG_TAG})</span></label>`
       : '';
     return page(a === 'ok' ? 'Approvare?' : 'Rifiutare?', who, `<form method="post">${ageCheck}<button class="b">${a === 'ok' ? 'Sì, approva' : 'Sì, rifiuta'}</button></form>`);
   }
@@ -356,7 +356,7 @@ async function esito(request, env, url) {
   if (a === 'ok' && env.AREA === '1') {
     const mid = await area.createMember(env, v);
     invito = await area.invite(env, mid, area.siteOrigin(env, url));
-    gestione = `<p style="margin-top:22px;font-size:.9375rem">Link rapidi (validi 30 giorni; poi li trovi in <a href="/fondatori">Fondatori</a>): <a href="${esc(await link(env, '/api/accesso', {id: mid, a: 'nuovo'}))}">nuovo link d’accesso</a> (se cambia telefono) · <a href="${esc(await link(env, '/api/accesso', {id: mid, a: 'revoca'}))}">togli l’accesso</a>.</p>`;
+    gestione = `<p style="margin-top:22px;font-size:.9375rem">Link rapidi (validi 30 giorni; poi li trovi nella <a href="/fondatori">Dashboard fondatori</a>): <a href="${esc(await link(env, '/api/accesso', {id: mid, a: 'nuovo'}))}">nuovo link d’accesso</a> (se cambia telefono) · <a href="${esc(await link(env, '/api/accesso', {id: mid, a: 'revoca'}))}">togli l’accesso</a>.</p>`;
   }
   const m = a === 'ok' ? welcome(v, env, invito, await telegramInvite(env, v)) : refusal(v);
   const draft = `<a class="b" href="${esc(gmail(m, env.TO))}" rel="noopener noreferrer">${a === 'ok' ? 'Scrivi il benvenuto in Gmail' : 'Scrivi la risposta in Gmail'}</a><br><a class="s" href="${esc(mailto(m))}">Oppure con un’altra app</a>`;
@@ -372,7 +372,7 @@ async function accesso(request, env, url) {
   if (request.method === 'POST' && !originOk(request, env)) return page('Richiesta non valida', 'Questa richiesta non proviene dal sito.', '', 403);
   const id = url.searchParams.get('id') || '', a = url.searchParams.get('a'), exp = url.searchParams.get('exp'), s = url.searchParams.get('s');
   if (env.AREA !== '1' || !['nuovo', 'revoca', 'maggiorenne'].includes(a) || !exp || !/^\d+$/.test(exp) || !(await verified(env, `/api/accesso?id=${id}&a=${a}&exp=${exp}`, s))) return page('Link non valido', 'Questo link non è valido o è stato modificato.', '', 400);
-  if (Number(exp) < Math.floor(Date.now() / 1000)) return page('Link scaduto', 'Questo link è scaduto (vale 30 giorni). Puoi crearne uno nuovo dalla pagina Fondatori.', '', 410);
+  if (Number(exp) < Math.floor(Date.now() / 1000)) return page('Link scaduto', 'Questo link è scaduto (vale 30 giorni). Puoi crearne uno nuovo dalla Dashboard fondatori.', '', 410);
   const m = await env.MESSAGGI.get(`m:${id}`, 'json');
   if (!m) return page('Nessun accesso', 'Questa persona non ha più accesso all’area riservata.');
   const who = `${esc(m.v.nome)}<br>${esc(m.v.email)}`;
