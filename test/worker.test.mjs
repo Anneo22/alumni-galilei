@@ -6,6 +6,7 @@ const tmp = new URL('../src/.test-worker.mjs', import.meta.url);
 writeFileSync(tmp, readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8').replace("import {EmailMessage} from 'cloudflare:email';", 'class EmailMessage {}'));
 let W; try { W = await import(tmp.href); } finally { rmSync(tmp); }
 const A = await import(new URL('../src/area.js', import.meta.url).href);
+const F = await import(new URL('../src/fondatori.js', import.meta.url).href);
 const {validate, validateSegnalazione, validateCollabora, mails, mime, link, profileRows, welcome, refusal, gmail, mailto} = W;
 
 // All test dates are computed relative to now (no hardcoded calendar date literals).
@@ -353,23 +354,29 @@ await t(async () => {
   assert.match(impHtml, /Passaggio alla maggiore età/);
   assert.equal((await W.default.fetch(req('/api/area/maggiorenne', {body: {}, cookie: 'SM'}), e, ctx)).status, 200);
   assert.equal(A.isAdult(await kv.get(`m:${minorId}`, 'json')), false);
-  // Founder confirms adulthood via signed /api/accesso?a=maggiorenne link -> upgrades to 18+ WITHOUT widening visibility
+  // Founder confirms adulthood via signed /api/accesso?a=maggiorenne link (requires founder session + fresh reauth) -> upgrades to 18+ WITHOUT widening visibility
+  const founderId = await A.createMember(e, {...v, nome: 'Paolo Fondatore', email: 'pf@x.it', fondatore: true});
+  map.set('ses:SF', JSON.stringify({id: founderId, sid: 'SF', at: sampleTs, label: 'Browser', reauthAt: Date.now()}));
+  map.set(`ses-of:${founderId}:SF`, 'SF');
   const confirmUrl = await link(e, '/api/accesso', {id: minorId, a: 'maggiorenne'});
   const u = new URL(confirmUrl);
-  const rConfirm = await W.default.fetch(req(u.pathname + u.search, {method: 'POST', headers: {Origin: 'https://alumnigalileipz.org'}}), e, ctx);
+  const rConfirm = await W.default.fetch(req(u.pathname + u.search, {method: 'POST', cookie: 'SF', headers: {Origin: 'https://alumnigalileipz.org'}}), e, ctx);
   assert.equal(rConfirm.status, 200);
   const upgraded = await kv.get(`m:${minorId}`, 'json');
   assert.equal(A.isAdult(upgraded), true);
   assert.equal(upgraded.visibile, false);
+  assert.equal(map.get(`mag:${minorId}`), undefined);
   const htmlAfter = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SM'}), e, ctx)).text();
   assert.match(htmlAfter, /Giulia Lorusso/);
 
-  // Approval page (/api/esito) lets founders verify/override adulthood status before creating member
+  // Approval page (/api/esito) requires explicit founder choice (not pre-filled) and fresh reauth for adult approval
   map.set('pending:P2', JSON.stringify({id: 'P2', at: sampleTs, v: {...stMinor, nome: 'Elena Bianchi', email: 'elena@x.it'}}));
   const okUrl = new URL(await link(e, '/api/esito', {id: 'P2', a: 'ok'}));
-  const getEsito = await (await W.default.fetch(req(okUrl.pathname + okUrl.search, {method: 'GET'}), e, ctx)).text();
-  assert.match(getEsito, /name="maggiorenne"/);
-  const postEsito = await W.default.fetch(new Request(okUrl.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', Origin: 'https://alumnigalileipz.org', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'verifica_eta=1&maggiorenne=1'}), e, ctx);
+  const getEsito = await (await W.default.fetch(req(okUrl.pathname + okUrl.search, {method: 'GET', cookie: 'SF'}), e, ctx)).text();
+  assert.match(getEsito, /name="eta" value="adulto"/);
+  assert.match(getEsito, /name="eta" value="minore"/);
+  assert.doesNotMatch(getEsito, /name="eta"[^>]*checked/);
+  const postEsito = await W.default.fetch(new Request(okUrl.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', Origin: 'https://alumnigalileipz.org', Cookie: 'ag_s=SF', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'eta=adulto'}), e, ctx);
   assert.equal(postEsito.status, 200);
   const elenaId = await kv.get('me:elena@x.it');
   assert.equal(A.isAdult(await kv.get(`m:${elenaId}`, 'json')), true);
@@ -463,11 +470,12 @@ await t(async () => {
   map.set('ses:SA', a); map.set('ses:SF', f);
   const get = c => A.handle(new Request('https://alumnigalileipz.org/fondatori', {headers: {Cookie: 'ag_s=' + c}}), e, {}, new URL('https://alumnigalileipz.org/fondatori'), deps);
   assert.equal((await get('SA')).headers.get('Location'), '/area');
-  assert.equal((await get('nessuna')).headers.get('Location'), '/accedi');
+  assert.equal((await get('nessuna')).headers.get('Location'), '/accedi?next=%2Ffondatori');
   const html = await (await get('SF')).text();
+  assert.match(html, /id="da-fare"/);
   assert.match(html, /Richieste da decidere/); assert.match(html, /Anna Neri/);
-  assert.match(html, /\/api\/esito\?id=P1&amp;a=ok&amp;s=/);
-  assert.match(html, new RegExp(`/api/accesso\\?id=${stId}&amp;a=maggiorenne&amp;exp=\\d+&amp;s=`));
+  assert.match(html, /id="req-approve-P1"/);
+  assert.match(html, new RegExp(`id="member-maggiorenne-${stId}"`));
 });
 
 // ---- rate limiting and daily KV write budget guard ----
@@ -654,14 +662,17 @@ await t(async () => {
   assert.equal(rJson.status, 404);
   checkBase(rJson);
 
-  // page() on /api/esito and /api/accesso carries no-referrer, script-src 'none', and rel="noopener noreferrer" on Gmail links
+  // /api/esito carries no-referrer, strict CSP (hashed scripts on confirm GET, script-src 'none' on POST result), and rel="noopener noreferrer" on Gmail links
+  map.set('ses:S1F', JSON.stringify({id, sid: 'S1F', at: sampleTs, label: 'Browser', reauthAt: Date.now()}));
+  map.set(`ses-of:${id}:S1F`, 'S1F');
   map.set('pending:P9', JSON.stringify({id: 'P9', at: sampleTs, v}));
   const esUrl = new URL(await link(e, '/api/esito', {id: 'P9', a: 'ok'}));
-  const rEsGet = await W.default.fetch(req(esUrl.pathname + esUrl.search, {method: 'GET'}), e, ctx);
+  const rEsGet = await W.default.fetch(req(esUrl.pathname + esUrl.search, {method: 'GET', cookie: 'S1F'}), e, ctx);
   checkBase(rEsGet, 'no-referrer');
-  assert.match(rEsGet.headers.get('Content-Security-Policy'), /script-src 'none'/);
-  const rEsPost = await W.default.fetch(req(esUrl.pathname + esUrl.search, {method: 'POST', headers: {Origin: 'https://alumnigalileipz.org'}}), e, ctx);
+  await verifyScriptHashes(rEsGet);
+  const rEsPost = await W.default.fetch(new Request(esUrl.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', Origin: 'https://alumnigalileipz.org', Cookie: 'ag_s=S1F', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'eta=adulto'}), e, ctx);
   checkBase(rEsPost, 'no-referrer');
+  assert.match(rEsPost.headers.get('Content-Security-Policy'), /script-src 'none'/);
   assert.match(await rEsPost.text(), /mail\.google\.com\/mail\/[^>]*rel="noopener noreferrer"/);
 
   // jsJson escapes < to \u003c so inline <script> cannot be closed
@@ -696,15 +707,19 @@ await t(async () => {
   assert.equal(rDevOut.status, 303);
   assert.equal(map.get('ses:S1'), undefined);
 
-  // POST /api/esito and POST /api/accesso require Origin (unless DEV=1)
+  // POST /api/esito and POST /api/accesso require Origin (unless DEV=1) AND founder session
+  const fId = await A.createMember(e, {...v, nome: 'Paolo Fondatore', email: 'fond@x.it', fondatore: true});
+  map.set('ses:SF10', JSON.stringify({id: fId, sid: 'SF10', at: sampleTs, label: 'Browser', reauthAt: Date.now()}));
+  map.set(`ses-of:${fId}:SF10`, 'SF10');
   map.set('pending:P10', JSON.stringify({id: 'P10', at: sampleTs, v}));
   const esLegacy = new URL(await link(e, '/api/esito', {id: 'P10', a: 'ok'}));
   assert.equal(esLegacy.searchParams.get('exp'), null);
-  assert.equal((await W.default.fetch(req(esLegacy.pathname + esLegacy.search, {method: 'POST'}), e, ctx)).status, 403);
-  assert.equal((await W.default.fetch(req(esLegacy.pathname + esLegacy.search, {method: 'POST', headers: {Origin: 'https://evil.example'}}), e, ctx)).status, 403);
-  assert.ok(map.get('pending:P10'));  // not consumed on rejected origin
-  // Existing /api/esito link without exp still works with valid Origin
-  const rEsOk = await W.default.fetch(req(esLegacy.pathname + esLegacy.search, {method: 'POST', headers: {Origin: 'https://alumnigalileipz.org'}}), e, ctx);
+  assert.equal((await W.default.fetch(req(esLegacy.pathname + esLegacy.search, {method: 'POST', cookie: 'SF10'}), e, ctx)).status, 403);
+  assert.equal((await W.default.fetch(req(esLegacy.pathname + esLegacy.search, {method: 'POST', cookie: 'SF10', headers: {Origin: 'https://evil.example'}}), e, ctx)).status, 403);
+  assert.equal((await W.default.fetch(new Request(esLegacy.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', Origin: 'https://alumnigalileipz.org', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'eta=adulto'}), e, ctx)).status, 401);
+  assert.ok(map.get('pending:P10'));  // not consumed on rejected origin or missing founder session
+  // Existing /api/esito link without exp works with valid Origin + founder session + fresh reauth + explicit eta
+  const rEsOk = await W.default.fetch(new Request(esLegacy.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', Origin: 'https://alumnigalileipz.org', Cookie: 'ag_s=SF10', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'eta=adulto'}), e, ctx);
   assert.equal(rEsOk.status, 200);
   assert.equal(map.get('pending:P10'), undefined);
 
@@ -982,7 +997,9 @@ await t(async () => {
     assert.equal(map.get(`tg:${adultId}`), 'https://t.me/+INV1');
     assert.equal(ttls.get(`tg:${adultId}`), 86400);
     assert.equal(meta.get(`tg:${adultId}`), undefined);
-    assert.equal(map.get(today()), '2');
+    assert.equal(map.get(`tglabel:${calls[0].body.name}`), adultId);
+    assert.equal(ttls.get(`tglabel:${calls[0].body.name}`), 86400);
+    assert.equal(map.get(today()), '3');
 
     // Second request within 24h returns the exact same link without minting or writing KV
     const pCached = puts();
@@ -1273,6 +1290,405 @@ await t(async () => {
   // Telegram contact button on /area carries inline SVG brand mark
   const areaAfter = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S1'}), baseEnv, ctx)).text();
   assert.match(areaAfter, /href="https:\/\/t\.me\/mario_galilei"[^>]*><span><span class="brand-tag"><svg class="brand-ico ico-tg"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Telegram<\/span>: @mario_galilei<\/span><\/a>/);
+});
+
+// ---- Round 17 Dash Item 1: Security on /api/esito, /api/accesso, and /accedi?next= ----
+await t(async () => {
+  const {kv, map} = mkKv();
+  const e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const founderId = await A.createMember(e, {...v, nome: 'Paolo Fondatore', email: 'founder@x.it', fondatore: true});
+  const mf = await kv.get(`m:${founderId}`, 'json');
+  mf.pw = await A.hashPassword('fondatore segreta 1');
+  await kv.put(`m:${founderId}`, JSON.stringify(mf));
+  const adultId = await A.createMember(e, {...v, nome: 'Giulia Adulta', email: 'adulta@x.it'});
+  const minorId = await A.createMember(e, {...stMinor, nome: 'Luca Minore', email: 'minore@x.it'});
+  const mkSes = (tok, id, reauthAt = 0) => {
+    map.set(`ses:${tok}`, JSON.stringify({id, sid: tok, at: sampleTs, label: 'Browser', reauthAt}));
+    map.set(`ses-of:${id}:${tok}`, tok);
+  };
+  mkSes('SF_STALE', founderId, 0);
+  mkSes('SF_EXPIRED_RA', founderId, Date.now() - 6 * 60 * 1000);
+  mkSes('SF_FRESH', founderId, Date.now());
+  mkSes('SA', adultId, Date.now());
+  mkSes('SM', minorId, Date.now());
+
+  const postForm = (u, body, cookie) => W.default.fetch(new Request(u.toString(), {
+    method: 'POST',
+    headers: {
+      'CF-Connecting-IP': '1.2.3.4',
+      Origin: 'https://alumnigalileipz.org',
+      'Content-Type': 'application/x-www-form-urlencoded',
+      ...(cookie ? {Cookie: 'ag_s=' + cookie} : {}),
+    },
+    body,
+  }), e, ctx);
+
+  // safeNext blocks open redirects and keeps same-origin relative paths
+  assert.equal(A.safeNext('/api/esito?id=1&a=ok&s=abc'), '/api/esito?id=1&a=ok&s=abc');
+  assert.equal(A.safeNext('//evil.example/x'), '/area');
+  assert.equal(A.safeNext('https://evil.example/x'), '/area');
+  assert.equal(A.safeNext('/\\evil.example'), '/area');
+
+  // Unauthenticated GET /api/esito and /api/accesso redirect to /accedi?next=... (entry points preserved)
+  map.set('pending:P1', JSON.stringify({id: 'P1', at: sampleTs, v: {...v, nome: 'Sara Nuova', email: 'sara.n@x.it'}}));
+  const esOk = new URL(await link(e, '/api/esito', {id: 'P1', a: 'ok'}));
+  const rGetAnon = await W.default.fetch(req(esOk.pathname + esOk.search, {method: 'GET'}), e, ctx);
+  assert.equal(rGetAnon.status, 303);
+  const loc = rGetAnon.headers.get('Location') || '';
+  assert.match(loc, /^\/accedi\?next=%2Fapi%2Fesito/);
+  assert.equal(rGetAnon.headers.get('Referrer-Policy'), 'no-referrer');
+  // /accedi?next=... preserves next in login page script and redirects already-logged-in user directly to next
+  const accHtml = await (await W.default.fetch(req(loc, {method: 'GET'}), e, ctx)).text();
+  assert.ok(accHtml.includes('/api/esito?id=P1'));
+  const accLogged = await W.default.fetch(req(loc, {method: 'GET', cookie: 'SF_FRESH'}), e, ctx);
+  assert.equal(accLogged.status, 303);
+  assert.equal(accLogged.headers.get('Location'), esOk.pathname + esOk.search);
+
+  // Unauthenticated POST /api/esito -> 401; non-founder adult & minor POST -> 403; pending stays untouched
+  assert.equal((await postForm(esOk, 'eta=adulto')).status, 401);
+  assert.equal((await postForm(esOk, 'eta=adulto', 'SA')).status, 403);
+  assert.equal((await postForm(esOk, 'eta=adulto', 'SM')).status, 403);
+  assert.ok(map.get('pending:P1'));
+
+  // GET /api/esito?a=ok shows applicant declaration as info and NEITHER age radio is pre-checked
+  const confirmHtml = await (await W.default.fetch(req(esOk.pathname + esOk.search, {method: 'GET', cookie: 'SF_STALE'}), e, ctx)).text();
+  assert.match(confirmHtml, /Dichiarazione nella richiesta:/);
+  assert.match(confirmHtml, /name="eta" value="adulto"/);
+  assert.match(confirmHtml, /name="eta" value="minore"/);
+  assert.doesNotMatch(confirmHtml, /name="eta"[^>]*checked/);
+
+  // POST /api/esito?a=ok without explicit eta -> 400; with eta=adulto without fresh reauth or expired reauth -> 403
+  assert.equal((await postForm(esOk, '', 'SF_FRESH')).status, 400);
+  assert.equal((await postForm(esOk, 'eta=adulto', 'SF_STALE')).status, 403);
+  assert.equal((await postForm(esOk, 'eta=adulto', 'SF_EXPIRED_RA')).status, 403);
+  assert.ok(map.get('pending:P1'));
+
+  // POST /api/esito?a=ok with eta=adulto succeeds with inline currentPw or fresh reauth
+  assert.equal((await postForm(esOk, 'eta=adulto&currentPw=fondatore+segreta+1', 'SF_STALE')).status, 200);
+  assert.equal(map.get('pending:P1'), undefined);
+  const saraId = await kv.get('me:sara.n@x.it');
+  assert.equal(A.isAdult(await kv.get(`m:${saraId}`, 'json')), true);
+
+  // Approve as minor (eta=minore) requires founder session, NOT fresh reauth, and strips adult fields
+  map.set('pending:P2', JSON.stringify({id: 'P2', at: sampleTs, v: {...v, nome: 'Marco Giovane', email: 'marco.g@x.it', settore: 'Fisica', presentabile: true}}));
+  const esMin = new URL(await link(e, '/api/esito', {id: 'P2', a: 'ok'}));
+  assert.equal((await postForm(esMin, 'eta=minore', 'SF_STALE')).status, 200);
+  const marcoId = await kv.get('me:marco.g@x.it');
+  const marcoM = await kv.get(`m:${marcoId}`, 'json');
+  assert.equal(A.isAdult(marcoM), false);
+  assert.equal(marcoM.v.settore, undefined);
+  assert.equal(marcoM.visibile, false);
+
+  // Refuse (a=no) requires founder session, NOT fresh reauth
+  map.set('pending:P3', JSON.stringify({id: 'P3', at: sampleTs, v: {...v, nome: 'No Grazie', email: 'no@x.it'}}));
+  const esNo = new URL(await link(e, '/api/esito', {id: 'P3', a: 'no'}));
+  assert.equal((await postForm(esNo, '')).status, 401);
+  assert.equal((await postForm(esNo, '', 'SA')).status, 403);
+  assert.equal((await postForm(esNo, '', 'SF_STALE')).status, 200);
+  assert.equal(map.get('pending:P3'), undefined);
+
+  // /api/accesso: unauthenticated GET redirects to /accedi?next=...; nuovo needs founder only; maggiorenne & revoca need founder + fresh reauth
+  const accNuovo = new URL(await link(e, '/api/accesso', {id: adultId, a: 'nuovo'}));
+  const accMag = new URL(await link(e, '/api/accesso', {id: minorId, a: 'maggiorenne'}));
+  const accRev = new URL(await link(e, '/api/accesso', {id: adultId, a: 'revoca'}));
+  assert.match((await W.default.fetch(req(accRev.pathname + accRev.search, {method: 'GET'}), e, ctx)).headers.get('Location') || '', /^\/accedi\?next=%2Fapi%2Faccesso/);
+  assert.equal((await postForm(accNuovo, '')).status, 401);
+  assert.equal((await postForm(accNuovo, '', 'SA')).status, 403);
+  assert.equal((await postForm(accNuovo, '', 'SM')).status, 403);
+  assert.equal((await postForm(accNuovo, '', 'SF_STALE')).status, 200);
+
+  assert.equal((await postForm(accMag, '', 'SF_STALE')).status, 403);
+  assert.equal(A.isAdult(await kv.get(`m:${minorId}`, 'json')), false);
+  assert.equal((await postForm(accMag, '', 'SF_FRESH')).status, 200);
+  assert.equal(A.isAdult(await kv.get(`m:${minorId}`, 'json')), true);
+
+  assert.equal((await postForm(accRev, '', 'SF_STALE')).status, 403);
+  assert.ok(await kv.get(`m:${adultId}`));
+  assert.equal((await postForm(accRev, '', 'SF_FRESH')).status, 200);
+  assert.equal(await kv.get(`m:${adultId}`), null);
+});
+
+// ---- Round 17 Dash Items 2, 3, 4, 5, 6, 7, 8, 9: Founder APIs, Telegram webhook & join tracking, WhatsApp KV, Segreti ----
+await t(async () => {
+  const {kv, map, puts} = mkKv();
+  const baseEnv = {
+    ...env,
+    AREA: '1',
+    WHATSAPP_URL: 'https://chat.whatsapp.com/EnvFallback123',
+    TELEGRAM_BOT_TOKEN: 'BOTTOK',
+    TELEGRAM_CHAT_ID: '-100555',
+    TELEGRAM_WEBHOOK_SECRET: 'wh-secret-xyz',
+    MESSAGGI: kv,
+    MAIL: {send: async () => {}},
+  };
+  const founderId = await A.createMember(baseEnv, {...v, nome: 'Paolo Fondatore', email: 'pf@x.it', fondatore: true, presentabile: true});
+  const mf = await kv.get(`m:${founderId}`, 'json');
+  mf.pw = await A.hashPassword('password fondatore 99');
+  await kv.put(`m:${founderId}`, JSON.stringify(mf));
+  const adultId = await A.createMember(baseEnv, {...v, nome: 'Giulia Lorusso', email: 'giulia@x.it', presentabile: true});
+  const minorId = await A.createMember(baseEnv, {...stMinor, nome: 'Luca Verdi', email: 'luca@x.it'});
+  const mkSes = (tok, id, reauthAt = 0) => {
+    map.set(`ses:${tok}`, JSON.stringify({id, sid: tok, at: sampleTs, label: 'Browser', reauthAt}));
+    map.set(`ses-of:${id}:${tok}`, tok);
+  };
+  mkSes('SF_STALE', founderId, 0);
+  mkSes('SF', founderId, Date.now());
+  mkSes('SA', adultId, Date.now());
+  mkSes('SM', minorId, Date.now());
+
+  // Auth, Origin, AREA_LIMITER, kvBudget, Cache-Control: no-store on all new founder endpoints
+  const founderEndpoints = [
+    ['/api/fondatori/esito', {id: 'X', a: 'no'}],
+    ['/api/fondatori/accesso', {id: adultId, a: 'nuovo'}],
+    ['/api/fondatori/telegram/reset', {id: adultId}],
+    ['/api/fondatori/telegram/revoca-tutti', {}],
+    ['/api/fondatori/telegram/webhook', {}],
+    ['/api/fondatori/whatsapp', {url: 'https://chat.whatsapp.com/AbCdEf123456'}],
+    ['/api/fondatori/segreti', {action: 'add', nome: 'Bot', sblocca: 'Inviti', dove: '1Password · Automation', chi: 'Emanuele'}],
+  ];
+  for (const [ep, body] of founderEndpoints) {
+    const rAnon = await W.default.fetch(req(ep, {body}), baseEnv, ctx);
+    assert.equal(rAnon.status, 401, `anon ${ep}`);
+    assert.equal(rAnon.headers.get('Cache-Control'), 'no-store');
+    assert.equal((await W.default.fetch(req(ep, {body, cookie: 'SA'}), baseEnv, ctx)).status, 403, `adult ${ep}`);
+    assert.equal((await W.default.fetch(req(ep, {body, cookie: 'SM'}), baseEnv, ctx)).status, 403, `minor ${ep}`);
+    assert.equal((await W.default.fetch(req(ep, {body, cookie: 'SF', headers: {Origin: 'https://evil.example'}}), baseEnv, ctx)).status, 403, `origin ${ep}`);
+    assert.equal((await W.default.fetch(req(ep, {body, cookie: 'SF'}), {...baseEnv, AREA_LIMITER: mkLim(0)}, ctx)).status, 429, `limit ${ep}`);
+  }
+
+  // kvBudget exhaustion rejects writes with 503 and 0 KV puts
+  map.set(today(), String(W.kvBudgetMax()));
+  const pFull = puts();
+  assert.equal((await W.default.fetch(req('/api/fondatori/whatsapp', {body: {url: 'https://chat.whatsapp.com/AbCdEf123456'}, cookie: 'SF'}), baseEnv, ctx)).status, 503);
+  assert.equal((await W.default.fetch(req('/api/fondatori/segreti', {body: {action: 'add', nome: 'Bot', sblocca: 'Inviti', dove: '1Password · Automation', chi: 'Emanuele'}, cookie: 'SF'}), baseEnv, ctx)).status, 503);
+  assert.equal(puts(), pFull);
+  map.set(today(), '0');
+
+  // Item 2: Inline request approve (explicit eta required; adult needs reauth; minor works without reauth) & refuse
+  map.set('pending:PIN1', JSON.stringify({id: 'PIN1', at: sampleTs, v: {...v, nome: 'Chiara Inline', email: 'chiara.i@x.it'}}));
+  assert.equal((await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN1', a: 'ok'}, cookie: 'SF'}), baseEnv, ctx)).status, 400);
+  assert.equal((await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN1', a: 'ok', eta: 'adulto'}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 403);
+  const origFetch = globalThis.fetch;
+  const tgCalls = [];
+  globalThis.fetch = async (u, o) => {
+    const body = o && o.body ? JSON.parse(o.body) : {};
+    tgCalls.push({u, body});
+    if (u.endsWith('/createChatInviteLink')) return {json: async () => ({ok: true, result: {invite_link: `https://t.me/+LINK${tgCalls.length}`}})};
+    if (u.endsWith('/revokeChatInviteLink')) return {json: async () => ({ok: true, result: {invite_link: body.invite_link, is_revoked: true}})};
+    if (u.endsWith('/setWebhook')) return {json: async () => ({ok: true, result: true})};
+    if (u.endsWith('/getMe')) return {json: async () => ({ok: true, result: {username: 'AlumniGalileiBot'}})};
+    if (u.endsWith('/getChat')) return {json: async () => ({ok: true, result: {title: 'Alumni Galilei · Potenza'}})};
+    if (u.endsWith('/getChatMemberCount')) return {json: async () => ({ok: true, result: 19})};
+    if (u.endsWith('/getWebhookInfo')) return {json: async () => ({ok: true, result: {url: 'https://alumnigalileipz.org/api/telegram/webhook', allowed_updates: ['chat_member']}})};
+    return {json: async () => ({ok: true, result: true})};
+  };
+  try {
+    const rApp = await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN1', a: 'ok', eta: 'adulto'}, cookie: 'SF'}), baseEnv, ctx);
+    assert.equal(rApp.status, 200);
+    const jApp = await rApp.json();
+    assert.equal(jApp.ok, true);
+    assert.equal(jApp.adult, true);
+    assert.match(jApp.gmail, /^https:\/\/mail\.google\.com\/mail\//);
+    assert.equal(map.get('pending:PIN1'), undefined);
+
+    map.set('pending:PIN2', JSON.stringify({id: 'PIN2', at: sampleTs, v: {...stMinor, nome: 'Davide Minore', email: 'davide.m@x.it'}}));
+    const rMin = await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN2', a: 'ok', eta: 'minore'}, cookie: 'SF_STALE'}), baseEnv, ctx);
+    assert.equal(rMin.status, 200);
+    assert.equal((await rMin.json()).adult, false);
+
+    map.set('pending:PIN3', JSON.stringify({id: 'PIN3', at: sampleTs, v: {...v, nome: 'Rifiutato Test', email: 'rif@x.it'}}));
+    const rNo = await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN3', a: 'no'}, cookie: 'SF_STALE'}), baseEnv, ctx);
+    assert.equal(rNo.status, 200);
+    assert.match((await rNo.json()).gmail, /cancellato/);
+
+    // Item 3: Inline member actions (nuovo, maggiorenne with reauth, revoca with reauth, self-revoke blocked)
+    map.set(`mag:${minorId}`, JSON.stringify({at: sampleTs}));
+    map.set(`aiuto:${adultId}`, JSON.stringify({at: sampleTs}));
+    assert.equal((await W.default.fetch(req('/api/fondatori/accesso', {body: {id: founderId, a: 'revoca'}, cookie: 'SF'}), baseEnv, ctx)).status, 400);
+    assert.equal((await W.default.fetch(req('/api/fondatori/accesso', {body: {id: minorId, a: 'maggiorenne'}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 403);
+    const r18 = await W.default.fetch(req('/api/fondatori/accesso', {body: {id: minorId, a: 'maggiorenne'}, cookie: 'SF'}), baseEnv, ctx);
+    assert.equal(r18.status, 200);
+    assert.equal(map.get(`mag:${minorId}`), undefined);
+    const rNuovo = await W.default.fetch(req('/api/fondatori/accesso', {body: {id: adultId, a: 'nuovo'}, cookie: 'SF_STALE'}), baseEnv, ctx);
+    assert.equal(rNuovo.status, 200);
+    assert.equal(map.get(`aiuto:${adultId}`), undefined);
+
+    // Item 4: Telegram join tracking via POST /api/telegram/webhook + /api/area/telegram block + founder reset + revoca-tutti + setWebhook
+    const rTg1 = await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'SA'}), baseEnv, ctx);
+    assert.equal(rTg1.status, 200);
+    const tgLink1 = (await rTg1.json()).link;
+    const mintCall = [...tgCalls].reverse().find(c => c.u.endsWith('/createChatInviteLink'));
+    const label1 = mintCall.body.name;
+    assert.equal(map.get(`tglabel:${label1}`), adultId);
+
+    // Webhook auth checks: rejects GET (405), missing/wrong secret (403), unset secret (403); works without session or Origin
+    assert.equal((await W.default.fetch(new Request('https://alumnigalileipz.org/api/telegram/webhook', {method: 'GET'}), baseEnv, ctx)).status, 405);
+    assert.equal((await W.default.fetch(new Request('https://alumnigalileipz.org/api/telegram/webhook', {method: 'POST', body: '{}'}), baseEnv, ctx)).status, 403);
+    assert.equal((await W.default.fetch(new Request('https://alumnigalileipz.org/api/telegram/webhook', {method: 'POST', headers: {'X-Telegram-Bot-Api-Secret-Token': 'wrong'}, body: '{}'}), baseEnv, ctx)).status, 403);
+    assert.equal((await W.default.fetch(new Request('https://alumnigalileipz.org/api/telegram/webhook', {method: 'POST', headers: {'X-Telegram-Bot-Api-Secret-Token': 'wh-secret-xyz'}, body: '{}'}), {...baseEnv, TELEGRAM_WEBHOOK_SECRET: ''}, ctx)).status, 403);
+
+    // Valid chat_member join update records ONLY {at}, deletes tglabel & tg, and revokes the link
+    const callsBeforeWh = tgCalls.length;
+    const whRes = await W.default.fetch(new Request('https://alumnigalileipz.org/api/telegram/webhook', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'wh-secret-xyz'},
+      body: JSON.stringify({
+        update_id: 1001,
+        chat_member: {
+          chat: {id: -100555, type: 'supergroup'},
+          old_chat_member: {status: 'left', user: {id: 777777, username: 'do_not_store', first_name: 'Secret'}},
+          new_chat_member: {status: 'member', user: {id: 777777, username: 'do_not_store', first_name: 'Secret'}},
+          invite_link: {invite_link: tgLink1, name: label1},
+        },
+      }),
+    }), baseEnv, ctx);
+    assert.equal(whRes.status, 200);
+    assert.equal(whRes.headers.get('Cache-Control'), 'no-store');
+    const joinedRec = await kv.get(`tg-joined:${adultId}`, 'json');
+    assert.deepEqual(Object.keys(joinedRec), ['at']);
+    assert.doesNotMatch(JSON.stringify(joinedRec), /777777|do_not_store|Secret/);
+    assert.equal(map.get(`tglabel:${label1}`), undefined);
+    assert.equal(map.get(`tg:${adultId}`), undefined);
+    const revCall = tgCalls.slice(callsBeforeWh).find(c => c.u.endsWith('/revokeChatInviteLink'));
+    assert.ok(revCall && revCall.body.invite_link === tgLink1);
+
+    // Now /api/area/telegram returns «Sei già nel gruppo Telegram» and mints no new link
+    const callsBeforeRe = tgCalls.length;
+    const rAlready = await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'SA'}), baseEnv, ctx);
+    assert.equal(rAlready.status, 200);
+    const jAlready = await rAlready.json();
+    assert.equal(jAlready.joined, true);
+    assert.equal(jAlready.message, 'Sei già nel gruppo Telegram');
+    assert.equal(jAlready.link, undefined);
+    assert.equal(tgCalls.length, callsBeforeRe);
+
+    // Founder resets Telegram join from Members tile -> member can mint again
+    assert.equal((await W.default.fetch(req('/api/fondatori/telegram/reset', {body: {id: adultId}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 200);
+    assert.equal(map.get(`tg-joined:${adultId}`), undefined);
+    const rMintAgain = await W.default.fetch(req('/api/area/telegram', {body: {}, cookie: 'SA'}), baseEnv, ctx);
+    assert.equal(rMintAgain.status, 200);
+    assert.match((await rMintAgain.json()).link, /^https:\/\/t\.me\/\+LINK/);
+
+    // «Revoca tutti i link personali attivi» requires reauth, revokes all tg:* links, clears KV
+    assert.equal((await W.default.fetch(req('/api/fondatori/telegram/revoca-tutti', {body: {}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 403);
+    const rRevAll = await W.default.fetch(req('/api/fondatori/telegram/revoca-tutti', {body: {}, cookie: 'SF'}), baseEnv, ctx);
+    assert.equal(rRevAll.status, 200);
+    assert.equal((await rRevAll.json()).count, 1);
+    assert.equal(map.get(`tg:${adultId}`), undefined);
+
+    // «Collega il bot» requires reauth, calls setWebhook with exact URL, allowed_updates ["chat_member"], and secret_token
+    assert.equal((await W.default.fetch(req('/api/fondatori/telegram/webhook', {body: {}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 403);
+    const rSetWh = await W.default.fetch(req('/api/fondatori/telegram/webhook', {body: {}, cookie: 'SF'}), baseEnv, ctx);
+    assert.equal(rSetWh.status, 200);
+    const setWhCall = [...tgCalls].reverse().find(c => c.u.endsWith('/setWebhook'));
+    assert.equal(setWhCall.body.url, 'https://alumnigalileipz.org/api/telegram/webhook');
+    assert.deepEqual(setWhCall.body.allowed_updates, ['chat_member']);
+    assert.equal(setWhCall.body.secret_token, 'wh-secret-xyz');
+
+    // Item 5: WhatsApp KV override (validation, reauth, overrides env.WHATSAPP_URL in /area and welcome)
+    assert.equal((await W.default.fetch(req('/api/fondatori/whatsapp', {body: {url: 'https://chat.whatsapp.com/NewLink987654'}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 403);
+    for (const badWa of ['https://evil.example/x', 'http://chat.whatsapp.com/AbCdEf1234', 'https://chat.whatsapp.com/', 'https://chat.whatsapp.com/a b']) {
+      assert.equal((await W.default.fetch(req('/api/fondatori/whatsapp', {body: {url: badWa}, cookie: 'SF'}), baseEnv, ctx)).status, 400, badWa);
+    }
+    const rWa = await W.default.fetch(req('/api/fondatori/whatsapp', {body: {url: 'https://chat.whatsapp.com/NewLink987654'}, cookie: 'SF'}), baseEnv, ctx);
+    assert.equal(rWa.status, 200);
+    assert.equal(map.get('cfg:whatsapp_url'), 'https://chat.whatsapp.com/NewLink987654');
+    const areaHtmlWa = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SA'}), baseEnv, ctx)).text();
+    assert.match(areaHtmlWa, /https:\/\/chat\.whatsapp\.com\/NewLink987654/);
+    assert.doesNotMatch(areaHtmlWa, /EnvFallback123/);
+
+    // Item 7: Segreti metadata-only index (secret/share-URL refusal, add/edit/remove with reauth, overdue flagging)
+    const badSecretValues = [
+      'https://share.1password.com/s#abcdef123456',
+      'share.1password.com/s#123',
+      'https://start.1password.com/open/i?a=1',
+      'my.1password.com/vaults/123/items/456',
+      'https://example.com/secret',
+      'http://localhost:8787/test',
+      '0123456789abcdef0123456789',
+      'YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4',
+      'sk-proj-12345',
+      'ghp_abcdef123456',
+      'ops_secret_token',
+      '123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef',
+    ];
+    for (const bad of badSecretValues) {
+      assert.equal(F.looksLikeSecret(bad), true, `should refuse ${bad}`);
+      const rBad = await W.default.fetch(req('/api/fondatori/segreti', {body: {action: 'add', nome: 'Test', sblocca: 'Test', dove: bad, chi: 'Emanuele'}, cookie: 'SF'}), baseEnv, ctx);
+      assert.equal(rBad.status, 400, `API should refuse ${bad}`);
+      assert.equal((await rBad.json()).error, 'segreto');
+    }
+    assert.equal(F.looksLikeSecret('1Password · Automation · Alumni Galilei Telegram bot'), false);
+    assert.equal(F.looksLikeSecret('https://my.1password.com/'), false);
+
+    // Add overdue + future entries (computed relative to now, no date literals)
+    const overdueDate = new Date(now.getTime() - 10 * 86400 * 1000).toISOString().slice(0, 10);
+    const futureDate = new Date(now.getTime() + 60 * 86400 * 1000).toISOString().slice(0, 10);
+    assert.equal((await W.default.fetch(req('/api/fondatori/segreti', {body: {action: 'add', nome: 'Bot Telegram', sblocca: 'Inviti gruppo', dove: '1Password · Automation · Alumni Galilei Telegram bot', chi: 'Emanuele, Vito', rinnovo: overdueDate}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 403);
+    const rSegAdd = await W.default.fetch(req('/api/fondatori/segreti', {body: {action: 'add', nome: 'Bot Telegram', sblocca: 'Inviti gruppo', dove: '1Password · Automation · Alumni Galilei Telegram bot', chi: 'Emanuele, Vito', rinnovo: overdueDate}, cookie: 'SF'}), baseEnv, ctx);
+    assert.equal(rSegAdd.status, 200);
+    const addedItems = (await rSegAdd.json()).items;
+    assert.equal(addedItems.length, 1);
+    assert.equal(addedItems[0].overdue, true);
+    const segItemId = addedItems[0].id;
+
+    // Edit entry to future date -> no longer overdue
+    const rSegEdit = await W.default.fetch(req('/api/fondatori/segreti', {body: {action: 'edit', id: segItemId, nome: 'Bot Telegram', sblocca: 'Inviti e webhook', dove: '1Password · Automation · Alumni Galilei Telegram bot', chi: 'Emanuele, Vito', rinnovo: futureDate}, cookie: 'SF'}), baseEnv, ctx);
+    assert.equal(rSegEdit.status, 200);
+    assert.equal((await rSegEdit.json()).items[0].overdue, false);
+
+    // Re-set to overdue so we also verify the dashboard HTML flags it in «Da fare»
+    await W.default.fetch(req('/api/fondatori/segreti', {body: {action: 'edit', id: segItemId, nome: 'Bot Telegram', sblocca: 'Inviti gruppo', dove: '1Password · Automation · Alumni Galilei Telegram bot', chi: 'Emanuele, Vito', rinnovo: overdueDate}, cookie: 'SF'}), baseEnv, ctx);
+
+    // Items 6, 8, 9: Render /fondatori HTML -> verify Da fare strip, Collegamenti (all 9 URLs), Segreti explanation, Telegram info, WhatsApp source, CSP hashes, zero gratis
+    const rDash = await W.default.fetch(req('/fondatori', {method: 'GET', cookie: 'SF'}), baseEnv, ctx);
+    assert.equal(rDash.status, 200);
+    const csp = rDash.headers.get('Content-Security-Policy') || '';
+    const scriptDir = (csp.match(/script-src[^;]+/) || [''])[0];
+    assert.doesNotMatch(scriptDir, /'unsafe-inline'/);
+    const dashHtml = await rDash.text();
+    for (const m of dashHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+      const h = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(m[1]))).toString('base64');
+      assert.ok(scriptDir.includes(`'sha256-${h}'`), 'fondatori CSP hash mismatch');
+    }
+    assert.doesNotMatch(dashHtml, /\bgratis\b/i);
+    assert.match(dashHtml, /id="da-fare"/);
+    assert.match(dashHtml, /id="todo-richieste"/);
+    assert.match(dashHtml, /id="todo-maggiorenni"/);
+    assert.match(dashHtml, /id="todo-outbox"/);
+    assert.match(dashHtml, /id="todo-segreti"[^>]*data-count="1"/);
+    assert.match(dashHtml, /id="todo-telegram"/);
+    assert.match(dashHtml, /@AlumniGalileiBot/);
+    assert.match(dashHtml, /id="tg-set-webhook"/);
+    assert.match(dashHtml, /id="tg-revoke-all"/);
+    assert.match(dashHtml, /id="wa-url-input"/);
+    assert.match(dashHtml, /id="members-search"/);
+    assert.match(dashHtml, /Qui solo l’indice: le password restano in 1Password; i link di condivisione si mandano a parte e scadono\./);
+    assert.match(dashHtml, /badge-overdue[^>]*>Scaduto</);
+    assert.equal(F.EXTERNAL_LINKS.length, 9);
+    for (const ext of F.EXTERNAL_LINKS) {
+      assert.ok(dashHtml.includes(ext.href.replace(/&/g, '&amp;')), `missing external link ${ext.href}`);
+      assert.match(dashHtml, new RegExp(`id="ext-link-${ext.id}"[^>]*target="_blank"[^>]*rel="noopener noreferrer"`));
+    }
+
+    // Remove secret entry
+    const rSegDel = await W.default.fetch(req('/api/fondatori/segreti', {body: {action: 'remove', id: segItemId}, cookie: 'SF'}), baseEnv, ctx);
+    assert.equal(rSegDel.status, 200);
+    assert.equal((await rSegDel.json()).items.length, 0);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // DEV-only Telegram fake never calls real network across all Bot API methods
+  const devEnv = {...baseEnv, DEV: '1', TELEGRAM_BOT_TOKEN: 'dev-fake'};
+  const noNet = async () => { throw new Error('must not call real network'); };
+  assert.equal((await W.tgApi(devEnv, 'getMe', {}, noNet)).result.username, 'AlumniGalileiDevBot');
+  assert.equal((await W.tgApi(devEnv, 'getChat', {chat_id: '-100'}, noNet)).result.type, 'supergroup');
+  assert.equal(typeof (await W.tgApi(devEnv, 'getChatMemberCount', {chat_id: '-100'}, noNet)).result, 'number');
+  assert.equal((await W.tgApi(devEnv, 'getWebhookInfo', {}, noNet)).result.url, '');
+  assert.equal((await W.tgApi(devEnv, 'setWebhook', {url: 'https://alumnigalileipz.org/api/telegram/webhook', allowed_updates: ['chat_member']}, noNet)).ok, true);
+  assert.equal((await W.tgApi(devEnv, 'getWebhookInfo', {}, noNet)).result.url, 'https://alumnigalileipz.org/api/telegram/webhook');
+  assert.equal((await W.tgApi(devEnv, 'revokeChatInviteLink', {chat_id: '-100', invite_link: 'https://t.me/+dev12345678'}, noNet)).ok, true);
 });
 
 console.log(`${n} checks pass`);

@@ -1,66 +1,376 @@
 // Founders' dashboard (/fondatori): only members whose record carries fondatore: true (set by hand in KV; the board joins the same way).
-// One page of tiles in the Crossfeed panel's manner: rounded tiles that lift and move under the pointer, settle with
-// the same ease (cubic-bezier(.2,.8,.2,1), 200 ms), open in place to show the detail, and keep their order on this device.
-// Everything here is read from KV at request time; the actions reuse the signed founders' links (/api/esito, /api/accesso).
+// Rounded tiles that lift and move under the pointer, settle with cubic-bezier(.2,.8,.2,1) in 200 ms, open in place,
+// and keep their order on this device. All state-changing actions run inline against /api/fondatori/* with founder session
+// checks and fresh re-authentication where required.
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-const when = iso => new Date(iso).toLocaleString('it-IT', {timeZone: 'Europe/Rome', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+const jsJson = v => JSON.stringify(v).replace(/</g, '\\u003c');
+const when = iso => {
+  if (!iso) return '';
+  try { return new Date(iso).toLocaleString('it-IT', {timeZone: 'Europe/Rome', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}); }
+  catch { return ''; }
+};
 const RUOLO = {ex: 'Ex studente', studente: 'Studente'};
 const isAdult = m => Boolean(m && m.v && (typeof m.maggiorenne === 'boolean' ? m.maggiorenne : typeof m.v.maggiorenne === 'boolean' ? m.v.maggiorenne : m.v.ruolo === 'ex'));
+const isAdultV = v => Boolean(v && (typeof v.maggiorenne === 'boolean' ? v.maggiorenne : v.ruolo === 'ex'));
 
-async function all(env, prefix, json = true) {
-  const out = []; let cursor;
-  do { const l = await env.MESSAGGI.list({prefix, cursor}); for (const k of l.keys) out.push(k.name); cursor = l.list_complete ? undefined : l.cursor; } while (cursor);
-  if (!json) return out;
-  return (await Promise.all(out.map(k => env.MESSAGGI.get(k, 'json')))).filter(Boolean);
+// Data-driven external consoles list: add a new link in one line.
+export const EXTERNAL_LINKS = [
+  {id: 'gmail', label: 'Casella Gmail dell’associazione', desc: 'alumnigalileipz@gmail.com', href: 'https://mail.google.com/mail/u/?authuser=alumnigalileipz@gmail.com'},
+  {id: 'gh-issues', label: 'GitHub · issue private (alumni-lab)', desc: 'Attività, decisioni e tracciamento', href: 'https://github.com/Anneo22/alumni-lab/issues'},
+  {id: 'gh-public', label: 'GitHub · codice pubblico', desc: 'Anneo22/alumni-galilei', href: 'https://github.com/Anneo22/alumni-galilei'},
+  {id: 'cf-dash', label: 'Cloudflare · dashboard', desc: 'Worker, KV, dominio e secret', href: 'https://dash.cloudflare.com/'},
+  {id: 'cf-routing', label: 'Cloudflare · Email Routing', desc: 'Inoltro email del dominio', href: 'https://dash.cloudflare.com/?to=/:account/email-service/routing'},
+  {id: 'instagram', label: 'Instagram', desc: '@alumnigalileipz', href: 'https://www.instagram.com/alumnigalileipz/'},
+  {id: 'botfather', label: 'Telegram · BotFather', desc: 'Gestione del bot Telegram', href: 'https://t.me/BotFather'},
+  {id: 'gcloud-oauth', label: 'Google Cloud · OAuth', desc: 'Credenziali accesso con Google', href: 'https://console.cloud.google.com/apis/credentials'},
+  {id: '1password', label: '1Password', desc: 'Cassaforte credenziali condivise', href: 'https://my.1password.com/'},
+];
+
+const INBOX_SEARCH_18 = 'https://mail.google.com/mail/u/?authuser=alumnigalileipz@gmail.com#search/subject%3AMaggiorenne';
+const INBOX_SEARCH_REC = 'https://mail.google.com/mail/u/?authuser=alumnigalileipz@gmail.com#search/subject%3AAccesso';
+
+// ---- Secrets metadata-only index (council B): refuse secrets, tokens and share URLs ----
+export const SECRET_REFUSAL = 'Valore rifiutato: sembra un segreto, un token o un link di condivisione. Qui solo l’indice: le password restano in 1Password; i link di condivisione si mandano a parte e scadono.';
+
+export function looksLikeSecret(value) {
+  const s = String(value || '').trim();
+  if (!s) return false;
+  if (/share\.1password\.com/i.test(s)) return true;
+  if (/\d+:[A-Za-z0-9_-]{30,}/.test(s)) return true;
+  if (/(?:sk-|ghp_|ops_)/i.test(s)) return true;
+  const cleaned = s.replace(/https?:\/\/my\.1password\.com\/?(?=$|[\s,;)·])/gi, ' ');
+  if (/1password\.com\//i.test(cleaned)) return true;
+  if (/https?:\/\//i.test(cleaned)) return true;
+  if (/[A-Fa-f0-9]{25,}/.test(cleaned)) return true;
+  if (/[A-Za-z0-9+/_-]{25,}={0,2}/.test(cleaned)) return true;
+  return false;
 }
 
-export async function data(env, link) {
-  const [pending, members, outbox] = await Promise.all([all(env, 'pending:'), all(env, 'm:'), all(env, 'outbox:', false)]);
-  pending.sort((a, b) => a.at.localeCompare(b.at));
-  members.sort((a, b) => (b.dal || '').localeCompare(a.dal || ''));
-  for (const p of pending) { p.ok = await link(env, '/api/esito', {id: p.id, a: 'ok'}); p.no = await link(env, '/api/esito', {id: p.id, a: 'no'}); }
-  for (const m of members) {
-    m.nuovo = await link(env, '/api/accesso', {id: m.id, a: 'nuovo'});
-    m.revoca = await link(env, '/api/accesso', {id: m.id, a: 'revoca'});
-    if (!isAdult(m)) m.maggiorenneLink = await link(env, '/api/accesso', {id: m.id, a: 'maggiorenne'});
+function validIsoDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+export function validateSecretEntry(d) {
+  if (!d || typeof d !== 'object') return {ok: false, error: 'campi', campi: ['body']};
+  const nome = String(d.nome ?? '').trim();
+  const sblocca = String(d.sblocca ?? '').trim();
+  const dove = String(d.dove ?? '').trim();
+  const chi = String(d.chi ?? '').trim();
+  const rinnovo = String(d.rinnovo ?? '').trim();
+  for (const [campo, val] of [['nome', nome], ['sblocca', sblocca], ['dove', dove], ['chi', chi], ['rinnovo', rinnovo]]) {
+    if (looksLikeSecret(val)) return {ok: false, error: 'segreto', campo, message: SECRET_REFUSAL};
   }
-  return {pending, members, outbox: outbox.length};
+  const campi = [];
+  if (nome.length < 2 || nome.length > 120) campi.push('nome');
+  if (sblocca.length < 2 || sblocca.length > 200) campi.push('sblocca');
+  if (dove.length < 2 || dove.length > 200) campi.push('dove');
+  if (chi.length < 2 || chi.length > 120) campi.push('chi');
+  if (rinnovo && !validIsoDate(rinnovo)) campi.push('rinnovo');
+  if (campi.length) return {ok: false, error: 'campi', campi};
+  return {ok: true, value: {nome, sblocca, dove, chi, ...(rinnovo ? {rinnovo} : {})}};
 }
 
-const tile = (id, title, count, summary, detail, cls = '') => `<li class="tl${cls}" id="tile-${id}" data-tile="${id}"><div class="tlift"><div class="th"><button class="grip" type="button" aria-label="Sposta: ${esc(title)}" data-grip="${id}"><svg viewBox="0 0 10 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="1.4"/><circle cx="8" cy="2" r="1.4"/><circle cx="2" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="2" cy="14" r="1.4"/><circle cx="8" cy="14" r="1.4"/></g></svg></button><h2>${esc(title)}</h2>${count === '' ? '' : `<span class="n">${esc(count)}</span>`}<button class="exp" type="button" aria-expanded="false" aria-label="Apri ${esc(title)}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div><div class="ts">${summary}</div><div class="td">${detail}</div></div></li>`;
+export function todayRomeIso(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {timeZone: 'Europe/Rome'}).format(now);
+}
 
-export function page({pending, members, outbox}, me, env, {WA_TAG = 'WhatsApp', TG_TAG = 'Telegram'} = {}) {
+export function annotateSecrets(list, now = new Date()) {
+  const today = todayRomeIso(now);
+  return (Array.isArray(list) ? list : [])
+    .filter(x => x && typeof x === 'object' && x.id && x.nome)
+    .map(x => ({
+      id: String(x.id),
+      nome: String(x.nome || ''),
+      sblocca: String(x.sblocca || ''),
+      dove: String(x.dove || ''),
+      chi: String(x.chi || ''),
+      rinnovo: String(x.rinnovo || ''),
+      overdue: Boolean(x.rinnovo && validIsoDate(String(x.rinnovo)) && String(x.rinnovo) < today),
+    }));
+}
+
+async function listKeys(env, prefix) {
+  const out = []; let cursor;
+  do {
+    const l = await env.MESSAGGI.list({prefix, cursor});
+    for (const k of l.keys) out.push(k.name);
+    cursor = l.list_complete ? undefined : l.cursor;
+  } while (cursor);
+  return out;
+}
+
+async function allJson(env, prefix) {
+  const keys = await listKeys(env, prefix);
+  return (await Promise.all(keys.map(k => env.MESSAGGI.get(k, 'json')))).filter(Boolean);
+}
+
+function parseTimestamp(raw) {
+  if (!raw) return '';
+  if (typeof raw === 'string' && raw.startsWith('{')) {
+    try { return JSON.parse(raw).at || ''; } catch { return ''; }
+  }
+  return '';
+}
+
+export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalileipz.org/api/telegram/webhook', wa = null} = {}) {
+  const [pending, members, outboxKeys, magKeys, aiutoKeys, tgKeys, tgJoinedKeys, secretsRaw] = await Promise.all([
+    allJson(env, 'pending:'),
+    allJson(env, 'm:'),
+    listKeys(env, 'outbox:'),
+    listKeys(env, 'mag:'),
+    listKeys(env, 'aiuto:'),
+    listKeys(env, 'tg:'),
+    listKeys(env, 'tg-joined:'),
+    env.MESSAGGI.get('cfg:segreti', 'json'),
+  ]);
+  pending.sort((a, b) => (a.at || '').localeCompare(b.at || ''));
+  members.sort((a, b) => (b.dal || '').localeCompare(a.dal || ''));
+  const byId = new Map(members.map(m => [m.id, m]));
+  const joinedSet = new Set(tgJoinedKeys.map(k => k.slice('tg-joined:'.length)));
+  for (const m of members) m.tgJoined = joinedSet.has(m.id);
+
+  const pendingAdult = (await Promise.all(magKeys.map(async k => {
+    const id = k.slice('mag:'.length), m = byId.get(id);
+    if (!m || isAdult(m)) return null;
+    const raw = await env.MESSAGGI.get(k);
+    return {id, nome: m.v.nome, email: m.v.email, ruolo: m.v.ruolo, anno: m.v.anno, sezione: m.v.sezione, at: parseTimestamp(raw)};
+  }))).filter(Boolean);
+
+  const pendingRecovery = (await Promise.all(aiutoKeys.map(async k => {
+    const id = k.slice('aiuto:'.length), m = byId.get(id);
+    if (!m) return null;
+    const raw = await env.MESSAGGI.get(k);
+    return {id, nome: m.v.nome, email: m.v.email, at: parseTimestamp(raw)};
+  }))).filter(Boolean);
+
+  const tgConfigured = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
+  const telegram = {
+    configured: tgConfigured,
+    webhookSecretSet: Boolean(env.TELEGRAM_WEBHOOK_SECRET),
+    botUsername: '',
+    chatTitle: '',
+    memberCount: null,
+    activeLinks: tgKeys.length,
+    webhookUrl: '',
+    webhookConnected: false,
+    expectedWebhookUrl: webhookUrl,
+  };
+  if (tgConfigured && tgApi) {
+    const [meRes, chatRes, cntRes, whRes] = await Promise.all([
+      tgApi(env, 'getMe'),
+      tgApi(env, 'getChat', {chat_id: env.TELEGRAM_CHAT_ID}),
+      tgApi(env, 'getChatMemberCount', {chat_id: env.TELEGRAM_CHAT_ID}),
+      tgApi(env, 'getWebhookInfo'),
+    ]);
+    if (meRes?.ok && meRes.result?.username) telegram.botUsername = String(meRes.result.username);
+    if (chatRes?.ok && chatRes.result?.title) telegram.chatTitle = String(chatRes.result.title);
+    if (cntRes?.ok && typeof cntRes.result === 'number') telegram.memberCount = cntRes.result;
+    if (whRes?.ok && whRes.result) {
+      telegram.webhookUrl = String(whRes.result.url || '');
+      const allowed = whRes.result.allowed_updates;
+      telegram.webhookConnected = telegram.webhookUrl === webhookUrl && (!Array.isArray(allowed) || allowed.length === 0 || allowed.includes('chat_member'));
+    }
+  }
+
+  const whatsapp = wa || {url: String(env.WHATSAPP_URL || '').trim(), source: env.WHATSAPP_URL ? 'env' : 'none'};
+  const secrets = annotateSecrets(secretsRaw);
+  return {
+    pending,
+    pendingAdult,
+    pendingRecovery,
+    members,
+    outbox: outboxKeys.length,
+    telegram,
+    whatsapp,
+    secrets,
+  };
+}
+
+const tile = (id, title, count, summary, detail, cls = '') =>
+  `<li class="tl${cls}" id="tile-${id}" data-tile="${id}"><div class="tlift"><div class="th"><button class="grip" type="button" id="grip-${id}" aria-label="Sposta riquadro: ${esc(title)}" data-grip="${id}"><svg viewBox="0 0 10 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="1.4"/><circle cx="8" cy="2" r="1.4"/><circle cx="2" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="2" cy="14" r="1.4"/><circle cx="8" cy="14" r="1.4"/></g></svg></button><h2>${esc(title)}</h2>${count === '' ? '' : `<span class="n" id="cnt-${id}">${esc(count)}</span>`}<button class="exp" type="button" id="exp-${id}" aria-expanded="false" aria-label="Apri o chiudi ${esc(title)}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div><div class="ts">${summary}</div><div class="td">${detail}</div></div></li>`;
+
+function requestDetails(v) {
+  const parts = [];
+  if (v.settore) parts.push(`Attività: ${v.settore}`);
+  if (v.citta) parts.push(`Città: ${v.citta}`);
+  if (v.universita) parts.push(`Università: ${v.universita}`);
+  if (v.aiuto) parts.push(`Può aiutare: ${v.aiuto}`);
+  if (v.linkedin) parts.push(`LinkedIn: ${v.linkedin}`);
+  if (isAdultV(v)) parts.push(`Scheda visibile richiesta: ${v.presentabile ? 'sì' : 'no'}`);
+  parts.push(`Aggiornamenti: ${v.aggiornamenti ? 'sì' : 'no'}`);
+  return parts.join(' · ');
+}
+
+export function page({pending, pendingAdult, pendingRecovery, members, outbox, telegram, whatsapp, secrets}, me, env, {WA_TAG = 'WhatsApp', TG_TAG = 'Telegram', freshReauth = false} = {}) {
   const ex = members.filter(m => m.v.ruolo === 'ex'), st = members.filter(m => m.v.ruolo === 'studente');
-  const attivi = members.filter(m => m.keys.length || m.pw).length, visibili = members.filter(m => m.visibile).length;
-  const row = (main, sub, acts) => `<li class="r"><div><strong>${main}</strong><span>${sub}</span></div>${acts ? `<div class="acts">${acts}</div>` : ''}</li>`;
+  const attivi = members.filter(m => (m.keys && m.keys.length) || m.pw).length, visibili = members.filter(m => m.visibile).length;
+  const overdueSecrets = secrets.filter(s => s.overdue).length;
+  const tgNeedsWebhook = !telegram.webhookConnected;
+  const totalRequests = pending.length + pendingAdult.length;
+
+  // 8. «Da fare» strip at the top (read first by founders and agents)
+  const todoStrip = `<section class="todo-strip" id="da-fare" aria-label="Da fare">` +
+    `<a class="todo-item${pending.length ? ' hot' : ''}" id="todo-richieste" href="#tile-richieste" data-count="${pending.length}"><b id="todo-n-richieste">${pending.length}</b><span>Richieste in attesa</span></a>` +
+    `<a class="todo-item${pendingAdult.length ? ' hot' : ''}" id="todo-maggiorenni" href="#tile-richieste" data-count="${pendingAdult.length}"><b id="todo-n-maggiorenni">${pendingAdult.length}</b><span>Richieste 18+ in attesa</span></a>` +
+    `<a class="todo-item${outbox ? ' hot' : ''}" id="todo-outbox" href="#tile-posta" data-count="${outbox}"><b id="todo-n-outbox">${outbox}</b><span>Email non consegnate</span></a>` +
+    `<a class="todo-item${overdueSecrets ? ' hot' : ''}" id="todo-segreti" href="#tile-segreti" data-count="${overdueSecrets}"><b id="todo-n-segreti">${overdueSecrets}</b><span>Segreti scaduti</span></a>` +
+    `<a class="todo-item${tgNeedsWebhook ? ' hot' : ''}" id="todo-telegram" href="#tile-telegram" data-count="${tgNeedsWebhook ? 1 : 0}"><b id="todo-n-telegram">${telegram.webhookConnected ? 'Attivo' : 'Non collegato'}</b><span>Webhook Telegram</span></a>` +
+    `</section>`;
+
+  // Inline founder re-authentication panel (reuses /api/area/riautentica and 5-minute REAUTH window)
+  const hasPasskey = Array.isArray(me.keys) && me.keys.length > 0;
+  const hasGoogle = Boolean(env.GOOGLE_CLIENT_ID);
+  const hasPw = Boolean(me.pw);
+  const reauthPanel = `<section class="ra-bar${freshReauth ? ' confirmed' : ''}" id="founder-reauth" aria-label="Conferma identità fondatore">` +
+    `<div class="ra-info"><strong>Conferma identità</strong><p class="st" id="st-reauth" role="status">${freshReauth ? 'Identità confermata di recente (valida per 5 minuti).' : 'Richiesta per approvazioni 18+, revoche, bot Telegram, WhatsApp e modifica segreti.'}</p></div>` +
+    `<div class="ra-controls">${hasPasskey ? '<button type="button" class="b ghost sm" id="founder-ra-pk" aria-label="Conferma identità con chiave d’accesso">Chiave d’accesso</button>' : ''}${hasGoogle ? '<div id="founder-ra-g" class="gbtn" style="margin-top:0"></div>' : ''}${hasPw ? '<form id="founder-ra-pw-form" class="ra-pw-form"><label class="sr-only" for="founder-ra-pw">Password attuale</label><input id="founder-ra-pw" type="password" autocomplete="current-password" placeholder="Password attuale" required><button type="submit" class="b ghost sm" id="founder-ra-pw-btn" aria-label="Conferma identità con password">Conferma</button></form>' : ''}</div></section>`;
+
+  // 2. Requests inline (sign-ups + 18+ + recovery)
+  const reqRows = pending.length
+    ? `<ul class="rows" id="req-list">${pending.map(p => {
+        const decl = isAdultV(p.v) ? 'maggiorenne (18+)' : 'minorenne (14–17 anni)';
+        return `<li class="r r-col" id="req-row-${esc(p.id)}">` +
+          `<div class="r-main"><strong>${esc(p.v.nome)}</strong><span>${RUOLO[p.v.ruolo]} · ${esc(p.v.anno)} ${esc(p.v.sezione)} · ${esc(p.v.email)}${p.at ? ` · ${esc(when(p.at))}` : ''}</span>` +
+          `<span class="decl">Dichiarazione nella richiesta: <b>${esc(decl)}</b> (informativa, non precompilata)</span>` +
+          `<span class="meta-extra">${esc(requestDetails(p.v))}</span></div>` +
+          `<fieldset class="age-pick"><legend>Età verificata dal fondatore</legend>` +
+          `<label class="rad"><input type="radio" name="eta-${esc(p.id)}" id="req-eta-adulto-${esc(p.id)}" value="adulto"><span>Maggiorenne verificato (18+)</span></label>` +
+          `<label class="rad"><input type="radio" name="eta-${esc(p.id)}" id="req-eta-minore-${esc(p.id)}" value="minore"><span>Minorenne (14–17 anni)</span></label></fieldset>` +
+          `<div class="acts">` +
+          `<button type="button" class="b" id="req-approve-${esc(p.id)}" data-req-act="ok" data-req-id="${esc(p.id)}" aria-label="Approva richiesta di ${esc(p.v.nome)}">Approva</button>` +
+          `<button type="button" class="b ghost" id="req-refuse-${esc(p.id)}" data-req-act="no" data-req-id="${esc(p.id)}" aria-label="Rifiuta richiesta di ${esc(p.v.nome)}">Rifiuta</button>` +
+          `</div><p class="st" id="st-req-${esc(p.id)}" role="status"></p><div class="draft-out" id="draft-req-${esc(p.id)}" hidden></div></li>`;
+      }).join('')}</ul>`
+    : '<p class="q">Nessuna richiesta d’iscrizione in attesa. Quando ne arriva una la trovi qui e nella casella dell’associazione.</p>';
+
+  const adultReqBlock = `<div class="subsec" id="richieste-18"><h3>Richieste 18+</h3>${pendingAdult.length
+    ? `<ul class="rows" id="mag-list">${pendingAdult.map(r => `<li class="r r-col" id="mag-row-${esc(r.id)}"><div class="r-main"><strong>${esc(r.nome)}</strong><span>${RUOLO[r.ruolo]} · ${esc(r.anno)} ${esc(r.sezione)} · ${esc(r.email)}${r.at ? ` · ${esc(when(r.at))}` : ''}</span></div><div class="acts"><button type="button" class="b" id="mag-confirm-${esc(r.id)}" data-member-act="maggiorenne" data-member-id="${esc(r.id)}" data-scope="mag" aria-label="Conferma maggiore età per ${esc(r.nome)}">Conferma 18+</button></div><p class="st" id="st-mag-${esc(r.id)}" role="status"></p><div class="draft-out" id="draft-mag-${esc(r.id)}" hidden></div></li>`).join('')}</ul>`
+    : '<p class="q">Nessuna richiesta 18+ in attesa sul server.</p>'}<p class="q"><a id="inbox-search-18" href="${INBOX_SEARCH_18}" target="_blank" rel="noopener noreferrer">Cerca richieste «Maggiorenne» nella casella Gmail</a></p></div>`;
+
+  const recReqBlock = `<div class="subsec" id="richieste-recupero"><h3>Richieste di recupero accesso</h3>${pendingRecovery.length
+    ? `<ul class="rows" id="rec-list">${pendingRecovery.map(r => `<li class="r r-col" id="rec-row-${esc(r.id)}"><div class="r-main"><strong>${esc(r.nome)}</strong><span>${esc(r.email)}${r.at ? ` · ${esc(when(r.at))}` : ''}</span></div><div class="acts"><button type="button" class="b ghost" id="rec-nuovo-${esc(r.id)}" data-member-act="nuovo" data-member-id="${esc(r.id)}" data-scope="rec" aria-label="Crea nuovo link d’accesso per ${esc(r.nome)}">Crea nuovo link</button></div><p class="st" id="st-rec-${esc(r.id)}" role="status"></p><div class="draft-out" id="draft-rec-${esc(r.id)}" hidden></div></li>`).join('')}</ul>`
+    : '<p class="q">Le richieste di recupero accesso arrivano nella casella dell’associazione (qui compaiono solo quelle dell’ultima ora).</p>'}<p class="q"><a id="inbox-search-recupero" href="${INBOX_SEARCH_REC}" target="_blank" rel="noopener noreferrer">Cerca richieste «Accesso» nella casella Gmail</a></p></div>`;
+
+  // 3. Members tile (searchable + inline actions + Telegram join reset)
+  const memberRows = members.map(m => {
+    const adult = isAdult(m);
+    const active = Boolean((m.keys && m.keys.length) || m.pw);
+    const qText = [m.v.nome, m.v.email, RUOLO[m.v.ruolo], adult ? '18+ maggiorenne' : 'minorenne', m.v.anno, m.v.sezione, m.v.citta, m.v.settore, m.v.universita, active ? 'accesso attivo' : 'accesso non attivato', m.visibile ? 'scheda visibile' : 'scheda nascosta', m.v.fondatore ? 'fondatore' : '', m.tgJoined ? 'telegram' : ''].filter(Boolean).join(' ');
+    const sub = [
+      RUOLO[m.v.ruolo],
+      adult ? '18+' : 'minorenne',
+      [m.v.anno, m.v.sezione].filter(Boolean).join(' '),
+      m.v.email,
+      active ? 'accesso attivo' : 'accesso non attivato',
+      m.visibile ? 'scheda visibile' : 'scheda nascosta',
+      m.tgJoined ? 'nel gruppo Telegram' : '',
+    ].filter(Boolean).join(' · ');
+    const acts = [
+      !adult ? `<button type="button" class="b ghost" id="member-maggiorenne-${esc(m.id)}" data-member-act="maggiorenne" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Conferma maggiore età per ${esc(m.v.nome)}">Conferma 18+</button>` : '',
+      `<button type="button" class="b ghost" id="member-nuovo-${esc(m.id)}" data-member-act="nuovo" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Crea nuovo link d’accesso per ${esc(m.v.nome)}">Nuovo link</button>`,
+      adult && m.tgJoined ? `<button type="button" class="b ghost" id="member-tg-reset-${esc(m.id)}" data-tg-reset="${esc(m.id)}" aria-label="Consenti nuovo invito Telegram per ${esc(m.v.nome)}">Reset invito Telegram</button>` : '',
+      m.id !== me.id ? `<button type="button" class="b ghost" id="member-revoca-${esc(m.id)}" data-revoca-ask="${esc(m.id)}" aria-label="Togli l’accesso a ${esc(m.v.nome)}">Togli l’accesso</button><span class="rev-confirm" id="rev-confirm-${esc(m.id)}" hidden><button type="button" class="b danger sm" id="member-revoca-ok-${esc(m.id)}" data-member-act="revoca" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Conferma rimozione accesso per ${esc(m.v.nome)}">Conferma rimozione</button><button type="button" class="b ghost sm" id="member-revoca-cancel-${esc(m.id)}" data-revoca-cancel="${esc(m.id)}" aria-label="Annulla rimozione per ${esc(m.v.nome)}">Annulla</button></span>` : '',
+    ].filter(Boolean).join('');
+    return `<li class="r r-col" id="member-row-${esc(m.id)}" data-q="${esc(qText)}"><div class="r-main"><strong>${esc(m.v.nome)}${m.v.fondatore ? ' <em>fondatore</em>' : ''}</strong><span>${esc(sub)}</span></div><div class="acts">${acts}</div><p class="st" id="st-member-${esc(m.id)}" role="status"></p><div class="draft-out" id="draft-member-${esc(m.id)}" hidden></div></li>`;
+  }).join('');
+
+  // 4. Telegram tile
+  const tgSummary = telegram.configured
+    ? `<p>${TG_TAG}: ${telegram.botUsername ? `@${esc(telegram.botUsername)}` : 'bot configurato'}${telegram.chatTitle ? ` · ${esc(telegram.chatTitle)}` : ''}${telegram.memberCount !== null ? ` · ${telegram.memberCount} membri` : ''} · <strong id="tg-wh-summary">${telegram.webhookConnected ? 'webhook attivo' : 'webhook non collegato'}</strong>.</p>`
+    : `<p>${TG_TAG}: bot non ancora configurato (manca <code>TELEGRAM_BOT_TOKEN</code> o <code>TELEGRAM_CHAT_ID</code>).</p>`;
+  const tgDetail = `<ul class="rows">` +
+    `<li class="r"><div><strong>Bot</strong><span>${telegram.botUsername ? '@' + esc(telegram.botUsername) : (telegram.configured ? 'Non raggiungibile' : 'Non configurato')}</span></div></li>` +
+    `<li class="r"><div><strong>Gruppo</strong><span>${esc(telegram.chatTitle || (env.TELEGRAM_CHAT_ID ? `ID ${env.TELEGRAM_CHAT_ID}` : 'Non configurato'))}${telegram.memberCount !== null ? ` · ${telegram.memberCount} membri` : ''}</span></div></li>` +
+    `<li class="r"><div><strong>Link personali emessi (ultime 24 ore)</strong><span id="tg-active-count">${telegram.activeLinks}</span></div></li>` +
+    `<li class="r"><div><strong>Webhook ingressi (chat_member)</strong><span id="tg-wh-status">${telegram.webhookConnected ? `Collegato (${esc(telegram.expectedWebhookUrl)})` : `Non collegato${telegram.webhookSecretSet ? '' : ' · manca il secret TELEGRAM_WEBHOOK_SECRET'}`}</span></div></li>` +
+    `</ul><div class="acts" style="margin-top:14px">` +
+    `<button type="button" class="b" id="tg-set-webhook" aria-label="Collega il bot Telegram (imposta webhook)">Collega il bot</button>` +
+    `<button type="button" class="b ghost" id="tg-revoke-all" aria-label="Revoca tutti i link personali Telegram attivi">Revoca tutti i link personali attivi</button>` +
+    `</div><p class="st" id="st-tg-dash" role="status"></p>` +
+    `<p class="q">Quando un iscritto entra tramite il suo invito personale, il webhook registra solo la data d’ingresso (nessun dato Telegram) e revoca il link. Il bot deve essere amministratore del gruppo con permesso «Invitare utenti tramite link».</p>`;
+
+  // 5. WhatsApp tile
+  const waSourceText = whatsapp.source === 'kv'
+    ? 'Salvato in dashboard (KV cfg:whatsapp_url, sostituisce il secret WHATSAPP_URL).'
+    : whatsapp.source === 'env'
+      ? 'Secret del Worker (WHATSAPP_URL).'
+      : 'Nessun link configurato.';
+  const waSummary = `<p>Community ${WA_TAG} per tutti dai 14 anni. Fonte: <span id="wa-source-short">${whatsapp.source === 'kv' ? 'dashboard (KV)' : whatsapp.source === 'env' ? 'secret del Worker' : 'non configurata'}</span>.</p>`;
+  const waDetail = `<p id="wa-source"><strong>Fonte attuale:</strong> ${esc(waSourceText)}</p>` +
+    `<p style="margin-top:8px"><a class="b ghost sm" id="wa-open-link" href="${esc(whatsapp.url || '#')}" target="_blank" rel="noopener noreferrer"${whatsapp.url ? '' : ' hidden'}>Apri link attuale</a></p>` +
+    `<form id="wa-form" class="dash-form"><label for="wa-url-input">Sostituisci il link della community (dopo un reset su WhatsApp)</label>` +
+    `<input id="wa-url-input" type="url" placeholder="https://chat.whatsapp.com/…" autocomplete="off" required>` +
+    `<div class="acts" style="margin-top:10px"><button type="submit" class="b" id="wa-url-save" aria-label="Aggiorna il link della community WhatsApp">Aggiorna link WhatsApp</button></div>` +
+    `<p class="st" id="st-wa" role="status"></p></form>` +
+    `<ol class="steps" style="margin-top:16px"><li><b>Reimpostare il link su WhatsApp:</b> apri la community o il gruppo su WhatsApp → <em>Info gruppo</em> → <em>Invita tramite link</em> → <em>Reimposta link</em> → copia il nuovo indirizzo e salvalo qui sopra (richiede conferma identità).</li>` +
+    `<li><b>Tenere attiva l’approvazione:</b> in <em>Impostazioni del gruppo</em> mantieni attivo <em>Approva nuovi partecipanti</em>, e lascia agli amministratori l’aggiunta di membri e gruppi.</li></ol>`;
+
+  // 6. «Collegamenti» tile (data-driven)
+  const extRows = `<ul class="rows" id="ext-links-list">${EXTERNAL_LINKS.map(x =>
+    `<li class="r"><div><strong>${esc(x.label)}</strong><span>${esc(x.desc)}</span></div><div class="acts"><a class="b ghost" id="ext-link-${esc(x.id)}" href="${esc(x.href)}" target="_blank" rel="noopener noreferrer" aria-label="Apri ${esc(x.label)} in una nuova scheda">Apri</a></div></li>`
+  ).join('')}</ul>`;
+
+  // 7. «Segreti» tile (metadata-only index, council B)
+  const segSummary = `<p>Qui solo l’indice: le password restano in 1Password; i link di condivisione si mandano a parte e scadono.${overdueSecrets ? ` <strong>${overdueSecrets} ${overdueSecrets === 1 ? 'voce scaduta' : 'voci scadute'}.</strong>` : ''}</p>`;
+  const renderSecretRow = s => `<li class="r r-col" id="seg-row-${esc(s.id)}"><div class="r-main"><strong>${esc(s.nome)}${s.overdue ? ' <span class="badge badge-overdue">Scaduto</span>' : ''}</strong>` +
+    `<span>${esc(s.sblocca)} · ${esc(s.dove)} · Chi: ${esc(s.chi)}${s.rinnovo ? ` · Rinnovo entro: ${esc(s.rinnovo)}` : ''}</span></div>` +
+    `<div class="acts"><button type="button" class="b ghost sm" id="seg-edit-${esc(s.id)}" data-seg-edit="${esc(s.id)}" aria-label="Modifica voce ${esc(s.nome)}">Modifica</button><button type="button" class="b ghost sm" id="seg-del-${esc(s.id)}" data-seg-del="${esc(s.id)}" aria-label="Rimuovi voce ${esc(s.nome)}">Rimuovi</button></div></li>`;
+  const segDetail = `<ul class="rows" id="segreti-list">${secrets.length ? secrets.map(renderSecretRow).join('') : '<li class="r"><div><span>Nessuna voce ancora inserita nell’indice.</span></div></li>'}</ul>` +
+    `<form id="seg-form" class="dash-form" novalidate><input type="hidden" id="seg-id" value="">` +
+    `<h3 id="seg-form-title" style="margin:16px 0 6px">Aggiungi voce all’indice</h3>` +
+    `<div class="seg-grid">` +
+    `<div><label for="seg-nome">Nome</label><input id="seg-nome" maxlength="120" placeholder="Es. Bot Telegram" autocomplete="off" required></div>` +
+    `<div><label for="seg-sblocca">Cosa sblocca</label><input id="seg-sblocca" maxlength="200" placeholder="Es. Inviti personali al gruppo Telegram" autocomplete="off" required></div>` +
+    `<div><label for="seg-dove">Dove si trova</label><input id="seg-dove" maxlength="200" placeholder="Es. 1Password · Automation · Alumni Galilei Telegram bot" autocomplete="off" required></div>` +
+    `<div><label for="seg-chi">Chi lo tiene</label><input id="seg-chi" maxlength="120" placeholder="Es. Emanuele, Vito" autocomplete="off" required></div>` +
+    `<div><label for="seg-rinnovo">Rinnovo entro (facoltativo)</label><input id="seg-rinnovo" type="date"></div>` +
+    `</div>` +
+    `<div class="acts" style="margin-top:12px"><button type="submit" class="b" id="seg-submit" aria-label="Salva voce nell’indice dei segreti">Aggiungi voce</button><button type="button" class="b ghost" id="seg-cancel" hidden aria-label="Annulla modifica voce segreti">Annulla modifica</button></div>` +
+    `<p class="st" id="st-segreti" role="status"></p></form>`;
+
   const tiles = [
-    tile('richieste', 'Richieste da decidere', pending.length,
-      pending.length ? `<p>${pending.length === 1 ? 'Una persona aspetta' : `${pending.length} persone aspettano`} la verifica. La più vecchia è del ${esc(when(pending[0].at))}.</p>` : '<p>Nessuna richiesta in attesa.</p>',
-      pending.length ? `<ul class="rows">${pending.map(p => row(esc(p.v.nome), `${RUOLO[p.v.ruolo]} · ${esc(p.v.anno)} ${esc(p.v.sezione)} · ${esc(p.v.email)} · ${esc(when(p.at))}`, `<a class="b" href="${esc(p.ok)}">Approva</a><a class="b ghost" href="${esc(p.no)}">Rifiuta</a>`)).join('')}</ul><p class="q">Prima di approvare controllate che abbia frequentato il Galilei. Senza decisione una richiesta si cancella da sola dopo 60 giorni.</p>` : '<p class="q">Quando arriva una richiesta la trovate qui e nella casella dell’associazione.</p>', pending.length ? ' hot' : ''),
+    tile('richieste', 'Richieste da decidere', totalRequests,
+      pending.length
+        ? `<p>${pending.length === 1 ? 'Una richiesta d’iscrizione aspetta' : `${pending.length} richieste d’iscrizione aspettano`} la verifica${pending[0].at ? ` (la più vecchia è del ${esc(when(pending[0].at))})` : ''}.${pendingAdult.length ? ` ${pendingAdult.length === 1 ? 'Una richiesta 18+ in attesa.' : `${pendingAdult.length} richieste 18+ in attesa.`}` : ''}</p>`
+        : pendingAdult.length
+          ? `<p>Nessuna richiesta d’iscrizione. ${pendingAdult.length === 1 ? 'Una richiesta 18+ aspetta' : `${pendingAdult.length} richieste 18+ aspettano`} conferma.</p>`
+          : '<p>Nessuna richiesta in attesa.</p>',
+      `${reqRows}<p class="q">Prima di approvare controllate che abbia frequentato il Galilei e scegliete esplicitamente l’età verificata. Senza decisione una richiesta si cancella da sola dopo 60 giorni.</p>${adultReqBlock}${recReqBlock}`,
+      totalRequests ? ' hot' : ''),
     tile('iscritti', 'Iscritti', members.length,
       `<div class="kpi"><div><b>${ex.length}</b><span>ex studenti</span></div><div><b>${st.length}</b><span>studenti</span></div><div><b>${attivi}</b><span>hanno attivato l’accesso</span></div><div><b>${visibili}</b><span>schede visibili</span></div></div>`,
-      `<ul class="rows">${members.map(m => row(esc(m.v.nome) + (m.v.fondatore ? ' <em>fondatore</em>' : ''), `${RUOLO[m.v.ruolo]} · ${isAdult(m) ? '18+' : 'minorenne'}${m.v.anno ? ' · ' + esc(m.v.anno) : ''} · ${esc(m.v.email)} · ${m.keys.length || m.pw ? 'accesso attivo' : 'link non ancora usato'}`, `${m.maggiorenneLink ? `<a class="b ghost" href="${esc(m.maggiorenneLink)}">Conferma 18+</a>` : ''}<a class="b ghost" href="${esc(m.nuovo)}">Nuovo link</a>${m.id === me.id ? '' : `<a class="b ghost" href="${esc(m.revoca)}">Togli l’accesso</a>`}`)).join('')}</ul>`),
+      `<div class="m-search"><label for="members-search" class="sr-only">Cerca tra gli iscritti</label><input id="members-search" type="search" placeholder="Cerca per nome, email, anno, sezione, ruolo…" autocomplete="off"><p class="hint" id="members-count" aria-live="polite">${members.length === 1 ? '1 iscritto' : `${members.length} iscritti`}</p></div><ul class="rows" id="members-list">${memberRows}</ul>`),
+    tile('telegram', 'Telegram', telegram.activeLinks, tgSummary, tgDetail, tgNeedsWebhook ? ' hot' : ''),
+    tile('whatsapp', 'WhatsApp', '', waSummary, waDetail),
+    tile('segreti', 'Segreti', secrets.length, segSummary, segDetail, overdueSecrets ? ' hot' : ''),
+    tile('collegamenti', 'Collegamenti', EXTERNAL_LINKS.length,
+      '<p>Gmail dell’associazione, GitHub, Cloudflare, Instagram, BotFather, Google Cloud e 1Password.</p>',
+      extRows),
     tile('posta', 'Email in uscita', outbox,
       outbox ? `<p>${outbox} email non ancora consegnate alla casella: il server riprova ogni 15 minuti per 7 giorni.</p>` : '<p>Tutte le email del sito sono arrivate alla casella.</p>',
       '<p class="q">Le email del sito (richieste, Collabora, segnalazioni, passaggi ai 18 anni, accessi dimenticati) vanno solo alla casella dell’associazione. Se un numero qui resta alto per ore, il recapito si è bloccato.</p>', outbox ? ' hot' : ''),
-    tile('canali', 'Canali', '',
-      `<p>Community ${WA_TAG} per tutti dai 14 anni, ${TG_TAG} per i maggiorenni, Instagram pubblico.</p>`,
-      `<ul class="rows">${[
-        [esc('Casella dell’associazione'), 'alumnigalileipz@gmail.com', 'https://mail.google.com/mail/?authuser=alumnigalileipz%40gmail.com'],
-        [`Community ${WA_TAG}`, 'Approvazione degli amministratori; solo voi aggiungete membri e gruppi', env.WHATSAPP_URL],
-        [esc('Instagram'), '@alumnigalileipz', 'https://www.instagram.com/alumnigalileipz/'],
-        [esc('Regole della community'), 'Da linkare in ogni gruppo', '/regole'],
-      ].filter(x => x[2]).map(([a, b, h]) => row(a, esc(b), `<a class="b ghost" href="${esc(h)}" rel="noopener noreferrer" target="_blank">Apri</a>`)).join('')}</ul>`),
     tile('promemoria', 'Come si fa', '',
       '<p>Approvare, rimandare un link d’accesso, togliere qualcuno: i passaggi in breve.</p>',
-      `<ol class="steps"><li><b>Approvare.</b> «Approva» prepara in Gmail il benvenuto con i link dei gruppi e dell’area: controllatelo e inviatelo dalla casella.</li><li><b>Link d’accesso perso.</b> Chi lo dimentica lo chiede da Accedi: vi arriva un’email con «Crea il nuovo link». Da qui, «Nuovo link» fa lo stesso.</li><li><b>Togliere qualcuno.</b> «Togli l’accesso» chiude l’area; poi toglietelo a mano da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni.</b> Arrivano nella casella: leggetele in due, prima risposta entro 7 giorni.</li></ol>`),
+      `<ol class="steps"><li><b>Approvare.</b> Apri «Richieste da decidere», scegli l’età verificata e premi «Approva»: poi invia da Gmail il benvenuto pronto.</li><li><b>Link d’accesso perso.</b> Da «Iscritti» premi «Nuovo link» e invia il messaggio pronto da Gmail.</li><li><b>Togliere qualcuno.</b> Da «Iscritti» premi «Togli l’accesso» (richiede conferma identità); poi toglilo a mano da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni e regole.</b> Le segnalazioni arrivano in casella: leggetele in due, prima risposta entro 7 giorni. <a href="/regole">Regole della community</a>.</li></ol>`),
   ];
-  // The greeting carries the two-person web from «Chi siamo» on the public page (drawn by the shell's NETJS).
-  return `<section class="hello"><div><h1>Dashboard fondatori</h1><p>Ciao ${esc(me.v.nome.split(/\s+/)[0])}, ecco il quadro della rete. Trascina un riquadro per spostarlo, aprilo per i dettagli.</p></div><svg class="net" id="net-chi" viewBox="0 0 360 170" aria-hidden="true"></svg></section><ul class="tiles" id="tiles">${tiles.join('')}</ul><p class="live" aria-live="polite"></p>`;
+  return `<section class="hello"><div><h1>Dashboard fondatori</h1><p>Ciao ${esc(me.v.nome.split(/\s+/)[0])}, ecco il quadro della rete. Trascina un riquadro per spostarlo, aprilo per gestire tutto da qui.</p></div><svg class="net" id="net-chi" viewBox="0 0 360 170" aria-hidden="true"></svg></section>${todoStrip}${reauthPanel}<ul class="tiles" id="tiles">${tiles.join('')}</ul><p class="live" aria-live="polite"></p>`;
 }
 
-export const CSS = `.tiles{position:relative;list-style:none;padding:2px 2px 8px;margin:clamp(40px,5vw,72px) -2px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:16px;align-items:start;overflow-x:clip}
+export const CSS = `.todo-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px;margin:clamp(24px,3.5vw,40px) 0 0}
+.todo-item{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:10px;background:var(--c);border:1px solid var(--r);text-decoration:none;color:var(--i);transition:border-color .15s}
+.todo-item:hover{border-color:var(--a)}.todo-item.hot{border-color:var(--g);background:color-mix(in srgb,var(--g) 7%,var(--c))}
+.todo-item b{font:600 1.35rem/1.15 Source,Georgia,serif;color:var(--i)}.todo-item.hot b{color:var(--g)}
+.todo-item span{font:500 .85rem/1.3 Commissioner,system-ui,sans-serif;color:var(--q)}
+.ra-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:16px 0 0;padding:14px 16px;border-radius:10px;background:var(--c);border:1px solid var(--r)}
+.ra-bar.confirmed{border-color:color-mix(in srgb,var(--a) 45%,var(--r))}
+.ra-info{min-width:0;flex:1 1 260px}.ra-info strong{display:block;font:600 .95rem/1.3 Commissioner,system-ui,sans-serif;color:var(--i)}.ra-info .st{margin-top:3px;font-size:.875rem;color:var(--q)}
+.ra-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%}
+.ra-pw-form{display:flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:100%}.ra-pw-form input{width:min(210px,100%);min-height:40px;padding:6px 10px;font-size:.9rem}
+.tiles{position:relative;list-style:none;padding:2px 2px 8px;margin:clamp(22px,3vw,36px) -2px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:16px;align-items:start;overflow-x:clip}
 .tl{min-width:0;touch-action:pan-y}.tl.open{grid-column:1/-1}
 .tlift{background:var(--c);border-radius:14px;padding:16px 18px 18px;box-shadow:0 0 0 .5px var(--r),0 1px 2px rgba(20,19,15,.06);transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s cubic-bezier(.2,.8,.2,1)}
 .tl.hot .tlift{box-shadow:0 0 0 1px var(--g),0 1px 2px rgba(20,19,15,.06)}
@@ -68,22 +378,41 @@ export const CSS = `.tiles{position:relative;list-style:none;padding:2px 2px 8px
 .th{display:flex;align-items:center;gap:8px}.th h2{font:600 1.125rem/1.2 Source,Georgia,serif;margin:0;flex:1}
 .n{font:650 .875rem Commissioner,system-ui,sans-serif;min-width:26px;height:26px;padding:0 8px;border-radius:13px;display:grid;place-items:center;background:var(--p);color:var(--i)}.tl.hot .n{background:var(--g);color:#11191E}
 .grip,.exp{border:0;background:none;color:var(--q);width:44px;height:44px;margin:-8px;display:grid;place-items:center;border-radius:7px;cursor:grab;padding:0}.grip{touch-action:none}.tl.lifted .grip{cursor:grabbing}.grip svg{width:8px;height:14px}.exp{cursor:pointer}.exp svg{width:16px;height:16px;transition:transform .2s cubic-bezier(.2,.8,.2,1)}.tl.open .exp svg{transform:rotate(180deg)}.grip:hover,.exp:hover{background:var(--p);color:var(--i)}
-.ts{margin-top:10px}.ts p,.td p{margin:0;font-size:1rem}.td{display:none;margin-top:14px;border-top:1px solid var(--r);padding-top:12px}.tl.open .td{display:block}.q{color:var(--q)!important;font-size:.9375rem!important;margin-top:12px!important}
+.ts{margin-top:10px}.ts p,.td p{margin:0;font-size:1rem}.td{display:none;margin-top:14px;border-top:1px solid var(--r);padding-top:14px}.tl.open .td{display:block}.q{color:var(--q)!important;font-size:.9375rem!important;margin-top:12px!important}
 .kpi{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.kpi div{background:var(--p);border-radius:10px;padding:10px 12px}.kpi b{display:block;font:600 1.6rem/1.1 Source,Georgia,serif}.kpi span{display:block;line-height:1.3;font:500 .8125rem/1.3 Commissioner,system-ui,sans-serif;color:var(--q)}
-.rows{list-style:none;padding:0;margin:0}.r{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--r)}.r:last-child{border-bottom:0}.r strong{display:block;font:600 1rem Commissioner,system-ui,sans-serif}.r em{font:500 .75rem Commissioner,system-ui,sans-serif;color:var(--g);font-style:normal;margin-left:6px}.r span{display:block;font:400 .875rem Commissioner,system-ui,sans-serif;color:var(--q);word-break:break-word}
-.acts{display:flex;gap:8px;flex-shrink:0;flex-wrap:wrap}.acts .b{min-height:44px;font-size:.875rem;padding:0 12px}.steps{margin:0;padding-left:20px}.steps li{margin:0 0 8px;color:var(--q)}.steps b{color:var(--i)}
+.rows{list-style:none;padding:0;margin:0}.r{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--r)}.r:last-child{border-bottom:0}
+.r.r-col{flex-direction:column;align-items:stretch;gap:8px}.r-main{min-width:0}
+.r strong{display:block;font:600 1rem Commissioner,system-ui,sans-serif}.r em{font:500 .75rem Commissioner,system-ui,sans-serif;color:var(--g);font-style:normal;margin-left:6px}.r span{display:block;font:400 .875rem/1.45 Commissioner,system-ui,sans-serif;color:var(--q);word-break:break-word;overflow-wrap:anywhere}
+.decl{margin-top:4px;color:var(--i)!important}.meta-extra{margin-top:2px;font-size:.84rem!important}
+.age-pick{border:1px solid var(--r);border-radius:8px;padding:8px 12px;margin:4px 0 0;background:var(--p);display:flex;flex-wrap:wrap;gap:10px 18px}
+.age-pick legend{padding:0 4px;font:600 .85rem Commissioner,system-ui,sans-serif;color:var(--q)}
+.rad{display:inline-flex;align-items:center;gap:8px;min-height:40px;margin:0;font:500 .9rem/1.3 Commissioner,system-ui,sans-serif;color:var(--i);cursor:pointer}.rad input{width:18px;height:18px;min-height:18px;margin:0;accent-color:var(--a);flex:none}
+.acts{display:flex;gap:8px;flex-shrink:0;flex-wrap:wrap;align-items:center}.acts .b{min-height:44px;font-size:.875rem;padding:0 12px}.acts .b.sm{min-height:40px}
+.rev-confirm{display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center}
+.draft-out{margin-top:6px;padding:10px 12px;border-radius:8px;background:var(--p);border:1px solid var(--r);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.subsec{margin-top:18px;padding-top:14px;border-top:1px solid var(--r)}.subsec h3{font:600 1rem/1.3 Source,Georgia,serif;margin:0 0 8px}
+.m-search{margin-bottom:12px}.m-search input{min-height:44px}.m-search .hint{margin-top:8px}
+.dash-form{margin-top:14px;padding-top:14px;border-top:1px solid var(--r)}.dash-form label{margin:10px 0 4px;font-size:.875rem}
+.seg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+.r span.badge-overdue{display:inline-block;width:auto;padding:2px 7px;margin-left:6px;border-radius:6px;font:600 .75rem/1.25 Commissioner,system-ui,sans-serif;background:color-mix(in srgb,var(--d) 14%,transparent);color:var(--d);border:1px solid color-mix(in srgb,var(--d) 45%,transparent);vertical-align:1px}
+.steps{margin:0;padding-left:20px}.steps li{margin:0 0 8px;color:var(--q)}.steps b{color:var(--i)}
 .live{position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;top:0;left:0}
-@media(max-width:560px){.r{flex-direction:column;align-items:flex-start}.tiles{grid-template-columns:1fr}}
+@media(max-width:620px){.r{flex-direction:column;align-items:flex-start}.tiles{grid-template-columns:1fr}.seg-grid{grid-template-columns:1fr}.ra-pw-form{width:100%}.ra-pw-form input{flex:1 1 160px}.todo-strip .todo-item:last-child:nth-child(odd){grid-column:1/-1}}
 @media(prefers-reduced-motion:reduce){.tlift,.exp svg{transition:none}}`;
 
-// Pointer drag with resting-geometry FLIP settling, horizontal clamping, and edge auto-scroll.
-export const SCRIPT = `(()=>{const box=document.getElementById('tiles'),live=document.querySelector('.live'),KEY='ag-fondatori-ordine';
+export function script(dashData, me, env, {NOKEY = ''} = {}) {
+  const googleId = env.GOOGLE_CLIENT_ID || '';
+  const secretsInit = dashData.secrets || [];
+  return `(()=>{const box=document.getElementById('tiles'),live=document.querySelector('.live'),KEY='ag-fondatori-ordine';
 const tiles=()=>[...box.children],name=el=>el.querySelector('h2').textContent;
 try{const saved=JSON.parse(localStorage.getItem(KEY)||'[]');saved.forEach(id=>{const el=box.querySelector('[data-tile="'+id+'"]');if(el)box.appendChild(el)})}catch{}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(tiles().map(t=>t.dataset.tile)))}catch{}};
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
-const openHash=()=>{const h=location.hash.slice(1);if(!h)return;const el=document.getElementById(h);if(el&&el.classList.contains('tl')&&!el.classList.contains('open')){el.classList.add('open');const eb=el.querySelector('.exp');if(eb)eb.setAttribute('aria-expanded','true')}};
+const openTile=el=>{if(el&&el.classList.contains('tl')&&!el.classList.contains('open')){el.classList.add('open');const eb=el.querySelector('.exp');if(eb)eb.setAttribute('aria-expanded','true')}};
+const openHash=()=>{const h=location.hash.slice(1);if(!h)return;const el=document.getElementById(h);if(el)openTile(el.closest('.tl')||el)};
 openHash();addEventListener('hashchange',openHash);
+const daFare=document.getElementById('da-fare');
+if(daFare){daFare.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a)return;const id=a.getAttribute('href').slice(1),el=document.getElementById(id);if(el){openTile(el.closest('.tl')||el);el.scrollIntoView({block:'start'})}})}
 function flip(change,skip){
   const first=new Map(tiles().map(t=>[t,{l:t.offsetLeft,t:t.offsetTop}]));
   change();
@@ -147,8 +476,9 @@ function stepScroll(){
 }
 box.addEventListener('pointerdown',e=>{
   if(e.button!==0)return;
-  const t=e.target.closest('.tl');if(!t||e.target.closest('a,.exp,input,textarea'))return;
+  const t=e.target.closest('.tl');if(!t)return;
   const onGrip=Boolean(e.target.closest('.grip'));
+  if(!onGrip&&e.target.closest('a,button,.exp,input,textarea,select,label,summary'))return;
   if(e.pointerType==='touch'){if(!onGrip)return}
   else if(!onGrip&&!e.target.closest('.th,.ts'))return;
   press={t,x:e.clientX,y:e.clientY,id:e.pointerId,onGrip};
@@ -179,4 +509,275 @@ function end(e){
 }
 box.addEventListener('pointerup',end);box.addEventListener('pointercancel',end);box.addEventListener('lostpointercapture',end);
 box.addEventListener('keydown',e=>{const g=e.target.closest('.grip');if(!g||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const t=g.closest('.tl'),all=tiles(),i=all.indexOf(t),d=e.key==='ArrowUp'||e.key==='ArrowLeft'?-1:1,j=Math.max(0,Math.min(all.length-1,i+d));if(i===j)return;
-flip(()=>box.insertBefore(t,d>0?all[j].nextSibling:all[j]));save();g.focus();live.textContent=name(t)+' in posizione '+(j+1)+'.'})})();`;
+flip(()=>box.insertBefore(t,d>0?all[j].nextSibling:all[j]));save();g.focus();live.textContent=name(t)+' in posizione '+(j+1)+'.'});
+
+// ---- Helpers ----
+const say=(el,txt)=>{if(typeof el==='string')el=document.getElementById(el);if(el)el.textContent=txt};
+const promptReauth=stEl=>{say(stEl,'Conferma prima la tua identità nella barra «Conferma identità» in alto e riprova.');const bar=document.getElementById('founder-reauth');if(bar)bar.scrollIntoView({behavior:'smooth',block:'nearest'})};
+const showDraft=(boxEl,gmailHref,mailtoHref,label,idPrefix)=>{
+  if(!boxEl)return;
+  boxEl.replaceChildren();
+  const a=document.createElement('a');a.className='b sm';a.id=idPrefix+'-gmail';a.href=gmailHref;a.target='_blank';a.rel='noopener noreferrer';a.textContent=label;
+  const m=document.createElement('a');m.className='b ghost sm';m.id=idPrefix+'-mailto';m.href=mailtoHref;m.textContent='Altra app email';
+  boxEl.append(a,m);boxEl.hidden=false;
+};
+const decTodo=(numId,itemId)=>{const b=document.getElementById(numId),it=document.getElementById(itemId);if(!b||!it)return;const v=Math.max(0,Number(b.textContent||0)-1);b.textContent=String(v);it.dataset.count=String(v);if(v===0)it.classList.remove('hot')};
+
+// ---- Founder Re-authentication bar ----
+const raBar=document.getElementById('founder-reauth'),raSt=document.getElementById('st-reauth'),raPk=document.getElementById('founder-ra-pk'),raPwForm=document.getElementById('founder-ra-pw-form');
+const markReauth=()=>{if(raBar)raBar.classList.add('confirmed');say(raSt,'Identità confermata per 5 minuti.')};
+if(raPk){raPk.onclick=async()=>{say(raSt,'');if(!window.PublicKeyCredential){say(raSt,${jsJson(NOKEY)});return}raPk.setAttribute('aria-busy','true');
+try{const o=await post('/api/area/riautentica-sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
+await post('/api/area/riautentica',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature)});markReauth()}catch{say(raSt,'Conferma con chiave d’accesso non riuscita. Riprova.')}raPk.removeAttribute('aria-busy')}}
+if(raPwForm){raPwForm.onsubmit=async e=>{e.preventDefault();const inp=document.getElementById('founder-ra-pw');say(raSt,'');try{await post('/api/area/riautentica',{currentPw:inp.value});inp.value='';markReauth()}catch(x){say(raSt,x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Password non corretta.')}}}
+${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('founder-ra-g');if(!el)return;google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});markReauth()}catch{say(raSt,'Account Google non corrispondente. Usa l’email con cui sei iscritto.')}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline';google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'medium',text:'signin_with',shape:'rectangular',locale:'it'})};` : ''}
+
+// ---- 2. Inline requests (approve / refuse) ----
+box.addEventListener('click',async e=>{
+  const reqBtn=e.target.closest('[data-req-act]');
+  if(reqBtn){
+    const id=reqBtn.dataset.reqId,a=reqBtn.dataset.reqAct,row=document.getElementById('req-row-'+id),stEl=document.getElementById('st-req-'+id),draftEl=document.getElementById('draft-req-'+id);
+    let eta='';
+    if(a==='ok'){
+      const picked=row&&row.querySelector('input[name="eta-'+id+'"]:checked');
+      if(!picked){say(stEl,'Seleziona prima se la persona è maggiorenne (18+) o minorenne.');return}
+      eta=picked.value;
+    }
+    reqBtn.disabled=true;reqBtn.setAttribute('aria-busy','true');say(stEl,'Invio in corso…');
+    try{
+      const r=await post('/api/fondatori/esito',{id,a,eta});
+      if(row)row.querySelectorAll('button,input').forEach(x=>x.disabled=true);
+      say(stEl,a==='ok'?'Approvata: '+r.nome+' ('+(r.adult?'18+':'minorenne')+'). Invia il benvenuto pronto qui sotto.':'Rifiutata: '+r.nome+'. La richiesta è stata cancellata; invia la risposta pronta qui sotto.');
+      showDraft(draftEl,r.gmail,r.mailto,a==='ok'?'Scrivi il benvenuto in Gmail':'Scrivi la risposta in Gmail','req-'+id);
+      decTodo('todo-n-richieste','todo-richieste');
+      const cnt=document.getElementById('cnt-richieste');if(cnt)cnt.textContent=String(Math.max(0,Number(cnt.textContent||0)-1));
+    }catch(x){
+      reqBtn.disabled=false;
+      if(x.message==='riautentica')promptReauth(stEl);
+      else if(x.message==='gia-deciso')say(stEl,'Questa richiesta è già stata decisa.');
+      else if(x.message==='eta')say(stEl,'Seleziona esplicitamente se la persona è maggiorenne o minorenne.');
+      else if(x.message==='limite')say(stEl,'Limite giornaliero di scritture raggiunto: riprova più tardi.');
+      else say(stEl,'Operazione non riuscita. Riprova.');
+    }
+    reqBtn.removeAttribute('aria-busy');
+    return;
+  }
+
+  // Inline revoke confirmation toggle
+  const askRev=e.target.closest('[data-revoca-ask]');
+  if(askRev){const id=askRev.dataset.revocaAsk,cf=document.getElementById('rev-confirm-'+id);if(cf){cf.hidden=false;askRev.hidden=true}return}
+  const canRev=e.target.closest('[data-revoca-cancel]');
+  if(canRev){const id=canRev.dataset.revocaCancel,cf=document.getElementById('rev-confirm-'+id),ask=document.getElementById('member-revoca-'+id);if(cf)cf.hidden=true;if(ask)ask.hidden=false;return}
+
+  // Per-member actions (nuovo, maggiorenne, revoca) from Iscritti or Richieste
+  const mBtn=e.target.closest('[data-member-act]');
+  if(mBtn){
+    const id=mBtn.dataset.memberId,a=mBtn.dataset.memberAct,scope=mBtn.dataset.scope||'member';
+    const stEl=document.getElementById('st-'+scope+'-'+id),draftEl=document.getElementById('draft-'+scope+'-'+id);
+    mBtn.disabled=true;mBtn.setAttribute('aria-busy','true');say(stEl,'Operazione in corso…');
+    try{
+      const r=await post('/api/fondatori/accesso',{id,a});
+      if(a==='nuovo'){
+        say(stEl,'Nuovo link d’accesso pronto per '+r.nome+'. Invialo da Gmail.');
+        showDraft(draftEl,r.gmail,r.mailto,'Scrivi il link in Gmail',scope+'-'+id);
+        mBtn.disabled=false;
+      }else if(a==='maggiorenne'){
+        say(stEl,'Maggiore età (18+) confermata per '+r.nome+'. Invia il messaggio di conferma da Gmail.');
+        showDraft(draftEl,r.gmail,r.mailto,'Scrivi la conferma in Gmail',scope+'-'+id);
+        const m18=document.getElementById('member-maggiorenne-'+id);if(m18)m18.remove();
+        const r18=document.getElementById('mag-confirm-'+id);if(r18)r18.disabled=true;
+        decTodo('todo-n-maggiorenni','todo-maggiorenni');
+      }else if(a==='revoca'){
+        say(stEl,'Accesso tolto a '+r.nome+'. Toglilo anche a mano da WhatsApp e Telegram.');
+        const row=document.getElementById('member-row-'+id);
+        if(row)row.querySelectorAll('button').forEach(b=>b.disabled=true);
+      }
+    }catch(x){
+      mBtn.disabled=false;
+      if(x.message==='riautentica')promptReauth(stEl);
+      else if(x.message==='mancante')say(stEl,'Questo iscritto non risulta più presente.');
+      else if(x.message==='limite')say(stEl,'Limite giornaliero di scritture raggiunto: riprova più tardi.');
+      else say(stEl,'Operazione non riuscita. Riprova.');
+    }
+    mBtn.removeAttribute('aria-busy');
+    return;
+  }
+
+  // Telegram join reset per member
+  const tgReset=e.target.closest('[data-tg-reset]');
+  if(tgReset){
+    const id=tgReset.dataset.tgReset,stEl=document.getElementById('st-member-'+id);
+    tgReset.disabled=true;tgReset.setAttribute('aria-busy','true');say(stEl,'Ripristino invito Telegram…');
+    try{
+      await post('/api/fondatori/telegram/reset',{id});
+      tgReset.remove();
+      say(stEl,'Invito Telegram ripristinato: ora può richiedere un nuovo link dall’area riservata.');
+    }catch(x){
+      tgReset.disabled=false;
+      say(stEl,x.message==='limite'?'Limite giornaliero di scritture raggiunto: riprova più tardi.':'Ripristino non riuscito. Riprova.');
+    }
+    tgReset.removeAttribute('aria-busy');
+    return;
+  }
+});
+
+// ---- 3. Members search ----
+const mSearch=document.getElementById('members-search'),mList=document.getElementById('members-list'),mCnt=document.getElementById('members-count');
+if(mSearch&&mList&&mCnt){
+  const norm=s=>String(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().trim();
+  const rows=[...mList.children];
+  mSearch.addEventListener('input',()=>{
+    const q=norm(mSearch.value);let shown=0;
+    for(const li of rows){const ok=!q||norm(li.dataset.q).includes(q);li.hidden=!ok;if(ok)shown++}
+    mCnt.textContent=shown===1?'1 iscritto trovato':shown+' iscritti'+(q?' trovati':'');
+  });
+}
+
+// ---- 4. Telegram tile actions ----
+const tgWhBtn=document.getElementById('tg-set-webhook'),tgRevAll=document.getElementById('tg-revoke-all'),stTg=document.getElementById('st-tg-dash');
+if(tgWhBtn){
+  tgWhBtn.onclick=async()=>{
+    tgWhBtn.disabled=true;tgWhBtn.setAttribute('aria-busy','true');say(stTg,'Collegamento del bot in corso…');
+    try{
+      const r=await post('/api/fondatori/telegram/webhook',{});
+      say(stTg,'Bot collegato: gli ingressi nel gruppo Telegram ora vengono registrati.');
+      say('tg-wh-status','Collegato ('+r.url+')');
+      say('tg-wh-summary','webhook attivo');
+      const tb=document.getElementById('todo-n-telegram'),ti=document.getElementById('todo-telegram'),tt=document.getElementById('tile-telegram');
+      if(tb)tb.textContent='Attivo';if(ti){ti.dataset.count='0';ti.classList.remove('hot')}if(tt)tt.classList.remove('hot');
+    }catch(x){
+      if(x.message==='riautentica')promptReauth(stTg);
+      else if(x.message==='webhook-secret')say(stTg,'Manca il secret TELEGRAM_WEBHOOK_SECRET nel Worker.');
+      else say(stTg,'Collegamento del bot non riuscito. Controlla il token del bot e riprova.');
+    }
+    tgWhBtn.disabled=false;tgWhBtn.removeAttribute('aria-busy');
+  };
+}
+if(tgRevAll){
+  tgRevAll.onclick=async()=>{
+    tgRevAll.disabled=true;tgRevAll.setAttribute('aria-busy','true');say(stTg,'Revoca dei link personali attivi in corso…');
+    try{
+      const r=await post('/api/fondatori/telegram/revoca-tutti',{});
+      say(stTg,r.count===0?'Nessun link personale attivo da revocare.':r.count===1?'Revocato 1 link personale attivo.':'Revocati '+r.count+' link personali attivi.');
+      say('tg-active-count','0');say('cnt-telegram','0');
+    }catch(x){
+      if(x.message==='riautentica')promptReauth(stTg);
+      else say(stTg,'Revoca non riuscita. Riprova.');
+    }
+    tgRevAll.disabled=false;tgRevAll.removeAttribute('aria-busy');
+  };
+}
+
+// ---- 5. WhatsApp tile form ----
+const waForm=document.getElementById('wa-form'),stWa=document.getElementById('st-wa');
+if(waForm){
+  waForm.onsubmit=async e=>{
+    e.preventDefault();
+    const inp=document.getElementById('wa-url-input'),btn=document.getElementById('wa-url-save'),u=inp.value.trim();
+    if(!/^https:\\/\\/chat\\.whatsapp\\.com\\/[A-Za-z0-9_-]{6,80}$/.test(u)){say(stWa,'Inserisci un link valido che inizia con https://chat.whatsapp.com/');return}
+    btn.disabled=true;btn.setAttribute('aria-busy','true');say(stWa,'Salvataggio in corso…');
+    try{
+      const r=await post('/api/fondatori/whatsapp',{url:u});
+      inp.value='';
+      say(stWa,'Link community WhatsApp aggiornato (salvato in KV cfg:whatsapp_url).');
+      const src=document.getElementById('wa-source');if(src)src.innerHTML='<strong>Fonte attuale:</strong> Salvato in dashboard (KV cfg:whatsapp_url, sostituisce il secret WHATSAPP_URL).';
+      say('wa-source-short','dashboard (KV)');
+      const openA=document.getElementById('wa-open-link');if(openA){openA.href=r.url;openA.hidden=false}
+    }catch(x){
+      if(x.message==='riautentica')promptReauth(stWa);
+      else if(x.message==='url')say(stWa,'Link WhatsApp non valido: deve iniziare con https://chat.whatsapp.com/');
+      else say(stWa,'Salvataggio non riuscito. Riprova.');
+    }
+    btn.disabled=false;btn.removeAttribute('aria-busy');
+  };
+}
+
+// ---- 7. Segreti metadata-only index ----
+const segForm=document.getElementById('seg-form'),segList=document.getElementById('segreti-list'),stSeg=document.getElementById('st-segreti');
+const segId=document.getElementById('seg-id'),segNome=document.getElementById('seg-nome'),segSblocca=document.getElementById('seg-sblocca'),segDove=document.getElementById('seg-dove'),segChi=document.getElementById('seg-chi'),segRinnovo=document.getElementById('seg-rinnovo'),segSub=document.getElementById('seg-submit'),segCan=document.getElementById('seg-cancel'),segTitle=document.getElementById('seg-form-title');
+let secrets=${jsJson(secretsInit)};
+const looksSecret=val=>{
+  const s=String(val||'').trim();if(!s)return false;
+  if(/share\\.1password\\.com/i.test(s))return true;
+  if(/\\d+:[A-Za-z0-9_-]{30,}/.test(s))return true;
+  if(/(?:sk-|ghp_|ops_)/i.test(s))return true;
+  const c=s.replace(/https?:\\/\\/my\\.1password\\.com\\/?(?=$|[\\s,;)·])/gi,' ');
+  if(/1password\\.com\\//i.test(c))return true;
+  if(/https?:\\/\\//i.test(c))return true;
+  if(/[A-Fa-f0-9]{25,}/.test(c))return true;
+  if(/[A-Za-z0-9+/_-]{25,}={0,2}/.test(c))return true;
+  return false;
+};
+const resetSegForm=()=>{segId.value='';segNome.value='';segSblocca.value='';segDove.value='';segChi.value='';segRinnovo.value='';segSub.textContent='Aggiungi voce';segTitle.textContent='Aggiungi voce all’indice';segCan.hidden=true};
+const renderSecrets=items=>{
+  secrets=items||[];
+  if(!segList)return;
+  segList.replaceChildren();
+  let overdue=0;
+  if(!secrets.length){
+    const li=document.createElement('li');li.className='r';const d=document.createElement('div'),sp=document.createElement('span');sp.textContent='Nessuna voce ancora inserita nell’indice.';d.append(sp);li.append(d);segList.append(li);
+  }else{
+    for(const s of secrets){
+      if(s.overdue)overdue++;
+      const li=document.createElement('li');li.className='r r-col';li.id='seg-row-'+s.id;
+      const rm=document.createElement('div');rm.className='r-main';
+      const st=document.createElement('strong');st.textContent=s.nome;
+      if(s.overdue){const b=document.createElement('span');b.className='badge badge-overdue';b.textContent='Scaduto';st.append(' ',b)}
+      const sp=document.createElement('span');sp.textContent=s.sblocca+' · '+s.dove+' · Chi: '+s.chi+(s.rinnovo?' · Rinnovo entro: '+s.rinnovo:'');
+      rm.append(st,sp);
+      const acts=document.createElement('div');acts.className='acts';
+      const ed=document.createElement('button');ed.type='button';ed.className='b ghost sm';ed.id='seg-edit-'+s.id;ed.dataset.segEdit=s.id;ed.setAttribute('aria-label','Modifica voce '+s.nome);ed.textContent='Modifica';
+      const dl=document.createElement('button');dl.type='button';dl.className='b ghost sm';dl.id='seg-del-'+s.id;dl.dataset.segDel=s.id;dl.setAttribute('aria-label','Rimuovi voce '+s.nome);dl.textContent='Rimuovi';
+      acts.append(ed,dl);li.append(rm,acts);segList.append(li);
+    }
+  }
+  const cEl=document.getElementById('cnt-segreti');if(cEl)cEl.textContent=String(secrets.length);
+  const tb=document.getElementById('todo-n-segreti'),ti=document.getElementById('todo-segreti'),tt=document.getElementById('tile-segreti');
+  if(tb)tb.textContent=String(overdue);if(ti){ti.dataset.count=String(overdue);ti.classList.toggle('hot',overdue>0)}if(tt)tt.classList.toggle('hot',overdue>0);
+};
+if(segCan)segCan.onclick=()=>{resetSegForm();say(stSeg,'Modifica annullata.')};
+if(segList){
+  segList.addEventListener('click',async e=>{
+    const ed=e.target.closest('[data-seg-edit]');
+    if(ed){
+      const it=secrets.find(x=>x.id===ed.dataset.segEdit);if(!it)return;
+      segId.value=it.id;segNome.value=it.nome;segSblocca.value=it.sblocca;segDove.value=it.dove;segChi.value=it.chi;segRinnovo.value=it.rinnovo||'';
+      segSub.textContent='Salva modifiche';segTitle.textContent='Modifica voce: '+it.nome;segCan.hidden=false;say(stSeg,'Modifica i campi e salva.');segNome.focus();
+      return;
+    }
+    const dl=e.target.closest('[data-seg-del]');
+    if(dl){
+      const id=dl.dataset.segDel;dl.disabled=true;say(stSeg,'Rimozione in corso…');
+      try{
+        const r=await post('/api/fondatori/segreti',{action:'remove',id});
+        renderSecrets(r.items);if(segId.value===id)resetSegForm();say(stSeg,'Voce rimossa dall’indice.');
+      }catch(x){
+        dl.disabled=false;
+        if(x.message==='riautentica')promptReauth(stSeg);
+        else say(stSeg,'Rimozione non riuscita. Riprova.');
+      }
+    }
+  });
+}
+if(segForm){
+  segForm.onsubmit=async e=>{
+    e.preventDefault();say(stSeg,'');
+    const payload={action:segId.value?'edit':'add',id:segId.value||undefined,nome:segNome.value.trim(),sblocca:segSblocca.value.trim(),dove:segDove.value.trim(),chi:segChi.value.trim(),rinnovo:segRinnovo.value.trim()};
+    for(const v of [payload.nome,payload.sblocca,payload.dove,payload.chi,payload.rinnovo]){
+      if(looksSecret(v)){say(stSeg,${jsJson(SECRET_REFUSAL)});return}
+    }
+    if(!payload.nome||!payload.sblocca||!payload.dove||!payload.chi){say(stSeg,'Compila nome, cosa sblocca, dove si trova e chi lo tiene.');return}
+    segSub.disabled=true;segSub.setAttribute('aria-busy','true');
+    try{
+      const r=await post('/api/fondatori/segreti',payload);
+      renderSecrets(r.items);resetSegForm();say(stSeg,payload.action==='edit'?'Voce aggiornata nell’indice.':'Voce aggiunta all’indice.');
+    }catch(x){
+      if(x.message==='riautentica')promptReauth(stSeg);
+      else if(x.message==='segreto')say(stSeg,(x.j&&x.j.message)||${jsJson(SECRET_REFUSAL)});
+      else say(stSeg,'Controlla i campi e riprova.');
+    }
+    segSub.disabled=false;segSub.removeAttribute('aria-busy');
+  };
+}
+})();`;
+}

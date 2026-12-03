@@ -55,6 +55,21 @@ const initials = nome => {
 export const SITE = 'https://alumnigalileipz.org';
 export const ORIGINS = [SITE, 'https://www.alumnigalileipz.org'];
 export const originOk = (request, env) => env.DEV === '1' || ORIGINS.includes(request.headers.get('Origin') || '');
+export const WA_URL_RE = /^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9_-]{6,80}$/;
+
+export function safeNext(raw) {
+  const s = String(raw || '').trim();
+  if (!s || !/^\/(?!\/)[^\r\n\\]*$/.test(s)) return '/area';
+  return s;
+}
+
+export async function getWhatsAppConfig(env) {
+  const kvUrl = env.MESSAGGI ? String(await env.MESSAGGI.get('cfg:whatsapp_url') || '').trim() : '';
+  if (kvUrl && WA_URL_RE.test(kvUrl)) return {url: kvUrl, source: 'kv'};
+  const envUrl = String(env.WHATSAPP_URL || '').trim();
+  if (envUrl) return {url: envUrl, source: 'env'};
+  return {url: '', source: 'none'};
+}
 
 export const EMAIL_RE = /^(?!.*\.\.)[A-Za-z0-9_%+-](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9_%+-])?@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
 const TG_RE = /^@[A-Za-z0-9_]{5,32}$/;
@@ -352,6 +367,7 @@ export async function confirmAdult(env, id) {
   m.v = {...m.v, maggiorenne: true};
   // Never widen visibility automatically when confirming adulthood.
   await saveMember(env, m);
+  await env.MESSAGGI.delete(`mag:${id}`);
   return m;
 }
 
@@ -426,6 +442,7 @@ export async function revoke(env, id) {
   await env.MESSAGGI.delete(`aiuto:${id}`);
   await env.MESSAGGI.delete(`mag:${id}`);
   await env.MESSAGGI.delete(`tg:${id}`);
+  await env.MESSAGGI.delete(`tg-joined:${id}`);
   await env.MESSAGGI.delete(`m:${id}`);
   await env.MESSAGGI.delete(`me:${m.v.email}`);
   return true;  // any remaining open session dies at the next request because m:<id> no longer exists
@@ -451,7 +468,7 @@ function parseSessionValue(raw) {
   return {id: raw, sid: '', at: '', label: '', reauthAt: 0};
 }
 
-async function sessionInfo(request, env) {
+export async function sessionInfo(request, env) {
   const tok = cookieOf(request); if (!tok) return null;
   const raw = await env.MESSAGGI.get(`ses:${tok}`); if (!raw) return null;
   const ses = parseSessionValue(raw); if (!ses || !ses.id) return null;
@@ -470,6 +487,26 @@ async function sessionInfo(request, env) {
     await env.MESSAGGI.put(idxKey, tok, {expirationTtl: SESSION_TTL, metadata: {sid: ses.sid, at: ses.at || '', label: ses.label || 'Browser'}});
   }
   return {me, ses, tok};
+}
+
+export const hasFreshReauth = ses => Boolean(ses && ses.reauthAt && (Date.now() - ses.reauthAt) < REAUTH_MS);
+
+export async function checkReauth(env, info, currentPw) {
+  if (!info) return {ok: false, status: 401, error: 'accesso'};
+  if (hasFreshReauth(info.ses)) return {ok: true};
+  const {me} = info;
+  if (me.pw && typeof currentPw === 'string' && currentPw.length > 0) {
+    const lock = `fail:${me.v.email}`, fails = Number(await env.MESSAGGI.get(lock) || 0);
+    if (fails >= 10) return {ok: false, status: 429, error: 'bloccato'};
+    const ok = currentPw.length <= 200 && await checkPassword(currentPw, me.pw);
+    if (!ok) {
+      await env.MESSAGGI.put(lock, String(fails + 1), {expirationTtl: 900});
+      return {ok: false, status: 403, error: 'riautentica'};
+    }
+    if (fails > 0) await env.MESSAGGI.delete(lock);
+    return {ok: true};
+  }
+  return {ok: false, status: 403, error: 'riautentica'};
 }
 
 async function sessionMember(request, env) {
@@ -825,11 +862,14 @@ function areaSearchItems(me, env, cards = []) {
   );
   if (founder) {
     items.push(
-      {t: 'Dashboard fondatori', d: 'Quadro della rete: richieste, iscritti, email in uscita, canali e promemoria.', q: 'dashboard fondatori amministrazione gestione rete', h: '/fondatori'},
-      {t: 'Richieste da decidere', d: 'Dashboard fondatori · Richieste d’iscrizione in attesa di verifica e approvazione.', q: 'dashboard fondatori richieste approva rifiuta verifica attesa', h: '/fondatori#tile-richieste'},
-      {t: 'Iscritti', d: 'Dashboard fondatori · Elenco iscritti, nuovo link d’accesso, conferma 18+ e revoca.', q: 'dashboard fondatori iscritti membri nuovo link conferma revoca togli accesso', h: '/fondatori#tile-iscritti'},
+      {t: 'Dashboard fondatori', d: 'Quadro della rete: richieste, iscritti, Telegram, WhatsApp, collegamenti e segreti.', q: 'dashboard fondatori amministrazione gestione rete da fare', h: '/fondatori'},
+      {t: 'Richieste da decidere', d: 'Dashboard fondatori · Richieste d’iscrizione, passaggi 18+ e recupero accesso.', q: 'dashboard fondatori richieste approva rifiuta verifica attesa 18+ maggiorenne recupero', h: '/fondatori#tile-richieste'},
+      {t: 'Iscritti', d: 'Dashboard fondatori · Elenco ricercabile iscritti, nuovo link, conferma 18+, reset Telegram e revoca.', q: 'dashboard fondatori iscritti membri cerca nuovo link conferma revoca togli accesso telegram', h: '/fondatori#tile-iscritti'},
       {t: 'Email in uscita', d: 'Dashboard fondatori · Stato della coda email verso la casella dell’associazione.', q: 'dashboard fondatori email posta uscita coda recapito', h: '/fondatori#tile-posta'},
-      {t: 'Canali', d: 'Dashboard fondatori · Casella Gmail, community WhatsApp, Instagram e regole.', q: 'dashboard fondatori canali gmail whatsapp instagram regole', h: '/fondatori#tile-canali'},
+      {t: 'Telegram', d: 'Dashboard fondatori · Stato bot, webhook, inviti personali delle ultime 24 ore e revoca link.', q: 'dashboard fondatori telegram bot webhook collega revoca link gruppo', h: '/fondatori#tile-telegram'},
+      {t: 'WhatsApp', d: 'Dashboard fondatori · Link della community, sostituzione e guida al reset su WhatsApp.', q: 'dashboard fondatori whatsapp community link sostituisci approva nuovi partecipanti', h: '/fondatori#tile-whatsapp'},
+      {t: 'Collegamenti', d: 'Dashboard fondatori · Gmail, GitHub, Cloudflare, Instagram, BotFather, Google Cloud e 1Password.', q: 'dashboard fondatori collegamenti console gmail github cloudflare routing instagram botfather oauth 1password', h: '/fondatori#tile-collegamenti'},
+      {t: 'Segreti', d: 'Dashboard fondatori · Indice solo metadati delle credenziali condivise e scadenze di rinnovo.', q: 'dashboard fondatori segreti credenziali 1password scadenza rinnovo indice', h: '/fondatori#tile-segreti'},
       {t: 'Come si fa', d: 'Dashboard fondatori · Promemoria operativo per approvazioni, link persi e segnalazioni.', q: 'dashboard fondatori come si fa guida promemoria segnalazioni', h: '/fondatori#tile-promemoria'},
     );
   }
@@ -901,21 +941,40 @@ if(a.length<10){s2.textContent='Almeno 10 caratteri.';return}if(a!==b){s2.textCo
 try{await post('/api/chiave/password',{t,pw:a});location.href='/area'}catch(x){s2.textContent=x.message==='scaduto'?'Questo link è scaduto o è già stato usato. Scrivici e te ne mandiamo un altro.':'Non è andata. Riprova.'}}`, door: true, referrer: 'no-referrer'});
 }
 
-function loginPage(googleId) {
+export function founderConfirmPage({title, summary, extraForm = '', buttonLabel, needReauthNote = '', info, env}) {
+  const {me, ses} = info;
+  const fresh = hasFreshReauth(ses);
+  const hasPasskey = Array.isArray(me.keys) && me.keys.length > 0;
+  const hasGoogle = Boolean(env.GOOGLE_CLIENT_ID);
+  const hasPw = Boolean(me.pw);
+  const reauthBlock = fresh
+    ? '<p class="hint" style="margin-top:14px">Identità confermata di recente: puoi procedere.</p>'
+    : `<div class="reauth-box" style="margin-top:16px"><p style="margin:0;color:var(--i)"><strong>Conferma la tua identità</strong></p><p class="hint">${esc(needReauthNote || 'Questa azione richiede una conferma d’identità recente.')}</p>${hasPw ? '<label for="fc-pw">Password attuale</label><input id="fc-pw" name="currentPw" type="password" autocomplete="current-password">' : ''}${hasPasskey || hasGoogle ? `<div class="reauth-acts">${hasPasskey ? '<button type="button" class="b ghost sm" id="fc-ra-pk">Conferma con chiave d’accesso</button>' : ''}${hasGoogle ? '<div id="fc-ra-g" class="gbtn" style="margin-top:0"></div>' : ''}</div>` : ''}<p class="st" id="st-fc-ra" role="status"></p></div>`;
+  const script = fresh ? '' : `const stRa=document.getElementById('st-fc-ra'),pkBtn=document.getElementById('fc-ra-pk');
+if(pkBtn){pkBtn.onclick=async()=>{stRa.textContent='';if(!window.PublicKeyCredential){stRa.textContent=${jsJson(NOKEY)};return}pkBtn.setAttribute('aria-busy','true');
+try{const o=await post('/api/area/riautentica-sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
+await post('/api/area/riautentica',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature)});stRa.textContent='Identità confermata per 5 minuti.'}catch{stRa.textContent='Conferma non riuscita. Riprova.'}pkBtn.removeAttribute('aria-busy')}}
+${hasGoogle ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('fc-ra-g');if(!el)return;google.accounts.id.initialize({client_id:${jsJson(env.GOOGLE_CLIENT_ID)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});stRa.textContent='Identità confermata per 5 minuti.'}catch{stRa.textContent='Account Google non corrispondente. Usa l’email con cui sei iscritto.'}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline';google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'medium',text:'signin_with',shape:'rectangular',locale:'it'})};` : ''}`;
+  return shell(title, {main: `<h1>${esc(title)}</h1><div class="box"><p style="color:var(--i)">${summary}</p><form method="post">${extraForm}${reauthBlock}<button class="b wide" style="margin-top:18px" type="submit">${esc(buttonLabel)}</button></form></div><p style="text-align:center;margin-top:16px"><a href="/fondatori">Torna alla Dashboard fondatori</a></p>`},
+    {door: true, referrer: 'no-referrer', head: !fresh && hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', google: !fresh && hasGoogle, script});
+}
+
+function loginPage(googleId, next = '/area') {
+  const dest = safeNext(next);
   const google = googleId ? `<div id="gbtn" class="gbtn"></div><p class="st" id="st3" role="status"></p>` : '';
   return shell('Accedi', {main: `<h1>Accedi</h1><div class="box"><button class="b wide" id="go">Accedi con la chiave d’accesso</button><p class="st" id="st" role="status"></p>${google}
 <p class="or"><span>oppure con email e password</span></p><form id="pw"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required><label for="pp">Password</label><input id="pp" type="password" autocomplete="current-password" required><button class="b ghost wide" style="margin-top:16px">Accedi con la password</button><p class="st" id="st2" role="status"></p></form></div>
 <details class="help"><summary>Password dimenticata o telefono nuovo?</summary><form id="aiuto"><p>Scrivi l’email con cui ti sei iscritto: avvisiamo i fondatori, che ti mandano un nuovo link d’accesso.</p><label for="ae">Email</label><input id="ae" type="email" autocomplete="email" required><button class="b ghost" style="margin-top:14px">Chiedi un nuovo link</button><p class="st" id="st4" role="status"></p></form></details>`},
-    {script: `const st=document.getElementById('st'),go=document.getElementById('go');
+    {script: `const NEXT=${jsJson(dest)},st=document.getElementById('st'),go=document.getElementById('go');
 go.onclick=async()=>{st.textContent='';if(!window.PublicKeyCredential){st.textContent=${jsJson(NOKEY)};return}go.setAttribute('aria-busy','true');
 try{const o=await post('/api/chiave/sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
-await post('/api/chiave/entra',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature),uh:r.userHandle?b64u(r.userHandle):''});location.href='/area'}
+await post('/api/chiave/entra',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature),uh:r.userHandle?b64u(r.userHandle):''});location.href=NEXT}
 catch(e){st.textContent='Accesso non riuscito. Se hai cambiato dispositivo, usa Google o la password, oppure chiedi un nuovo link qui sotto.'}go.removeAttribute('aria-busy')};
 document.getElementById('pw').onsubmit=async e=>{e.preventDefault();const s2=document.getElementById('st2');
-try{await post('/api/chiave/entra-password',{email:document.getElementById('em').value.trim(),pw:document.getElementById('pp').value});location.href='/area'}catch(x){s2.textContent=x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Email o password non corrette.'}};
+try{await post('/api/chiave/entra-password',{email:document.getElementById('em').value.trim(),pw:document.getElementById('pp').value});location.href=NEXT}catch(x){s2.textContent=x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Email o password non corrette.'}};
 document.getElementById('aiuto').onsubmit=async e=>{e.preventDefault();const s4=document.getElementById('st4'),b=e.target.querySelector('button');b.setAttribute('aria-busy','true');
 try{await post('/api/chiave/aiuto',{email:document.getElementById('ae').value.trim()});s4.textContent='Fatto. Se l’email è di un iscritto, ti arriva un nuovo link appena uno dei fondatori lo vede.';b.disabled=true}catch(x){s4.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Non è partita. Riprova.'}b.removeAttribute('aria-busy')};
-${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('gbtn');google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{const s3=document.getElementById('st3');s3.textContent='';try{await post('/api/chiave/google',{credential:r.credential});location.href='/area'}catch(x){s3.textContent='Questo account Google non corrisponde a nessun iscritto. Usa l’email con cui ti sei iscritto.'}}});
+${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('gbtn');google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{const s3=document.getElementById('st3');s3.textContent='';try{await post('/api/chiave/google',{credential:r.credential});location.href=NEXT}catch(x){s3.textContent='Questo account Google non corrisponde a nessun iscritto. Usa l’email con cui ti sei iscritto.'}}});
 google.accounts.id.renderButton(el,{type:'standard',theme:(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',size:'large',text:'signin_with',shape:'rectangular',logo_alignment:'center',width:Math.min(400,Math.round(el.clientWidth)),locale:'it'})};` : ''}`, head: googleId ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', door: true, google: Boolean(googleId)});
 }
 
@@ -1033,6 +1092,7 @@ if(tgBtn){
     stTg.textContent='';if(stCopy)stCopy.textContent='';tgBtn.disabled=true;tgBtn.setAttribute('aria-busy','true');
     try{
       const r=await post('/api/area/telegram',{});
+      if(r&&r.joined){stTg.textContent=r.message||'Sei già nel gruppo Telegram';tgBtn.disabled=true;tgBtn.removeAttribute('aria-busy');return}
       if(!r||!r.ok||typeof r.link!=='string'||!/^https:\\/\\/t\\.me\\//.test(r.link))throw new Error('telegram');
       tgLink.href=r.link;if(tgUrl)tgUrl.textContent=r.link;tgBtn.hidden=true;if(acts&&!acts.querySelector('a'))acts.hidden=true;tgOut.hidden=false;
     }catch(x){
@@ -1250,7 +1310,7 @@ export const siteOrigin = (env, url) => env.DEV === '1' && env.DEV_ORIGIN ? env.
 // ---- router: returns a Response for area paths, or null ----
 export async function handle(request, env, ctx, url, deps) {
   const p = url.pathname, origin = siteOrigin(env, url), rpId = new URL(origin).hostname, secure = origin.startsWith('https:');
-  if (!['/accedi', '/attiva', '/area', '/area/profilo', '/area/impostazioni', '/esci', '/fondatori'].includes(p) && !p.startsWith('/api/chiave/') && !p.startsWith('/api/area/')) return null;
+  if (!['/accedi', '/attiva', '/area', '/area/profilo', '/area/impostazioni', '/esci', '/fondatori'].includes(p) && !p.startsWith('/api/chiave/') && !p.startsWith('/api/area/') && !p.startsWith('/api/fondatori/')) return null;
 
   if (p === '/api/area/presenta') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return json({ok: false, error: 'troppe'}, 429);
@@ -1266,8 +1326,9 @@ export async function handle(request, env, ctx, url, deps) {
   }
   if (p === '/accedi') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
-    if (await sessionMember(request, env)) return redirect('/area');
-    return loginPage(env.GOOGLE_CLIENT_ID);
+    const next = safeNext(url.searchParams.get('next'));
+    if (await sessionMember(request, env)) return redirect(next);
+    return loginPage(env.GOOGLE_CLIENT_ID, next);
   }
   if (p === '/esci') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
@@ -1292,32 +1353,40 @@ export async function handle(request, env, ctx, url, deps) {
   }
   if (p === '/fondatori') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
-    const me = await sessionMember(request, env);
-    if (!me) return redirect('/accedi');
+    const info = await sessionInfo(request, env);
+    if (!info) return redirect('/accedi?next=%2Ffondatori');
+    const {me, ses} = info;
     if (me.v.fondatore !== true) return redirect('/area');
-    const [dashData, cards] = await Promise.all([F.data(env, deps.link), listVisibleCards(env, me)]);
-    return shell('Dashboard fondatori', {nav: accountNav(me, 'fondatori'), main: F.page(dashData, me, env, {WA_TAG, TG_TAG})}, {wide: true, home: '/area', head: `<style>${F.CSS}</style>`, nets: CHIJS, script: F.SCRIPT, search: {items: areaSearchItems(me, env, cards), adult: isAdult(me)}});
+    const wa = await getWhatsAppConfig(env);
+    const envEff = {...env, WHATSAPP_URL: wa.url};
+    const [dashData, cards] = await Promise.all([F.data(env, {tgApi: deps.tgApi, webhookUrl: deps.TG_WEBHOOK_URL, wa}), listVisibleCards(env, me)]);
+    const hasGoogle = Boolean(env.GOOGLE_CLIENT_ID);
+    const freshReauth = hasFreshReauth(ses);
+    const head = `<style>${F.CSS}</style>${hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : ''}`;
+    return shell('Dashboard fondatori',
+      {nav: accountNav(me, 'fondatori'), main: F.page(dashData, me, envEff, {WA_TAG, TG_TAG, freshReauth})},
+      {wide: true, home: '/area', head, google: hasGoogle, nets: CHIJS, script: F.script(dashData, me, envEff, {freshReauth, NOKEY}), search: {items: areaSearchItems(me, envEff, cards), adult: isAdult(me)}});
   }
   if (p === '/area') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const me = await sessionMember(request, env);
     if (!me) return redirect('/accedi');
-    const cards = await listVisibleCards(env, me);
-    return areaPage(me, cards, env);
+    const [cards, wa] = await Promise.all([listVisibleCards(env, me), getWhatsAppConfig(env)]);
+    return areaPage(me, cards, {...env, WHATSAPP_URL: wa.url});
   }
   if (p === '/area/profilo') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const me = await sessionMember(request, env);
     if (!me) return redirect('/accedi');
-    const cards = await listVisibleCards(env, me);
-    return profiloPage(me, env, cards);
+    const [cards, wa] = await Promise.all([listVisibleCards(env, me), getWhatsAppConfig(env)]);
+    return profiloPage(me, {...env, WHATSAPP_URL: wa.url}, cards);
   }
   if (p === '/area/impostazioni') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const info = await sessionInfo(request, env);
     if (!info) return redirect('/accedi');
-    const [sessions, cards] = await Promise.all([listMemberSessions(env, info.me), listVisibleCards(env, info.me)]);
-    return impostazioniPage(info.me, info.ses.sid, env, sessions, cards);
+    const [sessions, cards, wa] = await Promise.all([listMemberSessions(env, info.me), listVisibleCards(env, info.me), getWhatsAppConfig(env)]);
+    return impostazioniPage(info.me, info.ses.sid, {...env, WHATSAPP_URL: wa.url}, sessions, cards);
   }
 
   // JSON APIs
@@ -1376,7 +1445,7 @@ export async function handle(request, env, ctx, url, deps) {
     const email = String(data.email || '').trim().toLowerCase().slice(0, 200), id = email && await env.MESSAGGI.get(`me:${email}`);
     const m = id && await env.MESSAGGI.get(`m:${id}`, 'json');
     if (m && !(await env.MESSAGGI.get(`aiuto:${id}`))) {
-      await env.MESSAGGI.put(`aiuto:${id}`, '1', {expirationTtl: 3600});
+      await env.MESSAGGI.put(`aiuto:${id}`, JSON.stringify({at: new Date().toISOString()}), {expirationTtl: 3600});
       await deps.queue(env, ctx, deps.mails.recupero(m.v, new Date().toISOString(), await deps.link(env, '/api/accesso', {id, a: 'nuovo'})), false);
       await b.commit();
     }
@@ -1434,21 +1503,9 @@ export async function handle(request, env, ctx, url, deps) {
     return json({ok: true});
   }
 
-  const hasFreshReauth = () => Boolean(ses.reauthAt && (Date.now() - ses.reauthAt) < REAUTH_MS);
   async function requireReauth() {
-    if (hasFreshReauth()) return {ok: true};
-    if (me.pw && typeof data.currentPw === 'string') {
-      const lock = `fail:${me.v.email}`, fails = Number(await env.MESSAGGI.get(lock) || 0);
-      if (fails >= 10) return {ok: false, res: json({ok: false, error: 'bloccato'}, 429)};
-      const ok = data.currentPw.length <= 200 && await checkPassword(data.currentPw, me.pw);
-      if (!ok) {
-        await env.MESSAGGI.put(lock, String(fails + 1), {expirationTtl: 900});
-        return {ok: false, res: json({ok: false, error: 'riautentica'}, 403)};
-      }
-      if (fails > 0) await env.MESSAGGI.delete(lock);
-      return {ok: true};
-    }
-    return {ok: false, res: json({ok: false, error: 'riautentica'}, 403)};
+    const r = await checkReauth(env, info, data.currentPw);
+    return r.ok ? {ok: true} : {ok: false, res: json({ok: false, error: r.error}, r.status)};
   }
 
   if (p === '/api/area/password') {
@@ -1490,7 +1547,7 @@ export async function handle(request, env, ctx, url, deps) {
   }
 
   if (p === '/api/area/chiave/rimuovi') {
-    if (!hasFreshReauth()) return json({ok: false, error: 'riautentica'}, 403);
+    if (!hasFreshReauth(ses)) return json({ok: false, error: 'riautentica'}, 403);
     const keys = Array.isArray(me.keys) ? me.keys : [];
     const next = keys.filter(k => k.id !== data.id);
     if (next.length === keys.length) return json({ok: false, error: 'chiave'}, 404);
@@ -1504,7 +1561,7 @@ export async function handle(request, env, ctx, url, deps) {
   if (p === '/api/area/maggiorenne') {
     if (isAdult(me)) return json({ok: true, gia: true});
     if (!(await env.MESSAGGI.get(`mag:${me.id}`))) {
-      await env.MESSAGGI.put(`mag:${me.id}`, '1', {expirationTtl: DAY});
+      await env.MESSAGGI.put(`mag:${me.id}`, JSON.stringify({at: new Date().toISOString()}), {expirationTtl: 30 * DAY});
       await deps.queue(env, ctx, deps.mails.maggiorenne(me.v, new Date().toISOString(), await deps.link(env, '/api/accesso', {id: me.id, a: 'maggiorenne'})), false);
     }
     return json({ok: true});
@@ -1517,6 +1574,144 @@ export async function handle(request, env, ctx, url, deps) {
     await env.MESSAGGI.delete(`ses:${tok}`);
     await deps.queue(env, ctx, deps.mails.uscita(me.v, new Date().toISOString()), false);
     return json({ok: true}, 200, {'Set-Cookie': LOGOUT});
+  }
+
+  if (p.startsWith('/api/fondatori/')) {
+    if (me.v.fondatore !== true) return json({ok: false, error: 'fondatori'}, 403);
+    const budget = async cost => deps.kvBudget ? deps.kvBudget(env, cost) : {ok: true, commit: async () => {}};
+
+    if (p === '/api/fondatori/esito') {
+      const id = String(data.id || '').trim(), a = String(data.a || '').trim(), eta = String(data.eta || '').trim();
+      if (!id || !['ok', 'no'].includes(a)) return json({ok: false, error: 'campi'}, 400);
+      if (a === 'ok' && !['adulto', 'minore'].includes(eta)) return json({ok: false, error: 'eta'}, 400);
+      if (a === 'ok' && eta === 'adulto') {
+        const ra = await requireReauth();
+        if (!ra.ok) return ra.res;
+      }
+      const b = await budget(4);
+      if (!b.ok) return b.error;
+      const res = await deps.decideRequest(env, url, {id, a, eta});
+      if (!res.ok) return json({ok: false, error: res.error}, res.status || 400);
+      await b.commit();
+      return json({ok: true, action: res.action, id: res.id, memberId: res.memberId, nome: res.v.nome, email: res.v.email, adult: res.adult, gmail: res.gmail, mailto: res.mailto});
+    }
+
+    if (p === '/api/fondatori/accesso') {
+      const id = String(data.id || '').trim(), a = String(data.a || '').trim();
+      if (!id || !['nuovo', 'revoca', 'maggiorenne'].includes(a)) return json({ok: false, error: 'campi'}, 400);
+      if (a === 'revoca' && id === me.id) return json({ok: false, error: 'se-stesso'}, 400);
+      if (a === 'revoca' || a === 'maggiorenne') {
+        const ra = await requireReauth();
+        if (!ra.ok) return ra.res;
+      }
+      const b = await budget(3);
+      if (!b.ok) return b.error;
+      const res = await deps.performMemberAction(env, url, {id, a});
+      if (!res.ok) return json({ok: false, error: res.error}, res.status || 400);
+      await b.commit();
+      return json({ok: true, action: res.action, id: res.id, nome: res.nome, email: res.email, ...(res.gmail ? {gmail: res.gmail, mailto: res.mailto} : {})});
+    }
+
+    if (p === '/api/fondatori/telegram/reset') {
+      const id = String(data.id || '').trim();
+      if (!id || !(await env.MESSAGGI.get(`m:${id}`))) return json({ok: false, error: 'mancante'}, 404);
+      const b = await budget(2);
+      if (!b.ok) return b.error;
+      await env.MESSAGGI.delete(`tg-joined:${id}`);
+      await env.MESSAGGI.delete(`tg:${id}`);
+      await b.commit();
+      return json({ok: true, id});
+    }
+
+    if (p === '/api/fondatori/telegram/revoca-tutti') {
+      const ra = await requireReauth();
+      if (!ra.ok) return ra.res;
+      if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || !deps.tgApi) return json({ok: false, error: 'telegram'}, 503);
+      const b = await budget(2);
+      if (!b.ok) return b.error;
+      const tgKeys = await listPrefix(env, 'tg:');
+      let count = 0;
+      for (const k of tgKeys) {
+        const inviteUrl = await env.MESSAGGI.get(k.name);
+        if (inviteUrl) {
+          await deps.tgApi(env, 'revokeChatInviteLink', {chat_id: env.TELEGRAM_CHAT_ID, invite_link: inviteUrl});
+          count++;
+        }
+        await env.MESSAGGI.delete(k.name);
+      }
+      const lblKeys = await listPrefix(env, 'tglabel:');
+      for (const k of lblKeys) await env.MESSAGGI.delete(k.name);
+      await b.commit();
+      return json({ok: true, count});
+    }
+
+    if (p === '/api/fondatori/telegram/webhook') {
+      const ra = await requireReauth();
+      if (!ra.ok) return ra.res;
+      if (!env.TELEGRAM_BOT_TOKEN || !deps.tgApi) return json({ok: false, error: 'telegram'}, 503);
+      if (!env.TELEGRAM_WEBHOOK_SECRET) return json({ok: false, error: 'webhook-secret'}, 503);
+      const b = await budget(2);
+      if (!b.ok) return b.error;
+      const whUrl = deps.TG_WEBHOOK_URL || `${SITE}/api/telegram/webhook`;
+      const res = await deps.tgApi(env, 'setWebhook', {
+        url: whUrl,
+        allowed_updates: ['chat_member'],
+        secret_token: env.TELEGRAM_WEBHOOK_SECRET,
+      });
+      if (!res || !res.ok) return json({ok: false, error: 'telegram'}, 502);
+      await b.commit();
+      return json({ok: true, url: whUrl});
+    }
+
+    if (p === '/api/fondatori/whatsapp') {
+      const ra = await requireReauth();
+      if (!ra.ok) return ra.res;
+      const waUrl = String(data.url || '').trim();
+      if (!WA_URL_RE.test(waUrl)) return json({ok: false, error: 'url'}, 400);
+      const b = await budget(2);
+      if (!b.ok) return b.error;
+      await env.MESSAGGI.put('cfg:whatsapp_url', waUrl);
+      await b.commit();
+      return json({ok: true, url: waUrl, source: 'kv'});
+    }
+
+    if (p === '/api/fondatori/segreti') {
+      const ra = await requireReauth();
+      if (!ra.ok) return ra.res;
+      const action = String(data.action || '').trim();
+      if (!['add', 'edit', 'remove'].includes(action)) return json({ok: false, error: 'azione'}, 400);
+      const curRaw = await env.MESSAGGI.get('cfg:segreti', 'json');
+      const cur = Array.isArray(curRaw) ? curRaw : [];
+      if (action === 'remove') {
+        const id = String(data.id || '').trim();
+        const next = cur.filter(x => x && x.id !== id);
+        if (next.length === cur.length) return json({ok: false, error: 'mancante'}, 404);
+        const b = await budget(2);
+        if (!b.ok) return b.error;
+        await env.MESSAGGI.put('cfg:segreti', JSON.stringify(next));
+        await b.commit();
+        return json({ok: true, items: F.annotateSecrets(next)});
+      }
+      const checked = F.validateSecretEntry(data);
+      if (!checked.ok) return json({ok: false, error: checked.error, ...(checked.campo ? {campo: checked.campo} : {}), ...(checked.campi ? {campi: checked.campi} : {}), ...(checked.message ? {message: checked.message} : {})}, 400);
+      let next;
+      if (action === 'add') {
+        if (cur.length >= 50) return json({ok: false, error: 'troppi'}, 400);
+        const entry = {id: crypto.randomUUID().slice(0, 12), ...checked.value};
+        next = [...cur, entry];
+      } else {
+        const id = String(data.id || '').trim();
+        if (!cur.some(x => x && x.id === id)) return json({ok: false, error: 'mancante'}, 404);
+        next = cur.map(x => (x && x.id === id) ? {id, ...checked.value} : x);
+      }
+      const b = await budget(2);
+      if (!b.ok) return b.error;
+      await env.MESSAGGI.put('cfg:segreti', JSON.stringify(next));
+      await b.commit();
+      return json({ok: true, items: F.annotateSecrets(next)});
+    }
+
+    return json({ok: false, error: 'not found'}, 404);
   }
 
   if (!isAdult(me)) return json({ok: false, error: 'accesso'}, 403);  // adult-only area actions
@@ -1570,19 +1765,25 @@ export async function handle(request, env, ctx, url, deps) {
   }
 
   if (p === '/api/area/telegram') {
-    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || !deps.telegramInvite) {
+    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || (!deps.telegramInviteWithLabel && !deps.telegramInvite)) {
       return json({ok: false, error: 'telegram'}, 503);
+    }
+    if (await env.MESSAGGI.get(`tg-joined:${me.id}`)) {
+      return json({ok: true, joined: true, message: 'Sei già nel gruppo Telegram'});
     }
     const tgKey = `tg:${me.id}`;
     const existing = await env.MESSAGGI.get(tgKey);
     if (existing) return json({ok: true, link: existing});
-    const b = deps.kvBudget ? await deps.kvBudget(env, 2) : {ok: true, commit: async () => {}};
+    const b = deps.kvBudget ? await deps.kvBudget(env, 3) : {ok: true, commit: async () => {}};
     if (!b.ok) return b.error;
-    const tgLink = await deps.telegramInvite(env, {...me.v, maggiorenne: true}, undefined, DAY);
-    if (!tgLink) return json({ok: false, error: 'telegram'}, 503);
-    await env.MESSAGGI.put(tgKey, tgLink, {expirationTtl: DAY});
+    const res = deps.telegramInviteWithLabel
+      ? await deps.telegramInviteWithLabel(env, {...me.v, maggiorenne: true}, undefined, DAY)
+      : {link: await deps.telegramInvite(env, {...me.v, maggiorenne: true}, undefined, DAY), label: ''};
+    if (!res || !res.link) return json({ok: false, error: 'telegram'}, 503);
+    await env.MESSAGGI.put(tgKey, res.link, {expirationTtl: DAY});
+    if (res.label) await env.MESSAGGI.put(`tglabel:${res.label}`, me.id, {expirationTtl: DAY});
     await b.commit();
-    return json({ok: true, link: tgLink});
+    return json({ok: true, link: res.link});
   }
 
   if (p === '/api/area/collabora') {

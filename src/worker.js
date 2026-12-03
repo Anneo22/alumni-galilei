@@ -131,15 +131,71 @@ export function profileRows(v) {
 // Telegram: with the association bot set up (TELEGRAM_BOT_TOKEN secret, TELEGRAM_CHAT_ID var; the bot is a group admin
 // allowed to invite), creating a personal invite link for a verified adult sets member_limit 1 and an opaque label
 // (default 30 days in welcome emails; 24 hours from the reserved area).
-export async function telegramInvite(env, v, fetcher = fetch, ttl = 30 * DAY) {
-  if (!isAdultV(v) || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return '';
-  if (env.DEV === '1' && env.TELEGRAM_BOT_TOKEN === 'dev-fake') return `https://t.me/+dev${crypto.randomUUID().slice(0, 8)}`;
+const TG_WEBHOOK_URL = `${SITE}/api/telegram/webhook`;
+const TG_LABEL_RE = /^inv-[0-9a-f]{8}$/;
+
+function constEq(a, b) {
+  const sa = String(a || ''), sb = String(b || '');
+  if (!sa || sa.length !== sb.length) return false;
+  let d = 0;
+  for (let i = 0; i < sa.length; i++) d |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  return d === 0;
+}
+
+export async function tgApi(env, method, params = {}, fetcher = fetch) {
+  if (!env.TELEGRAM_BOT_TOKEN) return {ok: false, error: 'not_configured'};
+  if (env.DEV === '1' && env.TELEGRAM_BOT_TOKEN === 'dev-fake') {
+    if (method === 'createChatInviteLink') {
+      return {ok: true, result: {invite_link: `https://t.me/+dev${crypto.randomUUID().slice(0, 8)}`, name: params.name || ''}};
+    }
+    if (method === 'getMe') {
+      return {ok: true, result: {id: 999000, is_bot: true, first_name: 'Alumni Galilei', username: 'AlumniGalileiDevBot'}};
+    }
+    if (method === 'getChat') {
+      return {ok: true, result: {id: Number(env.TELEGRAM_CHAT_ID) || -100, title: 'Alumni Galilei · Potenza (DEV)', type: 'supergroup'}};
+    }
+    if (method === 'getChatMemberCount') {
+      return {ok: true, result: 42};
+    }
+    if (method === 'revokeChatInviteLink') {
+      return {ok: true, result: {invite_link: params.invite_link || '', is_revoked: true}};
+    }
+    if (method === 'getWebhookInfo') {
+      const saved = env.MESSAGGI ? await env.MESSAGGI.get('dev:tg_webhook', 'json') : null;
+      return {ok: true, result: saved ? {url: saved.url || '', allowed_updates: saved.allowed_updates || [], pending_update_count: 0} : {url: '', pending_update_count: 0}};
+    }
+    if (method === 'setWebhook') {
+      if (env.MESSAGGI) await env.MESSAGGI.put('dev:tg_webhook', JSON.stringify({url: params.url || '', allowed_updates: params.allowed_updates || []}));
+      return {ok: true, result: true};
+    }
+    return {ok: true, result: true};
+  }
   try {
-    const label = `inv-${crypto.randomUUID().slice(0, 8)}`;
-    const r = await fetcher(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/createChatInviteLink`, {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({chat_id: env.TELEGRAM_CHAT_ID, name: label, member_limit: 1, expire_date: Math.floor(Date.now() / 1000) + ttl})});
-    const j = await r.json(); return j.ok ? j.result.invite_link : '';
-  } catch { return ''; }
+    const r = await fetcher(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(params || {}),
+    });
+    return await r.json();
+  } catch {
+    return {ok: false};
+  }
+}
+
+export async function telegramInviteWithLabel(env, v, fetcher = fetch, ttl = 30 * DAY) {
+  if (!isAdultV(v) || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return {link: '', label: ''};
+  const label = `inv-${crypto.randomUUID().slice(0, 8)}`;
+  const j = await tgApi(env, 'createChatInviteLink', {
+    chat_id: env.TELEGRAM_CHAT_ID,
+    name: label,
+    member_limit: 1,
+    expire_date: Math.floor(Date.now() / 1000) + ttl,
+  }, fetcher);
+  return j && j.ok && j.result?.invite_link ? {link: j.result.invite_link, label} : {link: '', label: ''};
+}
+
+export async function telegramInvite(env, v, fetcher = fetch, ttl = 30 * DAY) {
+  return (await telegramInviteWithLabel(env, v, fetcher, ttl)).link;
 }
 
 // The ready-written messages the founders send themselves, from the association inbox.
@@ -323,6 +379,90 @@ async function iscrizione(request, env, ctx) {
   return json({ok: true});
 }
 
+export async function decideRequest(env, url, {id, a, eta}) {
+  if (!['ok', 'no'].includes(a)) return {ok: false, status: 400, error: 'azione'};
+  const rec = await env.MESSAGGI.get(`pending:${id}`, 'json');
+  if (!rec) return {ok: false, status: 404, error: 'gia-deciso'};
+  let v = rec.v;
+  if (a === 'ok') {
+    if (!['adulto', 'minore'].includes(eta)) return {ok: false, status: 400, error: 'eta'};
+    if (eta === 'minore') {
+      v = {...v, maggiorenne: false};
+      delete v.settore; delete v.citta; delete v.universita; delete v.aiuto; delete v.linkedin; delete v.presentabile;
+    } else {
+      v = {...v, maggiorenne: true};
+    }
+  }
+  await env.MESSAGGI.delete(`pending:${id}`);
+  let invito = '', mid = '';
+  if (a === 'ok' && env.AREA === '1') {
+    mid = await area.createMember(env, v);
+    invito = await area.invite(env, mid, area.siteOrigin(env, url));
+  }
+  const wa = await area.getWhatsAppConfig(env);
+  const envEff = {...env, WHATSAPP_URL: wa.url};
+  let tgLink = '';
+  if (a === 'ok' && isAdultV(v)) {
+    const res = await telegramInviteWithLabel(env, v, undefined, 30 * DAY);
+    tgLink = res.link;
+    if (tgLink && res.label && mid && env.MESSAGGI) {
+      await env.MESSAGGI.put(`tglabel:${res.label}`, mid, {expirationTtl: 30 * DAY});
+    }
+  }
+  const m = a === 'ok' ? welcome(v, envEff, invito, tgLink) : refusal(v);
+  return {
+    ok: true,
+    action: a,
+    id,
+    memberId: mid,
+    v,
+    adult: isAdultV(v),
+    invito,
+    waUrl: wa.url,
+    message: m,
+    gmail: gmail(m, env.TO),
+    mailto: mailto(m),
+  };
+}
+
+export async function performMemberAction(env, url, {id, a}) {
+  if (!['nuovo', 'revoca', 'maggiorenne'].includes(a)) return {ok: false, status: 400, error: 'azione'};
+  const m = await env.MESSAGGI.get(`m:${id}`, 'json');
+  if (!m) return {ok: false, status: 404, error: 'mancante'};
+  if (a === 'revoca') {
+    await area.revoke(env, id);
+    return {ok: true, action: a, id, nome: m.v.nome, email: m.v.email};
+  }
+  if (a === 'maggiorenne') {
+    const updated = await area.confirmAdult(env, id);
+    if (!updated) return {ok: false, status: 404, error: 'mancante'};
+    const res = await telegramInviteWithLabel(env, updated.v, undefined, 30 * DAY);
+    if (res.link && res.label && env.MESSAGGI) {
+      await env.MESSAGGI.put(`tglabel:${res.label}`, id, {expirationTtl: 30 * DAY});
+    }
+    const tg = res.link || env.TELEGRAM_URL || '';
+    const msg = {
+      to: updated.v.email,
+      subject: 'Accesso maggiorenni attivo · Alumni Galilei',
+      body: `Ciao ${first(updated.v.nome)},\n\nabbiamo confermato la tua maggiore età nell’area riservata: ora puoi consultare le schede degli iscritti e, se vuoi, attivare la tua dal Profilo (per ora resta nascosta finché non lo scegli tu).${tg ? `\n\nPuoi entrare anche nel gruppo Telegram dei maggiorenni: ${tg}` : ''}\n\nRegole della community: ${SITE}/regole${FIRMA}`,
+    };
+    return {ok: true, action: a, id, nome: updated.v.nome, email: updated.v.email, message: msg, gmail: gmail(msg, env.TO), mailto: mailto(msg)};
+  }
+  const inv = await area.invite(env, id, area.siteOrigin(env, url));
+  if (env.MESSAGGI) await env.MESSAGGI.delete(`aiuto:${id}`);
+  const msg = {
+    to: m.v.email,
+    subject: 'Il tuo nuovo link per l’area riservata',
+    body: `Ciao ${first(m.v.nome)},\n\necco il nuovo link per entrare: ${inv}\nVale una volta sola, per 30 giorni.${FIRMA}`,
+  };
+  return {ok: true, action: a, id, nome: m.v.nome, email: m.v.email, message: msg, gmail: gmail(msg, env.TO), mailto: mailto(msg)};
+}
+
+async function readFormData(request) {
+  if (!(request.headers.get('Content-Type') || '').includes('application/x-www-form-urlencoded')) return null;
+  try { return await request.formData(); } catch { return null; }
+}
+
 async function esito(request, env, url) {
   if (!(await rateOk(request, env.AREA_LIMITER))) return tooManyPage();
   if (!['GET', 'HEAD', 'POST'].includes(request.method)) return page('Metodo non consentito', 'Usa il pulsante nella pagina di conferma.', '', 405);
@@ -331,41 +471,62 @@ async function esito(request, env, url) {
   const payload = exp != null ? `/api/esito?id=${id}&a=${a}&exp=${exp}` : `/api/esito?id=${id}&a=${a}`;
   if (!['ok', 'no'].includes(a) || (exp != null && !/^\d+$/.test(exp)) || !(await verified(env, payload, s))) return page('Link non valido', 'Questo link non è valido o è stato modificato.', '', 400);
   if (exp != null && Number(exp) < Math.floor(Date.now() / 1000)) return page('Link scaduto', 'Questo link è scaduto. Puoi gestire le richieste ancora aperte dalla Dashboard fondatori.', '', 410);
+  const info = await area.sessionInfo(request, env);
+  const nextHref = `/accedi?next=${encodeURIComponent(url.pathname + url.search)}`;
+  if (!info) {
+    if (request.method !== 'POST') return area.redirect(nextHref, {}, {referrer: 'no-referrer'});
+    return page('Accesso richiesto', 'Per decidere su questa richiesta devi accedere con un account fondatore.', `<a class="b" href="${esc(nextHref)}">Accedi come fondatore</a>`, 401);
+  }
+  if (info.me.v.fondatore !== true) return page('Solo fondatori', 'Questa azione è riservata ai fondatori.', '<a class="b" href="/area">Torna all’area</a>', 403);
   const rec = await env.MESSAGGI.get(`pending:${id}`, 'json');
   if (!rec) return page('Già deciso', 'Questa richiesta è già stata decisa o è scaduta. L’email con i dati resta nella casella.');
-  let v = rec.v;
+  const v = rec.v;
   const who = `${esc(v.nome)} · ${RUOLO[v.ruolo]} ${v.anno} ${esc(v.sezione)}<br>${esc(v.email)}`;
-  if (request.method !== 'POST') {  // a GET only shows the button, so mail scanners that open links cannot decide
-    const ageCheck = a === 'ok'
-      ? `<input type="hidden" name="verifica_eta" value="1"><label style="display:flex;gap:10px;align-items:flex-start;margin-top:16px;font:500 .9375rem/1.4 Commissioner,system-ui,sans-serif;color:var(--i);cursor:pointer"><input type="checkbox" name="maggiorenne" value="1"${isAdultV(v) ? ' checked' : ''} style="width:18px;height:18px;margin-top:2px;flex:none;accent-color:var(--a)"><span>Maggiorenne verificato (18+: abilita directory e ${area.TG_TAG})</span></label>`
-      : '';
-    return page(a === 'ok' ? 'Approvare?' : 'Rifiutare?', who, `<form method="post">${ageCheck}<button class="b">${a === 'ok' ? 'Sì, approva' : 'Sì, rifiuta'}</button></form>`);
+  if (request.method !== 'POST') {  // a GET only shows the confirmation page
+    if (a === 'no') return page('Rifiutare?', who, '<form method="post"><button class="b">Sì, rifiuta</button></form>');
+    const decl = isAdultV(v) ? 'maggiorenne (18+)' : 'minorenne (14–17 anni)';
+    const ageChoice = `<p style="margin:14px 0 0;color:var(--i)"><strong>Dichiarazione nella richiesta:</strong> ${esc(decl)} (solo informativa: seleziona sotto la scelta verificata).</p>` +
+      `<fieldset style="border:1px solid var(--r);border-radius:8px;padding:12px 14px;margin:14px 0 0"><legend style="padding:0 6px;font:600 .9375rem Commissioner,system-ui,sans-serif">Età verificata dal fondatore</legend>` +
+      `<label class="check"><input type="radio" name="eta" value="adulto" required><span>Maggiorenne verificato (18+: abilita directory e ${area.TG_TAG}; richiede conferma identità)</span></label>` +
+      `<label class="check"><input type="radio" name="eta" value="minore" required><span>Minorenne (14–17 anni: solo notizie, inviti e ${area.WA_TAG})</span></label></fieldset>`;
+    return area.founderConfirmPage({
+      title: 'Approvare?',
+      summary: who,
+      extraForm: ageChoice,
+      buttonLabel: 'Sì, approva',
+      needReauthNote: 'Per approvare come maggiorenne (18+) serve una conferma d’identità recente.',
+      info,
+      env,
+    });
   }
-  if (a === 'ok' && (request.headers.get('Content-Type') || '').includes('application/x-www-form-urlencoded')) {
-    const fd = await request.formData();
-    if (fd.get('verifica_eta') === '1') v = {...v, maggiorenne: fd.get('maggiorenne') === '1'};
+  const fd = await readFormData(request);
+  let eta = '';
+  if (a === 'ok') {
+    eta = String(fd?.get('eta') || '');
+    if (!['adulto', 'minore'].includes(eta)) {
+      return page('Scelta età mancante', 'Prima di approvare devi scegliere esplicitamente se la persona è maggiorenne (18+) o minorenne.', `<a class="b" href="${esc(url.pathname + url.search)}">Torna alla richiesta</a>`, 400);
+    }
+    if (eta === 'adulto') {
+      const ra = await area.checkReauth(env, info, fd?.get('currentPw'));
+      if (!ra.ok) {
+        return page('Conferma identità richiesta', ra.error === 'bloccato' ? 'Troppi tentativi: riprova tra 15 minuti.' : 'Per approvare un iscritto maggiorenne (18+) devi prima confermare la tua identità.', `<a class="b" href="${esc(url.pathname + url.search)}">Torna e conferma identità</a>`, ra.status);
+      }
+    }
   }
-  if (!isAdultV(v)) {
-    v = {...v, maggiorenne: false};
-    delete v.settore; delete v.citta; delete v.universita; delete v.aiuto; delete v.linkedin; delete v.presentabile;
-  } else {
-    v = {...v, maggiorenne: true};
+  const res = await decideRequest(env, url, {id, a, eta});
+  if (!res.ok) return page('Già deciso', 'Questa richiesta è già stata decisa o è scaduta. L’email con i dati resta nella casella.');
+  let gestione = '';
+  if (a === 'ok' && res.memberId) {
+    gestione = `<p style="margin-top:22px;font-size:.9375rem">Link rapidi (validi 30 giorni; poi li trovi nella <a href="/fondatori">Dashboard fondatori</a>): <a href="${esc(await link(env, '/api/accesso', {id: res.memberId, a: 'nuovo'}))}">nuovo link d’accesso</a> (se cambia telefono) · <a href="${esc(await link(env, '/api/accesso', {id: res.memberId, a: 'revoca'}))}">togli l’accesso</a>.</p>`;
   }
-  await env.MESSAGGI.delete(`pending:${id}`);
-  let invito = '', gestione = '';
-  if (a === 'ok' && env.AREA === '1') {
-    const mid = await area.createMember(env, v);
-    invito = await area.invite(env, mid, area.siteOrigin(env, url));
-    gestione = `<p style="margin-top:22px;font-size:.9375rem">Link rapidi (validi 30 giorni; poi li trovi nella <a href="/fondatori">Dashboard fondatori</a>): <a href="${esc(await link(env, '/api/accesso', {id: mid, a: 'nuovo'}))}">nuovo link d’accesso</a> (se cambia telefono) · <a href="${esc(await link(env, '/api/accesso', {id: mid, a: 'revoca'}))}">togli l’accesso</a>.</p>`;
-  }
-  const m = a === 'ok' ? welcome(v, env, invito, await telegramInvite(env, v)) : refusal(v);
-  const draft = `<a class="b" href="${esc(gmail(m, env.TO))}" rel="noopener noreferrer">${a === 'ok' ? 'Scrivi il benvenuto in Gmail' : 'Scrivi la risposta in Gmail'}</a><br><a class="s" href="${esc(mailto(m))}">Oppure con un’altra app</a>`;
+  const draft = `<a class="b" href="${esc(res.gmail)}" rel="noopener noreferrer">${a === 'ok' ? 'Scrivi il benvenuto in Gmail' : 'Scrivi la risposta in Gmail'}</a><br><a class="s" href="${esc(res.mailto)}">Oppure con un’altra app</a>`;
   return a === 'ok'
-    ? page('Approvata', `${who}<br><br>Il benvenuto è già scritto${(isAdultV(v) && (env.WHATSAPP_URL || env.TELEGRAM_URL || env.TELEGRAM_CHAT_ID)) || (!isAdultV(v) && env.WHATSAPP_URL) ? ', con i link dei gruppi' : ''}${invito ? ' e con il link per l’area riservata' : ''}: controllalo e invialo dalla casella dell’associazione.`, draft + gestione)
+    ? page('Approvata', `${who}<br><br>Il benvenuto è già scritto${(res.adult && (res.waUrl || env.TELEGRAM_URL || env.TELEGRAM_CHAT_ID)) || (!res.adult && res.waUrl) ? ', con i link dei gruppi' : ''}${res.invito ? ' e con il link per l’area riservata' : ''}: controllalo e invialo dalla casella dell’associazione.`, draft + gestione)
     : page('Rifiutata', `${who}<br><br>La richiesta è cancellata dal server. La risposta gentile è già scritta: controllala e inviala dalla casella dell’associazione.`, draft);
 }
 
-// Founders' links for one member (from the approval page or dashboard): new invite, revoke access, or confirm adulthood. Signed, POST confirms.
+// Founders' links for one member (from the approval page or email): new invite, revoke access, or confirm adulthood.
+// Signed + founder session required; revoca and maggiorenne also require fresh re-authentication.
 async function accesso(request, env, url) {
   if (!(await rateOk(request, env.AREA_LIMITER))) return tooManyPage();
   if (!['GET', 'HEAD', 'POST'].includes(request.method)) return page('Metodo non consentito', 'Usa il pulsante nella pagina di conferma.', '', 405);
@@ -373,25 +534,76 @@ async function accesso(request, env, url) {
   const id = url.searchParams.get('id') || '', a = url.searchParams.get('a'), exp = url.searchParams.get('exp'), s = url.searchParams.get('s');
   if (env.AREA !== '1' || !['nuovo', 'revoca', 'maggiorenne'].includes(a) || !exp || !/^\d+$/.test(exp) || !(await verified(env, `/api/accesso?id=${id}&a=${a}&exp=${exp}`, s))) return page('Link non valido', 'Questo link non è valido o è stato modificato.', '', 400);
   if (Number(exp) < Math.floor(Date.now() / 1000)) return page('Link scaduto', 'Questo link è scaduto (vale 30 giorni). Puoi crearne uno nuovo dalla Dashboard fondatori.', '', 410);
+  const info = await area.sessionInfo(request, env);
+  const nextHref = `/accedi?next=${encodeURIComponent(url.pathname + url.search)}`;
+  if (!info) {
+    if (request.method !== 'POST') return area.redirect(nextHref, {}, {referrer: 'no-referrer'});
+    return page('Accesso richiesto', 'Per confermare questa azione devi accedere con un account fondatore.', `<a class="b" href="${esc(nextHref)}">Accedi come fondatore</a>`, 401);
+  }
+  if (info.me.v.fondatore !== true) return page('Solo fondatori', 'Questa azione è riservata ai fondatori.', '<a class="b" href="/area">Torna all’area</a>', 403);
   const m = await env.MESSAGGI.get(`m:${id}`, 'json');
   if (!m) return page('Nessun accesso', 'Questa persona non ha più accesso all’area riservata.');
   const who = `${esc(m.v.nome)}<br>${esc(m.v.email)}`;
   if (request.method !== 'POST') {
-    const t = a === 'nuovo' ? ['Nuovo link d’accesso?', 'Sì, crea il link'] : a === 'revoca' ? ['Togliere l’accesso?', 'Sì, togli l’accesso'] : ['Confermare la maggiore età?', 'Sì, conferma 18+'];
-    return page(t[0], who, `<form method="post"><button class="b">${t[1]}</button></form>`);
+    if (a === 'nuovo') return page('Nuovo link d’accesso?', who, '<form method="post"><button class="b">Sì, crea il link</button></form>');
+    const t = a === 'revoca' ? ['Togliere l’accesso?', 'Sì, togli l’accesso'] : ['Confermare la maggiore età?', 'Sì, conferma 18+'];
+    return area.founderConfirmPage({
+      title: t[0],
+      summary: who,
+      buttonLabel: t[1],
+      needReauthNote: 'Questa azione richiede una conferma d’identità recente.',
+      info,
+      env,
+    });
   }
-  if (a === 'revoca') { await area.revoke(env, id); return page('Accesso tolto', `${who}<br><br>Non può più entrare e la sua scheda è sparita dall’area riservata. Toglilo anche dai gruppi.`); }
+  if (a === 'revoca' || a === 'maggiorenne') {
+    const fd = await readFormData(request);
+    const ra = await area.checkReauth(env, info, fd?.get('currentPw'));
+    if (!ra.ok) {
+      return page('Conferma identità richiesta', ra.error === 'bloccato' ? 'Troppi tentativi: riprova tra 15 minuti.' : 'Per completare questa azione devi prima confermare la tua identità.', `<a class="b" href="${esc(url.pathname + url.search)}">Torna e conferma identità</a>`, ra.status);
+    }
+  }
+  const res = await performMemberAction(env, url, {id, a});
+  if (!res.ok) return page('Nessun accesso', 'Questa persona non ha più accesso all’area riservata.');
+  if (a === 'revoca') return page('Accesso tolto', `${who}<br><br>Non può più entrare e la sua scheda è sparita dall’area riservata. Toglilo anche dai gruppi.`);
   if (a === 'maggiorenne') {
-    const updated = await area.confirmAdult(env, id);
-    if (!updated) return page('Nessun accesso', 'Questa persona non ha più accesso all’area riservata.');
-    const tg = await telegramInvite(env, updated.v) || env.TELEGRAM_URL || '';
-    const msg = {to: updated.v.email, subject: 'Accesso maggiorenni attivo · Alumni Galilei',
-      body: `Ciao ${first(updated.v.nome)},\n\nabbiamo confermato la tua maggiore età nell’area riservata: ora puoi consultare le schede degli iscritti e, se vuoi, attivare la tua dal Profilo (per ora resta nascosta finché non lo scegli tu).${tg ? `\n\nPuoi entrare anche nel gruppo Telegram dei maggiorenni: ${tg}` : ''}\n\nRegole della community: ${SITE}/regole${FIRMA}`};
-    return page('Maggiore età confermata', `${who}<br><br>Ora può accedere alla directory dei maggiorenni (la sua scheda resta nascosta finché non sceglie di mostrarla). Il messaggio di conferma è pronto in Gmail.`, `<a class="b" href="${esc(gmail(msg, env.TO))}" rel="noopener noreferrer">Scrivilo in Gmail</a><br><a class="s" href="${esc(mailto(msg))}">Oppure con un’altra app</a>`);
+    return page('Maggiore età confermata', `${who}<br><br>Ora può accedere alla directory dei maggiorenni (la sua scheda resta nascosta finché non sceglie di mostrarla). Il messaggio di conferma è pronto in Gmail.`, `<a class="b" href="${esc(res.gmail)}" rel="noopener noreferrer">Scrivilo in Gmail</a><br><a class="s" href="${esc(res.mailto)}">Oppure con un’altra app</a>`);
   }
-  const inv = await area.invite(env, id, area.siteOrigin(env, url));
-  const msg = {to: m.v.email, subject: 'Il tuo nuovo link per l’area riservata', body: `Ciao ${first(m.v.nome)},\n\necco il nuovo link per entrare: ${inv}\nVale una volta sola, per 30 giorni.${FIRMA}`};
-  return page('Link pronto', `${who}<br><br>Il messaggio con il nuovo link è già scritto: invialo dalla casella dell’associazione.`, `<a class="b" href="${esc(gmail(msg, env.TO))}" rel="noopener noreferrer">Scrivilo in Gmail</a><br><a class="s" href="${esc(mailto(msg))}">Oppure con un’altra app</a>`);
+  return page('Link pronto', `${who}<br><br>Il messaggio con il nuovo link è già scritto: invialo dalla casella dell’associazione.`, `<a class="b" href="${esc(res.gmail)}" rel="noopener noreferrer">Scrivilo in Gmail</a><br><a class="s" href="${esc(res.mailto)}">Oppure con un’altra app</a>`);
+}
+
+async function telegramWebhook(request, env) {
+  if (request.method !== 'POST') return json({ok: false, error: 'method'}, 405);
+  const secret = String(env.TELEGRAM_WEBHOOK_SECRET || '');
+  const got = request.headers.get('X-Telegram-Bot-Api-Secret-Token') || '';
+  if (!secret || !constEq(got, secret)) return json({ok: false, error: 'forbidden'}, 403);
+  const text = await request.text();
+  if (text.length > MAX_BODY) return json({ok: false, error: 'size'}, 413);
+  let update;
+  try { update = JSON.parse(text); } catch { return json({ok: false, error: 'json'}, 400); }
+  const cm = update && update.chat_member;
+  if (cm && typeof cm === 'object') {
+    const chatId = cm.chat && cm.chat.id != null ? String(cm.chat.id) : '';
+    const expectedChat = env.TELEGRAM_CHAT_ID ? String(env.TELEGRAM_CHAT_ID) : '';
+    const nextStatus = cm.new_chat_member?.status;
+    const prevStatus = cm.old_chat_member?.status;
+    const joined = ['member', 'administrator', 'creator', 'restricted'].includes(nextStatus)
+      && (!prevStatus || ['left', 'kicked'].includes(prevStatus));
+    const invite = cm.invite_link;
+    const label = typeof invite?.name === 'string' ? invite.name : '';
+    if ((!expectedChat || chatId === expectedChat) && joined && TG_LABEL_RE.test(label) && env.MESSAGGI) {
+      const memberId = await env.MESSAGGI.get(`tglabel:${label}`);
+      if (memberId) {
+        await env.MESSAGGI.put(`tg-joined:${memberId}`, JSON.stringify({at: new Date().toISOString()}));
+        await env.MESSAGGI.delete(`tglabel:${label}`);
+        await env.MESSAGGI.delete(`tg:${memberId}`);
+        if (invite.invite_link && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
+          await tgApi(env, 'revokeChatInviteLink', {chat_id: env.TELEGRAM_CHAT_ID, invite_link: invite.invite_link});
+        }
+      }
+    }
+  }
+  return json({ok: true});
 }
 
 async function collabora(request, env, ctx) {
@@ -421,9 +633,10 @@ export default {
     if (p === '/api/esito') return esito(request, env, url);
     if (p === '/api/collabora' && env.AREA !== '1') return collabora(request, env, ctx);  // with the area on, Collabora lives inside it
     if (p === '/api/accesso') return accesso(request, env, url);
+    if (p === '/api/telegram/webhook') return telegramWebhook(request, env);
     if (env.AREA === '1') {
       if (p === '/api/dev/seed' && env.DEV === '1') { await area.seed(env); return json({ok: true}); }
-      const r = await area.handle(request, env, ctx, url, {readJson, queue, mails, LINKEDIN, link, kvBudget, telegramInvite});
+      const r = await area.handle(request, env, ctx, url, {readJson, queue, mails, LINKEDIN, link, kvBudget, telegramInvite, telegramInviteWithLabel, tgApi, TG_WEBHOOK_URL, decideRequest, performMemberAction});
       if (r) return r;
     }
     if (p === '/api/segnalazione') return segnalazione(request, env, ctx);
