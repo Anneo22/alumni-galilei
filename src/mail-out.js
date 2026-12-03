@@ -1,13 +1,15 @@
 // Outbound email from info@alumnigalileipz.org via Resend (EU region eu-west-1).
-// Plain text by default (optional HTML is always escaped). Daily UTC cap enforced atomically in D1.
+// Plain text by default (optional HTML is always escaped). Daily (100) and monthly (3,000) UTC caps, the provider free plan, enforced atomically in D1.
 // Never logs message bodies, subjects or recipients.
 
 import * as store from './store.js';
 
 export const INFO_ADDR = 'info@alumnigalileipz.org';
 export const INFO_FROM = `Alumni Galilei · Potenza <${INFO_ADDR}>`;
-export const MAIL_DAILY_CAP = 90;
-export const CAP_ERROR = 'Limite giornaliero di invio raggiunto: riprova domani o usa Gmail.';
+export const MAIL_DAILY_CAP = 100;
+export const MAIL_MONTHLY_CAP = 3000;
+export const CAP_ERROR = 'Limite giornaliero di invio raggiunto (100 al giorno): riprova domani o usa Gmail.';
+export const MONTHLY_CAP_ERROR = 'Limite mensile di invio raggiunto (3.000 nel mese): riprova il mese prossimo o usa Gmail.';
 
 const RESEND_URL = 'https://api.resend.com/emails';
 const EMAIL_RE = /^(?!.*\.\.)[A-Za-z0-9_%+-](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9_%+-])?@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
@@ -62,13 +64,31 @@ export async function sendFromInfo(
     return {ok: false, status: 503, error: 'non-configurato', message: 'Invio da info@ non configurato sul server. Usa Gmail.'};
   }
 
-  const slot = await store.reserveMailSlot(env, MAIL_DAILY_CAP, nowMs);
+  const slot = await store.reserveMailSlot(env, MAIL_DAILY_CAP, MAIL_MONTHLY_CAP, nowMs);
   if (!slot.ok) {
-    return {ok: false, status: 429, error: 'limite-mail', count: slot.count, cap: MAIL_DAILY_CAP, message: CAP_ERROR};
+    return {
+      ok: false,
+      status: 429,
+      error: 'limite-mail',
+      scope: slot.reason,
+      count: slot.count,
+      cap: MAIL_DAILY_CAP,
+      monthCount: slot.monthCount,
+      monthCap: MAIL_MONTHLY_CAP,
+      message: slot.reason === 'month' ? MONTHLY_CAP_ERROR : CAP_ERROR,
+    };
   }
 
   if (apiKey === 'dev-fake') {
-    return {ok: true, id: `dev-${crypto.randomUUID()}`, count: slot.count, cap: MAIL_DAILY_CAP, fake: true};
+    return {
+      ok: true,
+      id: `dev-${crypto.randomUUID()}`,
+      count: slot.count,
+      cap: MAIL_DAILY_CAP,
+      monthCount: slot.monthCount,
+      monthCap: MAIL_MONTHLY_CAP,
+      fake: true,
+    };
   }
 
   const idemRaw = String(idempotencyKey ?? '').trim();
@@ -106,10 +126,20 @@ export async function sendFromInfo(
         error: 'invio',
         count: Math.max(0, slot.count - 1),
         cap: MAIL_DAILY_CAP,
+        monthCount: Math.max(0, slot.monthCount - 1),
+        monthCap: MAIL_MONTHLY_CAP,
         message: 'Invio non riuscito. Riprova o usa Gmail.',
       };
     }
-    return {ok: true, id: j.id, count: slot.count, cap: MAIL_DAILY_CAP, fake: false};
+    return {
+      ok: true,
+      id: j.id,
+      count: slot.count,
+      cap: MAIL_DAILY_CAP,
+      monthCount: slot.monthCount,
+      monthCap: MAIL_MONTHLY_CAP,
+      fake: false,
+    };
   } catch {
     await store.releaseMailSlot(env, slot.day);
     return {
@@ -118,6 +148,8 @@ export async function sendFromInfo(
       error: 'invio',
       count: Math.max(0, slot.count - 1),
       cap: MAIL_DAILY_CAP,
+      monthCount: Math.max(0, slot.monthCount - 1),
+      monthCap: MAIL_MONTHLY_CAP,
       message: 'Invio non riuscito. Riprova o usa Gmail.',
     };
   }

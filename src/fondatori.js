@@ -3,10 +3,12 @@
 // and keep their order on this device. All state-changing actions run inline against /api/fondatori/* with founder session
 // checks and fresh re-authentication where required.
 
-import {INFO_ADDR, MAIL_DAILY_CAP} from './mail-out.js';
+import {INFO_ADDR, MAIL_DAILY_CAP, MAIL_MONTHLY_CAP} from './mail-out.js';
 import * as store from './store.js';
+import {STARS} from './area.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const fmtN = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const jsJson = v => JSON.stringify(v).replace(/</g, '\\u003c');
 const when = iso => {
   if (!iso) return '';
@@ -97,7 +99,7 @@ export function annotateSecrets(list, now = new Date()) {
 }
 
 export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalileipz.org/api/telegram/webhook', wa = null} = {}) {
-  const [pending, members, outbox, magThrottles, aiutoThrottles, activeTgLinks, secretsRaw, mailSentToday] = await Promise.all([
+  const [pending, members, outbox, magThrottles, aiutoThrottles, activeTgLinks, secretsRaw, mailSentToday, mailSentMonth] = await Promise.all([
     store.listPending(env),
     store.listMembers(env),
     store.countOutbox(env),
@@ -106,6 +108,7 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
     store.listActiveTelegramLinks(env),
     store.getConfigJson(env, 'cfg:segreti'),
     store.getMailCount(env),
+    store.getMailMonthCount(env),
   ]);
   const byId = new Map(members.map(m => [m.id, m]));
 
@@ -160,6 +163,8 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
     outbox,
     mailSentToday,
     mailDailyCap: MAIL_DAILY_CAP,
+    mailSentMonth,
+    mailMonthlyCap: MAIL_MONTHLY_CAP,
     telegram,
     whatsapp,
     secrets,
@@ -167,7 +172,7 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
 }
 
 const tile = (id, title, count, summary, detail, cls = '') =>
-  `<li class="tl${cls}" id="tile-${id}" data-tile="${id}"><div class="tlift"><div class="th"><button class="grip" type="button" id="grip-${id}" aria-label="Sposta riquadro: ${esc(title)}" data-grip="${id}"><svg viewBox="0 0 10 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="1.4"/><circle cx="8" cy="2" r="1.4"/><circle cx="2" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="2" cy="14" r="1.4"/><circle cx="8" cy="14" r="1.4"/></g></svg></button><h2>${esc(title)}</h2>${count === '' ? '' : `<span class="n" id="cnt-${id}">${esc(count)}</span>`}<button class="exp" type="button" id="exp-${id}" aria-expanded="false" aria-label="Apri o chiudi ${esc(title)}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div><div class="ts">${summary}</div><div class="td">${detail}</div></div></li>`;
+  `<li class="tl${cls}" id="tile-${id}" data-tile="${id}"><div class="tlift"><div class="th"><button class="grip" type="button" id="grip-${id}" aria-label="Sposta riquadro: ${esc(title)}" aria-expanded="false" aria-controls="mv-${id}" data-grip="${id}"><svg viewBox="0 0 10 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="1.4"/><circle cx="8" cy="2" r="1.4"/><circle cx="2" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="2" cy="14" r="1.4"/><circle cx="8" cy="14" r="1.4"/></g></svg></button><h2>${esc(title)}</h2>${count === '' ? '' : `<span class="n" id="cnt-${id}">${esc(count)}</span>`}<button class="exp" type="button" id="exp-${id}" aria-expanded="false" aria-label="Apri o chiudi ${esc(title)}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div><div class="mv" id="mv-${id}" hidden><button type="button" class="b ghost sm" data-mv="-1">↑ Sposta su</button><button type="button" class="b ghost sm" data-mv="1">↓ Sposta giù</button></div><div class="ts">${summary}</div><div class="td">${detail}</div></div></li>`;
 
 function requestDetails(v) {
   const parts = [];
@@ -181,7 +186,7 @@ function requestDetails(v) {
   return parts.join(' · ');
 }
 
-export function page({pending, pendingAdult, pendingRecovery, members, outbox, mailSentToday = 0, mailDailyCap = MAIL_DAILY_CAP, telegram, whatsapp, secrets}, me, env, {WA_TAG = 'WhatsApp', TG_TAG = 'Telegram', freshReauth = false} = {}) {
+export function page({pending, pendingAdult, pendingRecovery, members, outbox, mailSentToday = 0, mailDailyCap = MAIL_DAILY_CAP, mailSentMonth = 0, mailMonthlyCap = MAIL_MONTHLY_CAP, telegram, whatsapp, secrets}, me, env, {WA_TAG = 'WhatsApp', TG_TAG = 'Telegram', freshReauth = false} = {}) {
   const ex = members.filter(m => m.v.ruolo === 'ex'), st = members.filter(m => m.v.ruolo === 'studente');
   const attivi = members.filter(m => (m.keys && m.keys.length) || m.pw).length, visibili = members.filter(m => m.visibile).length;
   const overdueSecrets = secrets.filter(s => s.overdue).length;
@@ -193,7 +198,7 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
     `<a class="todo-item${pending.length ? ' hot' : ''}" id="todo-richieste" href="#tile-richieste" data-count="${pending.length}"><b id="todo-n-richieste">${pending.length}</b><span>Richieste in attesa</span></a>` +
     `<a class="todo-item${pendingAdult.length ? ' hot' : ''}" id="todo-maggiorenni" href="#tile-richieste" data-count="${pendingAdult.length}"><b id="todo-n-maggiorenni">${pendingAdult.length}</b><span>Richieste 18+ in attesa</span></a>` +
     `<a class="todo-item${outbox ? ' hot' : ''}" id="todo-outbox" href="#tile-posta" data-count="${outbox}"><b id="todo-n-outbox">${outbox}</b><span>Email non consegnate</span></a>` +
-    `<a class="todo-item${mailSentToday >= mailDailyCap ? ' hot' : ''}" id="todo-mail-info" href="#tile-posta" data-count="${mailSentToday}"><b id="todo-n-mail-info">${mailSentToday} / ${mailDailyCap}</b><span>Email da info@</span></a>` +
+    `<a class="todo-item${mailSentToday >= mailDailyCap || mailSentMonth >= mailMonthlyCap ? ' hot' : ''}" id="todo-mail-info" href="#tile-posta" data-count="${mailSentToday}" data-month-count="${mailSentMonth}"><b id="todo-n-mail-info">${fmtN(mailSentToday)} / ${fmtN(mailDailyCap)} oggi</b><span>Email da info@</span><small class="todo-sub" id="todo-m-mail-info">${fmtN(mailSentMonth)} / ${fmtN(mailMonthlyCap)} nel mese</small></a>` +
     `<a class="todo-item${overdueSecrets ? ' hot' : ''}" id="todo-segreti" href="#tile-segreti" data-count="${overdueSecrets}"><b id="todo-n-segreti">${overdueSecrets}</b><span>Segreti scaduti</span></a>` +
     `<a class="todo-item${tgNeedsWebhook ? ' hot' : ''}" id="todo-telegram" href="#tile-telegram" data-count="${tgNeedsWebhook ? 1 : 0}"><b id="todo-n-telegram">${telegram.webhookConnected ? 'Attivo' : 'Non collegato'}</b><span>Webhook Telegram</span></a>` +
     `</section>`;
@@ -299,7 +304,7 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
     `<div class="acts"><button type="button" class="b ghost sm" id="seg-edit-${esc(s.id)}" data-seg-edit="${esc(s.id)}" aria-label="Modifica voce ${esc(s.nome)}">Modifica</button><button type="button" class="b ghost sm" id="seg-del-${esc(s.id)}" data-seg-del="${esc(s.id)}" aria-label="Rimuovi voce ${esc(s.nome)}">Rimuovi</button></div></li>`;
   const segDetail = `<ul class="rows" id="segreti-list">${secrets.length ? secrets.map(renderSecretRow).join('') : '<li class="r"><div><span>Nessuna voce ancora inserita nell’indice.</span></div></li>'}</ul>` +
     `<form id="seg-form" class="dash-form" novalidate><input type="hidden" id="seg-id" value="">` +
-    `<h3 id="seg-form-title" style="margin:16px 0 6px">Aggiungi voce all’indice</h3>` +
+    `<h3 id="seg-form-title" style="margin-top:16px;margin-bottom:6px">Aggiungi voce all’indice</h3>` +
     `<div class="seg-grid">` +
     `<div><label for="seg-nome">Nome</label><input id="seg-nome" maxlength="120" placeholder="Es. Bot Telegram" autocomplete="off" required></div>` +
     `<div><label for="seg-sblocca">Cosa sblocca</label><input id="seg-sblocca" maxlength="200" placeholder="Es. Inviti personali al gruppo Telegram" autocomplete="off" required></div>` +
@@ -329,13 +334,13 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
       '<p>Gmail dell’associazione, GitHub, Cloudflare, Instagram, BotFather, Google Cloud e 1Password.</p>',
       extRows),
     tile('posta', 'Email in uscita', outbox,
-      `${outbox ? `<p>${outbox} email non ancora consegnate alla casella: il server riprova ogni 15 minuti per 7 giorni.</p>` : '<p>Tutte le email del sito sono arrivate alla casella.</p>'}<p class="q" style="margin-top:6px!important">Email da info@ oggi: <strong id="posta-mail-info">${mailSentToday} / ${mailDailyCap}</strong>.</p>`,
-      `<p class="q">Le email automatiche del sito (richieste, Collabora, segnalazioni, passaggi ai 18 anni, accessi dimenticati) vanno solo alla casella dell’associazione. Le email inviate dalla dashboard partono da <code>${INFO_ADDR}</code> (massimo ${mailDailyCap} al giorno UTC); Gmail resta sempre disponibile come alternativa.</p>`, outbox ? ' hot' : ''),
+      `${outbox ? `<p>${outbox} email non ancora consegnate alla casella: il server riprova ogni 15 minuti per 7 giorni.</p>` : '<p>Tutte le email del sito sono arrivate alla casella.</p>'}<p class="q" style="margin-top:6px!important">Email da info@: <strong id="posta-mail-info">${fmtN(mailSentToday)} / ${fmtN(mailDailyCap)} oggi</strong> <small class="mail-month" id="posta-mail-month">(${fmtN(mailSentMonth)} / ${fmtN(mailMonthlyCap)} nel mese)</small>.</p>`,
+      `<p class="q">Le email automatiche del sito (richieste, Collabora, segnalazioni, passaggi ai 18 anni, accessi dimenticati) vanno solo alla casella dell’associazione. Le email inviate dalla dashboard partono da <code>${INFO_ADDR}</code> (massimo ${fmtN(mailDailyCap)} al giorno UTC e ${fmtN(mailMonthlyCap)} nel mese); Gmail resta sempre disponibile come alternativa.</p>`, outbox ? ' hot' : ''),
     tile('promemoria', 'Come si fa', '',
       '<p>Approvare, rimandare un link d’accesso, togliere qualcuno: i passaggi in breve.</p>',
-      `<ol class="steps"><li><b>Approvare.</b> Apri «Richieste da decidere», scegli l’età verificata e premi «Approva»: controlla il benvenuto pronto e invialo da info@ (oppure da Gmail).</li><li><b>Link d’accesso perso.</b> Da «Iscritti» premi «Nuovo link» e poi «Invia per email» accanto al link (oppure copialo o usa Gmail).</li><li><b>Togliere qualcuno.</b> Da «Iscritti» premi «Togli l’accesso» (richiede conferma identità); poi toglilo a mano da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni e regole.</b> Le segnalazioni arrivano in casella: leggetele in due, prima risposta entro 7 giorni. <a href="/regole">Regole della community</a>.</li></ol>`),
+      `<ol class="steps"><li><b>Approvare.</b> Apri «Richieste da decidere», scegli l’età verificata e premi «Approva»: controlla il benvenuto pronto e invialo da info@ (oppure da Gmail).</li><li><b>Link d’accesso perso.</b> Da «Iscritti» premi «Nuovo link» e poi «Invia per email» accanto al link (oppure copialo o usa Gmail).</li><li><b>Togliere qualcuno.</b> Da «Iscritti» premi «Togli l’accesso» (richiede conferma identità); poi toglilo a mano da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni e regolamento.</b> Le segnalazioni arrivano in casella: leggetele in due, prima risposta entro 7 giorni. <a href="/regole">Regolamento</a>.</li></ol>`),
   ];
-  return `<section class="hello"><div><h1>Dashboard fondatori</h1><p>Ciao ${esc(me.v.nome.split(/\s+/)[0])}, ecco il quadro della rete. Trascina un riquadro per spostarlo, aprilo per gestire tutto da qui.</p></div><svg class="net" id="net-chi" viewBox="0 0 360 170" aria-hidden="true"></svg></section>${todoStrip}${reauthPanel}<ul class="tiles" id="tiles">${tiles.join('')}</ul><p class="live" aria-live="polite"></p>`;
+  return `<div id="dash"><section class="hello"><div><h1>Dashboard fondatori</h1><p>Ciao ${esc(me.v.nome.split(/\s+/)[0])}, ecco il quadro della rete. Trascina un riquadro dalla maniglia per spostarlo (toccala per «Sposta su» e «Sposta giù»), aprilo per gestire tutto da qui.</p></div><svg class="net" id="net-chi" viewBox="0 0 360 170" aria-hidden="true">${STARS.chi}</svg></section>${todoStrip}${reauthPanel}<ul class="tiles" id="tiles">${tiles.join('')}</ul><p class="live" aria-live="polite"></p></div>`;
 }
 
 export const CSS = `.todo-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px;margin:clamp(24px,3.5vw,40px) 0 0}
@@ -343,19 +348,22 @@ export const CSS = `.todo-strip{display:grid;grid-template-columns:repeat(auto-f
 .todo-item:hover{border-color:var(--a)}.todo-item.hot{border-color:var(--g);background:color-mix(in srgb,var(--g) 7%,var(--c))}
 .todo-item b{font:600 1.35rem/1.15 Source,Georgia,serif;color:var(--i)}.todo-item.hot b{color:var(--g)}
 .todo-item span{font:500 .85rem/1.3 Commissioner,system-ui,sans-serif;color:var(--q)}
+.todo-item .todo-sub{display:block;font:500 .75rem/1.25 Commissioner,system-ui,sans-serif;color:var(--q);opacity:.9}
+.mail-month{font:500 .8125rem/1.3 Commissioner,system-ui,sans-serif;color:var(--q)}
 .ra-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:16px 0 0;padding:14px 16px;border-radius:10px;background:var(--c);border:1px solid var(--r)}
 .ra-bar.confirmed{border-color:color-mix(in srgb,var(--a) 45%,var(--r))}
 .ra-info{min-width:0;flex:1 1 260px}.ra-info strong{display:block;font:600 .95rem/1.3 Commissioner,system-ui,sans-serif;color:var(--i)}.ra-info .st{margin-top:3px;font-size:.875rem;color:var(--q)}
 .ra-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%}
 .ra-pw-form{display:flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:100%}.ra-pw-form input{width:min(210px,100%);min-height:40px;padding:6px 10px;font-size:.9rem}
 .tiles{position:relative;list-style:none;padding:2px 2px 8px;margin:clamp(22px,3vw,36px) -2px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:16px;align-items:start;overflow-x:clip}
-.tl{min-width:0;touch-action:pan-y}.tl.open{grid-column:1/-1}
+.tl{min-width:0}.tl.open{grid-column:1/-1}
 .tlift{background:var(--c);border-radius:14px;padding:16px 18px 18px;box-shadow:0 0 0 .5px var(--r),0 1px 2px rgba(20,19,15,.06);transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s cubic-bezier(.2,.8,.2,1)}
 .tl.hot .tlift{box-shadow:0 0 0 1px var(--g),0 1px 2px rgba(20,19,15,.06)}
 .tl.lifted{position:relative;z-index:20;will-change:transform}.tl.lifted .tlift{transform:translateY(-2px);box-shadow:0 0 0 1px var(--g),0 8px 24px rgba(20,19,15,.14);transition:none}
 .th{display:flex;align-items:center;gap:8px}.th h2{font:600 1.125rem/1.2 Source,Georgia,serif;margin:0;flex:1}
 .n{font:650 .875rem Commissioner,system-ui,sans-serif;min-width:26px;height:26px;padding:0 8px;border-radius:13px;display:grid;place-items:center;background:var(--p);color:var(--i)}.tl.hot .n{background:var(--g);color:#11191E}
-.grip,.exp{border:0;background:none;color:var(--q);width:44px;height:44px;margin:-8px;display:grid;place-items:center;border-radius:7px;cursor:grab;padding:0}.grip{touch-action:none}.tl.lifted .grip{cursor:grabbing}.grip svg{width:8px;height:14px}.exp{cursor:pointer}.exp svg{width:16px;height:16px;transition:transform .2s cubic-bezier(.2,.8,.2,1)}.tl.open .exp svg{transform:rotate(180deg)}.grip:hover,.exp:hover{background:var(--p);color:var(--i)}
+.grip,.exp{border:0;background:none;color:var(--q);width:44px;height:44px;margin:-8px;display:grid;place-items:center;border-radius:7px;cursor:grab;padding:0}.grip{touch-action:none}.grip{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.grip[aria-expanded=true]{color:var(--g)}.tl.lifted .grip{cursor:grabbing}.grip svg{width:8px;height:14px}.exp{cursor:pointer}.exp svg{width:16px;height:16px;transition:transform .2s cubic-bezier(.2,.8,.2,1)}.tl.open .exp svg{transform:rotate(180deg)}.grip:hover,.exp:hover{background:var(--p);color:var(--i)}
+.mv{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.mv .b{min-height:40px;font-size:.875rem;padding:0 12px}.mv .b:disabled{opacity:.45;cursor:default}
 .ts{margin-top:10px}.ts p,.td p{margin:0;font-size:1rem}.td{display:none;margin-top:14px;border-top:1px solid var(--r);padding-top:14px}.tl.open .td{display:block}.q{color:var(--q)!important;font-size:.9375rem!important;margin-top:12px!important}
 .kpi{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.kpi div{background:var(--p);border-radius:10px;padding:10px 12px}.kpi b{display:block;font:600 1.6rem/1.1 Source,Georgia,serif}.kpi span{display:block;line-height:1.3;font:500 .8125rem/1.3 Commissioner,system-ui,sans-serif;color:var(--q)}
 .rows{list-style:none;padding:0;margin:0}.r{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--r)}.r:last-child{border-bottom:0}
@@ -382,6 +390,28 @@ export const CSS = `.todo-strip{display:grid;grid-template-columns:repeat(auto-f
 .steps{margin:0;padding-left:20px}.steps li{margin:0 0 8px;color:var(--q)}.steps b{color:var(--i)}
 .live{position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;top:0;left:0}
 @media(max-width:620px){.r{flex-direction:column;align-items:flex-start}.tiles{grid-template-columns:1fr}.seg-grid{grid-template-columns:1fr}.ra-pw-form{width:100%}.ra-pw-form input{flex:1 1 160px}.todo-strip .todo-item:last-child:nth-child(odd){grid-column:1/-1}}
+/* Phones: Safari's double tap lands on the page, not on a block. WebKit fits the tapped block (the nearest block box
+   around the text, or a whole inline-block) to the screen at width / (1.1 x box), never below 1; so every block a
+   founder can tap has a box at least the screen over 1.1. Tiles, the «Da fare» list and the identity bar are cards as
+   wide as the page (gutter at most 4.4vw); text blocks inside them reach the screen's edges with a negative margin
+   paid back as padding (--bl, text unmoved); rules move from borders to a background line at the text's edge; icons
+   and counters let the tap through. No touch handler and no touch-action besides the drag handle. */
+@media(max-width:620px){
+#dash{--bl:var(--gutter)}#dash .tlift{--bl:calc(var(--gutter) + 16px)}#dash .ra-bar{--bl:calc(var(--gutter) + 17px)}#dash .draft-out{--bl:calc(var(--gutter) + 31px)}
+#dash :is(.hello>div,.hello h1,.hello>div>p,.ra-info,.ra-info>strong,.ra-info>.st,.ra-controls,.ts,.td,.mv,.ts>*,.td>*:not(.draft-out),.subsec,.subsec>h3,.subsec>p,.rows,.r,.r>div:not(.draft-out),.r>p,.r-main>*,.r>div>strong,.r>div>span,.m-search,.m-search>.hint,.dash-form,.dash-form>label,.dash-form>h3,.dash-form>p,.dash-form>.acts,.seg-grid,.seg-grid>div,.seg-grid label,.draft-out>*,.mail-ed-field>label,.link-row>*:not(.tg-url),.steps,.kpi){margin-inline:calc(-1*var(--bl));padding-inline:var(--bl);max-width:none}
+#dash .steps{padding-left:calc(var(--bl) + 20px)}#dash .steps>li{margin-inline:calc(-1*var(--bl) - 20px) calc(-1*var(--bl));padding-inline:calc(var(--bl) + 20px) var(--bl)}#dash .tlift{padding-inline:16px}
+#dash .draft-out>*:is(.mail-ed-field,.link-row){margin-inline:calc(-1*var(--bl));padding-inline:var(--bl)}#dash .draft-out .mail-ed-field>:is(input,textarea),#dash .draft-out .tg-url{width:100%}
+#dash .hello .net{max-width:none;width:calc(100% + 2*var(--gutter));margin-inline:calc(-1*var(--gutter))}
+#dash .todo-strip{grid-template-columns:1fr;gap:8px}#dash .todo-item{display:block;padding:10px 14px}#dash .todo-item>*{display:inline}#dash .todo-item b{font-size:1.15rem;margin-right:8px}#dash .todo-item .todo-sub{margin-left:6px}
+#dash .ra-bar{display:block}#dash .ra-controls{margin-top:12px}
+#dash .th{display:grid;grid-template-columns:minmax(0,1fr);align-items:center}#dash .th>*{grid-area:1/1}
+#dash .th h2{margin-inline:calc(-1*var(--bl));padding:4px calc(var(--bl) + 70px) 4px calc(var(--bl) + 36px)}#dash .th:not(:has(.n)) h2{padding-right:calc(var(--bl) + 36px)}
+#dash .th .grip{justify-self:start;position:relative;z-index:1}#dash .th .exp{justify-self:end;position:relative;z-index:1}#dash .th .n{justify-self:end;margin-right:36px;pointer-events:none}
+#dash :is(.td,.subsec,.dash-form){border-top:0;background:linear-gradient(var(--r),var(--r)) var(--bl) 0/calc(100% - 2*var(--bl)) 1px no-repeat}
+#dash .r{border-bottom:0;border-top:0;background:linear-gradient(var(--r),var(--r)) var(--bl) 100%/calc(100% - 2*var(--bl)) 1px no-repeat;align-items:stretch}#dash .r:last-child{background:none}
+#dash .kpi div{padding-block:0;display:flex;flex-direction:column}#dash .kpi span{flex:1}#dash .kpi :is(b,span){margin-inline:-50vw;padding-inline:50vw}#dash .kpi b{padding-top:10px}#dash .kpi span{padding-bottom:10px}
+#dash svg.brand-ico,#dash .badge,#dash .r em{pointer-events:none}
+}
 @media(prefers-reduced-motion:reduce){.tlift,.exp svg{transition:none}}`;
 
 export function script(dashData, me, env, {NOKEY = ''} = {}) {
@@ -413,7 +443,7 @@ function flip(change,skip){
   }
 }
 box.addEventListener('click',e=>{const b=e.target.closest('.exp');if(!b)return;const t=b.closest('.tl');flip(()=>{t.classList.toggle('open');b.setAttribute('aria-expanded',t.classList.contains('open'))})});
-let press=null,drag=null,raf=0;
+let press=null,drag=null,raf=0,justDragged=false;
 function updateDrag(){
   if(!drag)return;
   const t=drag.t,br=box.getBoundingClientRect();
@@ -458,54 +488,86 @@ function stepScroll(){
   if(dy){scrollBy(0,dy);updateDrag()}
   raf=requestAnimationFrame(stepScroll);
 }
+// A finger drags only by the handle (the only element with touch-action:none); a mouse may also grab the tile's header.
+// The element pressed keeps the pointer (touch already captures it there), so the drag never loses it half-way.
 box.addEventListener('pointerdown',e=>{
-  if(e.button!==0)return;
+  if(e.button!==0||press)return;
   const t=e.target.closest('.tl');if(!t)return;
-  const onGrip=Boolean(e.target.closest('.grip'));
-  if(!onGrip&&e.target.closest('a,button,.exp,input,textarea,select,label,summary'))return;
-  if(e.pointerType==='touch'){if(!onGrip)return}
-  else if(!onGrip&&!e.target.closest('.th,.ts'))return;
-  press={t,x:e.clientX,y:e.clientY,id:e.pointerId,onGrip};
+  const grip=e.target.closest('.grip');
+  if(!grip){
+    if(e.pointerType!=='mouse')return;
+    if(e.target.closest('a,button,input,textarea,select,label,summary')||!e.target.closest('.th,.ts'))return;
+  }
+  const cap=grip||t;
+  try{cap.setPointerCapture(e.pointerId)}catch{}
+  press={t,cap,x:e.clientX,y:e.clientY,id:e.pointerId,onGrip:Boolean(grip)};
 });
 box.addEventListener('pointermove',e=>{
   if(!press||e.pointerId!==press.id)return;
   if(!drag){
     if(Math.hypot(e.clientX-press.x,e.clientY-press.y)<(press.onGrip?4:7))return;
-    try{box.setPointerCapture(press.id)}catch{}
     const br=box.getBoundingClientRect();
     drag={t:press.t,ox:press.x-(br.left+press.t.offsetLeft),oy:press.y-(br.top+press.t.offsetTop),x:e.clientX,y:e.clientY};
-    press.t.classList.add('lifted');document.body.style.userSelect='none';
+    press.t.classList.add('lifted');document.body.style.userSelect='none';document.body.style.webkitUserSelect='none';
     if(!raf)raf=requestAnimationFrame(stepScroll);
   }
+  if(e.cancelable)e.preventDefault();
   drag.x=e.clientX;drag.y=e.clientY;updateDrag();
 });
 function end(e){
-  if(press&&e&&e.pointerId!==undefined&&e.pointerId!==press.id)return;
+  if(!press||(e&&e.pointerId!==undefined&&e.pointerId!==press.id))return;
+  if(e&&e.type==='lostpointercapture'&&e.target!==press.cap)return;
+  const cap=press.cap;press=null;
   if(raf){cancelAnimationFrame(raf);raf=0}
-  if(!drag){press=null;return}
-  const t=drag.t,cur=t.style.transform;drag=null;press=null;document.body.style.userSelect='';
+  try{if(cap.hasPointerCapture(e.pointerId))cap.releasePointerCapture(e.pointerId)}catch{}
+  if(!drag)return;
+  const t=drag.t,cur=t.style.transform;drag=null;document.body.style.userSelect='';document.body.style.webkitUserSelect='';
+  justDragged=true;setTimeout(()=>{justDragged=false},0);
   t.classList.remove('lifted');t.style.transform='';
   if(!reduce.matches&&cur){
     if(t._anim)try{t._anim.cancel()}catch{}
     t._anim=t.animate([{transform:cur},{transform:'none'}],{duration:200,easing:'cubic-bezier(.2,.8,.2,1)'});
   }
-  save();live.textContent=name(t)+' spostato.';
+  save();syncMove();live.textContent=name(t)+' spostato.';
 }
 box.addEventListener('pointerup',end);box.addEventListener('pointercancel',end);box.addEventListener('lostpointercapture',end);
-box.addEventListener('keydown',e=>{const g=e.target.closest('.grip');if(!g||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const t=g.closest('.tl'),all=tiles(),i=all.indexOf(t),d=e.key==='ArrowUp'||e.key==='ArrowLeft'?-1:1,j=Math.max(0,Math.min(all.length-1,i+d));if(i===j)return;
-flip(()=>box.insertBefore(t,d>0?all[j].nextSibling:all[j]));save();g.focus();live.textContent=name(t)+' in posizione '+(j+1)+'.'});
+// Tapping the handle (no drag) shows «Sposta su» and «Sposta giù» under the tile's title.
+const syncMove=()=>{const all=tiles();all.forEach((t,i)=>{const up=t.querySelector('[data-mv="-1"]'),dn=t.querySelector('[data-mv="1"]');if(up)up.disabled=i===0;if(dn)dn.disabled=i===all.length-1})};
+const moveBy=(t,d)=>{const all=tiles(),i=all.indexOf(t),j=Math.max(0,Math.min(all.length-1,i+d));if(i===j)return false;flip(()=>box.insertBefore(t,d>0?all[j].nextSibling:all[j]));save();syncMove();live.textContent=name(t)+' in posizione '+(j+1)+'.';return true};
+box.addEventListener('click',e=>{
+  const g=e.target.closest('.grip');
+  if(g){if(justDragged)return;const t=g.closest('.tl'),bar=t.querySelector('.mv'),open=bar.hidden;bar.hidden=!open;g.setAttribute('aria-expanded',String(open));syncMove();return}
+  const m=e.target.closest('[data-mv]');if(!m)return;
+  const t=m.closest('.tl');
+  if(moveBy(t,Number(m.dataset.mv))){
+    const k=m.dataset.mv,again=t.querySelector('[data-mv="'+k+'"]');
+    (again&&!again.disabled?again:t.querySelector('.mv button:not(:disabled)')||t.querySelector('.grip')).focus({preventScroll:true});
+    const r=t.getBoundingClientRect(),hb=(document.querySelector('.shell')||{getBoundingClientRect:()=>({bottom:0})}).getBoundingClientRect().bottom;
+    if(r.top<hb+8||r.top>innerHeight-120)scrollBy({top:r.top-hb-16,behavior:reduce.matches?'auto':'smooth'});
+  }
+});
+syncMove();
+box.addEventListener('keydown',e=>{const g=e.target.closest('.grip');if(!g||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const t=g.closest('.tl');if(moveBy(t,e.key==='ArrowUp'||e.key==='ArrowLeft'?-1:1))g.focus()});
 
 // ---- Helpers ----
 const say=(el,txt)=>{if(typeof el==='string')el=document.getElementById(el);if(el)el.textContent=txt};
 const promptReauth=stEl=>{say(stEl,'Conferma prima la tua identità nella barra «Conferma identità» in alto e riprova.');const bar=document.getElementById('founder-reauth');if(bar)bar.scrollIntoView({behavior:'smooth',block:'nearest'})};
 const mkIdem=()=>(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():('m-'+Date.now()+'-'+Math.random().toString(36).slice(2,10));
-const updateMailCount=(count,cap)=>{
+const fmtN=n=>String(Math.round(Number(n)||0)).replace(/\\B(?=(\\d{3})+(?!\\d))/g,'.');
+const updateMailCount=(count,cap,monthCount,monthCap)=>{
   if(count==null)return;
-  const lim=cap||${MAIL_DAILY_CAP};
-  const b=document.getElementById('todo-n-mail-info'),it=document.getElementById('todo-mail-info'),p=document.getElementById('posta-mail-info');
-  if(b)b.textContent=count+' / '+lim;
-  if(it){it.dataset.count=String(count);it.classList.toggle('hot',count>=lim)}
-  if(p)p.textContent=count+' / '+lim;
+  const lim=cap||${MAIL_DAILY_CAP},mlim=monthCap||${MAIL_MONTHLY_CAP};
+  const b=document.getElementById('todo-n-mail-info'),bm=document.getElementById('todo-m-mail-info'),it=document.getElementById('todo-mail-info'),p=document.getElementById('posta-mail-info'),pm=document.getElementById('posta-mail-month');
+  const dayTxt=fmtN(count)+' / '+fmtN(lim)+' oggi';
+  if(b)b.textContent=dayTxt;
+  if(p)p.textContent=dayTxt;
+  if(monthCount!=null){
+    const mTxt=fmtN(monthCount)+' / '+fmtN(mlim)+' nel mese';
+    if(bm)bm.textContent=mTxt;
+    if(pm)pm.textContent='('+mTxt+')';
+    if(it)it.dataset.monthCount=String(monthCount);
+  }
+  if(it){it.dataset.count=String(count);it.classList.toggle('hot',count>=lim||(monthCount!=null&&monthCount>=mlim))}
 };
 const patchGmailHref=(base,subject,body)=>{
   if(!base)return'';
@@ -560,7 +622,7 @@ const showMailEditor=(boxEl,{to,subject='',body='',mailToken='',memberId='',gmai
     try{
       const payload={subject:subVal,text:txtVal,idempotencyKey:idem,...(mailToken?{mailToken}:{memberId})};
       const r=await post('/api/fondatori/mail',payload);
-      updateMailCount(r.count,r.cap);
+      updateMailCount(r.count,r.cap,r.monthCount,r.monthCap);
       say(st,'Email inviata da ${INFO_ADDR} a '+to+'.');
       if(mailToken){
         iSub.readOnly=true;tBody.readOnly=true;sendBtn.textContent='Inviata da info@';
@@ -569,7 +631,7 @@ const showMailEditor=(boxEl,{to,subject='',body='',mailToken='',memberId='',gmai
       }
     }catch(x){
       sendBtn.disabled=false;
-      if(x.j&&x.j.count!=null)updateMailCount(x.j.count,x.j.cap);
+      if(x.j&&x.j.count!=null)updateMailCount(x.j.count,x.j.cap,x.j.monthCount,x.j.monthCap);
       say(st,(x.j&&x.j.message)||'Invio non riuscito. Riprova o usa Gmail.');
     }
     sendBtn.removeAttribute('aria-busy');
@@ -614,12 +676,12 @@ const showNewLinkDraft=(boxEl,r,idPrefix)=>{
     sendBtn.disabled=true;sendBtn.setAttribute('aria-busy','true');say(st,'Invio da info@ in corso…');
     try{
       const res=await post('/api/fondatori/mail',{memberId:r.id,subject:r.message.subject,text:r.message.body,idempotencyKey:idem});
-      updateMailCount(res.count,res.cap);
+      updateMailCount(res.count,res.cap,res.monthCount,res.monthCap);
       say(st,'Link inviato da ${INFO_ADDR} a '+r.email+'.');
       sendBtn.textContent='Inviato per email';
     }catch(x){
       sendBtn.disabled=false;
-      if(x.j&&x.j.count!=null)updateMailCount(x.j.count,x.j.cap);
+      if(x.j&&x.j.count!=null)updateMailCount(x.j.count,x.j.cap,x.j.monthCount,x.j.monthCap);
       say(st,(x.j&&x.j.message)||'Invio non riuscito. Riprova o usa Gmail.');
     }
     sendBtn.removeAttribute('aria-busy');

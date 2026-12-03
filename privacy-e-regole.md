@@ -1,6 +1,6 @@
 # Privacy, cookie e partecipazione
 
-Testi pubblicati sul sito (pagine Privacy, Cookie, Regole della community, Segnalazioni), generati da questo file con `sito/legal/build.py`. Si cambiano qui, mai nelle pagine. Il registro dei trattamenti, l'accordo tra i contitolari e le procedure interne sono in [registro-trattamenti.md](registro-trattamenti.md). Refs #3 #4 #5.
+Testi pubblicati sul sito (pagine Privacy, Cookie, Regolamento, Segnalazioni), generati da questo file con `sito/legal/build.py`. Si cambiano qui, mai nelle pagine. Il registro dei trattamenti, l'accordo tra i contitolari e le procedure interne sono in [registro-trattamenti.md](registro-trattamenti.md). Refs #3 #4 #5.
 
 ## 1. Informativa privacy (art. 13 GDPR)
 
@@ -71,7 +71,7 @@ Se un giorno aggiungeremo strumenti non necessari, aggiorneremo questa pagina e 
 
 Ultimo controllo: 3 dicembre 2026, su browser pulito: pagine pubbliche senza cookie e senza richieste verso altri domini.
 
-## 4. Regole della community
+## 4. Regolamento
 
 L'associazione è volontaria e indipendente e non è ancora costituita formalmente: partecipare non comporta quote né obblighi. È aperta agli ex studenti e agli studenti attuali del Galilei dai 14 anni; per ora i docenti non sono inclusi. Verifichiamo con discrezione che chi entra abbia frequentato il Galilei, ma la verifica non garantisce l'identità di nessuno.
 
@@ -93,9 +93,9 @@ Se sei in pericolo non aspettare la nostra risposta: chiama il 112. Se sei minor
 
 ## 6. Footer e modulo
 
-Footer: «Associazione indipendente di Alumni e studenti. Il Liceo Galilei non la gestisce.» Link: Privacy | Cookie | Regole della community | Segnalazioni | Contatti | Instagram | 🔓 Codice aperto.
+Footer (uguale su sito, pagine legali e area riservata): «Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo.» Link: Privacy | Cookie | Regolamento | Segnalazioni | Contatti | Instagram | 🔓 Codice aperto.
 
-Modulo: «Ho letto l'informativa privacy» (presa visione, non consenso); «Ho letto e accetto le regole della community»; per gli studenti «Ho almeno 14 anni» e opzione facoltativa «Ho già compiuto 18 anni»; per gli ex studenti opzione facoltativa «Ho meno di 18 anni». Casella facoltativa, distinta e non preselezionata, per gli aggiornamenti. Per gli iscritti maggiorenni, profilo facoltativo (di cosa ti occupi, città/area attuale, università, in cosa puoi dare una mano, LinkedIn) e scelta separata se mostrare la scheda nell'area riservata; i recapiti di contatto (email, telefono, Telegram, LinkedIn) si gestiscono poi dal Profilo.
+Modulo: «Ho letto l'informativa privacy» (presa visione, non consenso); «Ho letto e accetto il regolamento»; per gli studenti «Ho almeno 14 anni» e opzione facoltativa «Ho già compiuto 18 anni»; per gli ex studenti opzione facoltativa «Ho meno di 18 anni». Casella facoltativa, distinta e non preselezionata, per gli aggiornamenti. Per gli iscritti maggiorenni, profilo facoltativo (di cosa ti occupi, città/area attuale, università, in cosa puoi dare una mano, LinkedIn) e scelta separata se mostrare la scheda nell'area riservata; i recapiti di contatto (email, telefono, Telegram, LinkedIn) si gestiscono poi dal Profilo.
 
 Sezione Collabora (nell'area riservata): candidatura per il gruppo che guiderà l'associazione o disponibilità ad aiutare in altri modi.
 

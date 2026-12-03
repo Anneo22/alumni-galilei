@@ -13,8 +13,9 @@ const S = await import(new URL('../src/store.js', import.meta.url).href);
 const M = await import(new URL('../tools/migrate-kv-to-d1.mjs', import.meta.url).href);
 const {validate, validateSegnalazione, validateCollabora, mails, mime, link, profileRows, welcome, refusal, gmail, mailto} = W;
 import {readdirSync} from 'node:fs';
-const MIGRATION_SQL = readdirSync(new URL('../migrations/', import.meta.url)).filter(f => f.endsWith('.sql')).sort()
-  .map(f => readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8')).join('\n');
+const MIGRATIONS = readdirSync(new URL('../migrations/', import.meta.url)).filter(f => f.endsWith('.sql')).sort()
+  .map(f => [f, readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8')]);
+const MIGRATION_SQL = MIGRATIONS.map(([, sql]) => sql).join('\n');
 
 // All test dates are computed relative to now (no hardcoded calendar date literals).
 const now = new Date();
@@ -232,9 +233,9 @@ await t(async () => assert.equal(await A.verifyGoogle(await mkGoogleTok({iss: 'e
 await t(async () => { const x = (await mkGoogleTok()).split('.'); const p = b64j({iss: 'https://accounts.google.com', aud: 'CID', exp: Math.floor(Date.now() / 1000) + 3600, email: 'other@x.it', email_verified: true}); assert.equal(await A.verifyGoogle(`${x[0]}.${p}.${x[2]}`, 'CID', [gjwk]), null); });
 
 // ---- Shared mock D1 (real SQLite with 0001_initial.sql), KV (quota:* only) & HTTP helpers ----
-const mkD1 = () => {
+const mkD1 = (schema = MIGRATION_SQL) => {
   const raw = new DatabaseSync(':memory:');
-  raw.exec(MIGRATION_SQL);
+  raw.exec(schema);
   const normParams = args => args.map(a => {
     if (a === undefined) throw new TypeError('D1_TYPE_ERROR: undefined parameter');
     return a;
@@ -376,7 +377,7 @@ await t(async () => {
   assert.equal(c.uni, 'Università di Milano');
   const areaHtml = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S1'}), e, ctx)).text();
   assert.match(areaHtml, /data-q="[^"]*Università di Milano/);
-  assert.match(areaHtml, /class="meta"[^>]*>[^<]*Università di Milano/);
+  assert.match(areaHtml, /<dt>Università<\/dt><dd>Università di Milano<\/dd>/);
   assert.equal(A.card({...saved, visibile: false}), null);
   assert.equal(A.card({...saved, maggiorenne: false}), null);
   assert.deepEqual(c.cts, [{t: 'tel', v: '+390971123456'}, {t: 'tg', v: '@mario_fisica'}]);
@@ -384,6 +385,121 @@ await t(async () => {
   const clear = await W.default.fetch(req('/api/area/profilo', {cookie: 'S1', body: {settore: 'Fisica', citta: 'Milano', universita: '', aiuto: 'Dottorato', visibile: true}}), e, ctx);
   assert.equal(clear.status, 200);
   assert.equal((await S.getMember(e, id)).v.universita, undefined);
+});
+
+// ---- Profile help tags and preference, custom contacts, and card layout ----
+await t(() => {
+  assert.deepEqual(S.normalizeHelpTags(['  Test   d’ingresso ', "TEST D'INGRESSO", ' Informatica ', 'C++', 'Cafe\u0301']), {
+    ok: true, tags: ['Test d’ingresso', 'Informatica', 'C++', 'Café'],
+  });
+  const tags = Array.from({length: 10}, (_, i) => `Tema ${i}`);
+  assert.deepEqual(S.normalizeHelpTags([...tags, 'TEMA 0']), {ok: true, tags});
+  assert.equal(S.normalizeHelpTags([...tags, 'Tema in più']).error, 'aiuto_tag_troppi');
+  assert.equal(S.validateHelpTag('x'.repeat(32)).ok, true);
+  assert.equal(S.validateHelpTag('x'.repeat(33)).error, 'aiuto_tag_lungo');
+  for (const bad of [null, 1, '', 'https://x.it', 'foo.science', 'www.x.test', '127.0.0.1', '@mail', 'a@b.it', '+39 333 123 4567', '0971-123456', '３３３１２３４５６７', '<b>HTML</b>', 'javascript:abc', 'a\u200bb', 'a\nb']) {
+    assert.equal(S.normalizeHelpTags([bad]).ok, false, `accepted tag ${bad}`);
+  }
+  assert.equal(S.helpModeKey('constructor'), '');
+});
+
+await t(async () => {
+  const job = '0004_profile_tags_contacts.sql';
+  const {db, raw} = mkD1(MIGRATIONS.filter(([f]) => f < job).map(([, sql]) => sql).join('\n'));
+  const add = raw.prepare('INSERT INTO members(id,email_hmac,email,ruolo,nome,anno,sezione,adult,visible,aiuto,dal,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  const old = ' Test d’ingresso;  Fisica, test d’ingresso\nStudi all’estero ';
+  const long = 'Posso dare una mano a chi vuole proseguire gli studi all’estero.\nOppure in materia di concorsi.';
+  add.run('short', 'h1', 'short@example.it', 'ex', 'Breve', +diplomaYear, 'B', 1, 1, old, sampleTs, 1, 1);
+  add.run('long', 'h2', 'long@example.it', 'ex', 'Nota', +diplomaYear, 'B', 1, 1, long, sampleTs, 1, 1);
+  raw.exec("INSERT INTO contacts VALUES ('short',0,'email','directory@example.it',1),('short',1,'tel','+390971123456',0)");
+  raw.exec(MIGRATIONS.find(([f]) => f === job)[1]);
+  const e = {...env, AREA: '1', DB: db};
+  const cards = new Map((await S.listVisibleCards(e, 'short')).map(({id, c}) => [id, c]));
+  assert.deepEqual(cards.get('short').tags, ['Test d’ingresso', 'Fisica', 'Studi all’estero']);
+  assert.equal(cards.get('short').aiu, undefined);
+  assert.equal(cards.get('long').aiu, long);
+  assert.equal(cards.get('long').tags, undefined);
+  assert.deepEqual((await S.getMember(e, 'short')).v.contatti, [
+    {t: 'email', v: 'directory@example.it', vis: true}, {t: 'tel', v: '+390971123456', vis: false},
+  ]);
+  for (const note of ['Musica; www.x.it', 'x'.repeat(33), Array.from({length: 11}, (_, i) => `Tema ${i}`).join(';')]) {
+    assert.deepEqual(S.migrateLegacyAiuto(note), {migrated: false, tags: [], note});
+  }
+  assert.deepEqual(raw.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+await t(async () => {
+  const {db, raw} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', DB: db, MESSAGGI: kv};
+  const legacy = 'Una nota precedente piuttosto lunga <con caratteri da mostrare come testo>.';
+  const id = await A.createMember(e, {...v, aiuto: legacy, presentabile: true});
+  await seedSession(e, 'STAGS', id);
+  const save = body => W.default.fetch(req('/api/area/profilo', {cookie: 'STAGS', body}), e, ctx);
+  const get = async path => (await W.default.fetch(req(path, {method: 'GET', cookie: 'STAGS'}), e, ctx)).text();
+  assert.match(await get('/area/profilo'), /Nota precedente[\s\S]*&lt;con caratteri da mostrare come testo&gt;/);
+  assert.equal((await save({citta: 'Milano', aiutoModo: 'group'})).status, 200);
+  assert.equal((await S.getMember(e, id)).v.aiuto, legacy);
+  for (const [body, error] of [
+    [{aiutoTags: ['https://x.it']}, 'aiuto_tag'], [{aiutoTags: ['x'.repeat(33)]}, 'aiuto_tag_lungo'],
+    [{aiutoTags: Array.from({length: 11}, (_, i) => `Tema ${i}`)}, 'aiuto_tag_troppi'],
+    [{aiutoModo: 'constructor'}, 'aiuto_modo'], [{aiuto: 'Musica; https://x.it'}, 'aiuto_tag'],
+  ]) {
+    const r = await save(body);
+    assert.equal(r.status, 400);
+    assert.equal((await r.json()).error, error);
+  }
+  assert.equal((await save({aiutoTags: [' CV e colloqui ', 'Finanza', 'finanza']})).status, 200);
+  assert.deepEqual((await S.getMember(e, id)).v.aiutoTags, ['CV e colloqui', 'Finanza']);
+  assert.equal(raw.prepare('SELECT aiuto FROM members WHERE id=?').get(id).aiuto, null);
+  const html = await get('/area');
+  assert.match(html, /data-q="[^\"]*CV e colloqui[^\"]*Finanza/);
+  assert.match(html, /data-tag="cv e colloqui"[^>]*>CV e colloqui<\/button>/);
+  assert.match(html, /<\/button><\/div><p class="help-mode">[^]*?Meglio chiamate di gruppo su temi comuni/);
+  assert.doesNotMatch(html, /Una nota precedente/);
+  assert.equal((await save({aiutoTags: [], aiutoModo: ''})).status, 200);
+  const card = (await S.listVisibleCards(e, id))[0].c;
+  assert.equal(card.tags, undefined); assert.equal(card.aiu, undefined); assert.equal(card.modo, undefined);
+});
+
+await t(async () => {
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', DB: db, MESSAGGI: kv};
+  const id = await A.createMember(e, {...v, presentabile: true});
+  await seedSession(e, 'SCUSTOM', id);
+  const save = (contatti, env = e) => W.default.fetch(req('/api/area/profilo', {cookie: 'SCUSTOM', body: {contatti}}), env, ctx);
+  const item = {t: 'custom', l: ' GitHub ', v: 'https://github.com/esempio?a=1&b=2'};
+  const unsafe = ['http://github.com/esempio', 'javascript:alert(1)', 'data:text/html,test', 'https://name:pass@example.it', '<b>@utente</b>', 'x'.repeat(201)];
+  for (const v of unsafe) assert.equal((await save([{...item, v}])).status, 400, v);
+  for (const l of ['<svg>', '', 'x'.repeat(25)]) assert.equal((await save([{...item, l}])).status, 400, l);
+  const seven = [item, {t: 'custom', l: 'Instagram', v: '@alumni.esempio'}, {t: 'custom', l: 'Forum & rete', v: '@membro'},
+    {t: 'custom', l: 'Sito personale', v: 'https://esempio.it/'}, {t: 'custom', l: 'Privato', v: '@nonvisibile', vis: false},
+    {t: 'li', v: 'https://www.linkedin.com/in/esempio'}, {t: 'email', v: 'pubblico@example.it'}];
+  const excess = await save([...seven, item]);
+  assert.equal(excess.status, 400);
+  assert.equal((await excess.json()).error, 'contatti_troppi');
+  assert.equal((await save([item], {...e, AREA_LIMITER: {limit: async () => ({success: false})}})).status, 429);
+  assert.equal((await save(seven)).status, 200);
+  const stored = await S.getMember(e, id);
+  assert.deepEqual(stored.v.contatti[0], {...item, l: 'GitHub', vis: true});
+  assert.equal(stored.v.contatti.length, 7);
+  assert.equal(A.initialContactRows(stored).find(x => x.l === 'Privato').vis, false);
+  assert.equal((await save(seven.map(({vis, ...row}) => row))).status, 200);
+  const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SCUSTOM'}), e, ctx)).text();
+  assert.match(html, /href="https:\/\/github\.com\/esempio\?a=1&amp;b=2" rel="nofollow noopener ugc" target="_blank">[^]*?🐙[^]*?GitHub/);
+  assert.match(html, /href="https:\/\/instagram\.com\/alumni\.esempio"[^>]*>[^]*?📸[^]*?Instagram: @alumni\.esempio/);
+  assert.match(html, /plain-contact[^]*?Forum &amp; rete: @membro/);
+  assert.match(html, /href="https:\/\/esempio\.it\/"[^>]*>[^]*?🌐[^]*?Sito personale/);
+  assert.match(html, /💼<\/span><span>LinkedIn/);
+  assert.doesNotMatch(html, /@nonvisibile|>Privato</);
+});
+
+await t(async () => {
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', DB: db, MESSAGGI: kv};
+  const id = await A.createMember(e, {...v, presentabile: true, settore: 'Fisica', citta: 'Potenza', universita: 'Università della Basilicata'});
+  const idSparse = await A.createMember(e, {...v, nome: 'Scheda essenziale', email: 'sparse@example.it', anno: 0, sezione: '', settore: '', citta: '', universita: 'Politecnico di Bari', aiuto: '', presentabile: true});
+  await seedSession(e, 'SROWS', id);
+  const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SROWS'}), e, ctx)).text();
+  const rows = id => html.split(`id="scheda-${id}"`)[1].split('</li>')[0].match(/<dl class="card-details">(.*?)<\/dl>/)[1];
+  assert.deepEqual([...rows(id).matchAll(/<dt>([^<]+)<\/dt>/g)].map(([, label]) => label), ['Diploma', 'Sezione', 'Professione', 'Città', 'Università']);
+  assert.equal(rows(idSparse), '<div><dt>Università</dt><dd>Politecnico di Bari</dd></div>');
 });
 
 // ---- Age vs school role & passage to adulthood ----
@@ -402,7 +518,7 @@ await t(async () => {
   // Adult student sees directory and appears without fake Diploma year; can edit Profilo
   const html18 = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S18'}), e, ctx)).text();
   assert.match(html18, /Giulia Lorusso/); assert.match(html18, /Chiara Bruno/);
-  assert.match(html18, /Studente · sezione C · Quinto anno · Potenza/);
+  assert.match(html18, /<dt>Ruolo<\/dt><dd>Studente<\/dd><\/div><div><dt>Sezione<\/dt><dd>C<\/dd><\/div><div><dt>Professione<\/dt><dd>Quinto anno<\/dd><\/div><div><dt>Città<\/dt><dd>Potenza<\/dd>/);
   assert.doesNotMatch(html18, new RegExp(`Diploma ${studentStartYear}`));
   assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {citta: 'Potenza', visibile: true}, cookie: 'S18'}), e, ctx)).status, 200);
 
@@ -1267,6 +1383,74 @@ await t(async () => {
   assert.match(impAdult, /class="warn-ico"[^>]*aria-hidden="true"[\s\S]*?Zona pericolosa/);
   assert.match(impAdult, /class="b danger" id="leave-go"/);
   assert.match(impAdult, /id="leave-ok"/);
+
+  // The site's footer on every reserved page (area, settings, founders' dashboard, sign-in), with the homepage's links, kept at the bottom
+  const accediHtml = await checkCsp(await W.default.fetch(req('/accedi', {method: 'GET'}), baseEnv, ctx));
+  const homeHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const legalLinks = h => [...((h.match(/<nav class="legal"[\s\S]*?<\/nav>/) || [''])[0]).matchAll(/>([^<>]+)<\/a>/g)].map(m => m[1].trim());
+  assert.deepEqual(legalLinks(homeHtml), ['Privacy', 'Cookie', 'Regolamento', 'Segnalazioni', 'Contatti', 'Instagram', '🔓 Codice aperto']);
+  for (const h of [areaHtml, impAdult, impFounder, dashHtml, accediHtml]) {
+    assert.match(h, /<\/main><footer class="foot">/);
+    assert.deepEqual(legalLinks(h), legalLinks(homeHtml));
+    assert.match(h, /Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo\./);
+    assert.match(h, /<svg class="ig"[^>]*aria-hidden="true">[\s\S]*?<\/svg>Instagram<\/a>/);
+    assert.match(h, /body\{[^}]*display:flex;flex-direction:column;min-height:100vh;min-height:100dvh\}body>main\{flex:1 0 auto\}/);
+  }
+  // Homepage footer: one line about the association, no repetition, Instagram icon beside the word
+  const homeFooter = (homeHtml.match(/<footer[\s\S]*?<\/footer>/) || [''])[0];
+  assert.equal((homeFooter.match(/indipendente/g) || []).length, 1);
+  assert.doesNotMatch(homeFooter, /La rete indipendente di ex studenti|Il Liceo Galilei non la gestisce/);
+  assert.match(homeHtml, /<svg class="ig"[^>]*aria-hidden="true">[\s\S]*?<\/svg>Instagram<\/a>/);
+
+  // Founders' dashboard on phones: a drag handle per tile (the only touch-action in the page), «Sposta su/giù», no double-tap handler, zoom never disabled
+  assert.match(dashHtml, /<button class="grip" type="button" id="grip-richieste" aria-label="Sposta riquadro: Richieste da decidere" aria-expanded="false" aria-controls="mv-richieste"/);
+  assert.match(dashHtml, /<div class="mv" id="mv-richieste" hidden><button type="button" class="b ghost sm" data-mv="-1">↑ Sposta su<\/button><button type="button" class="b ghost sm" data-mv="1">↓ Sposta giù<\/button><\/div>/);
+  const dashCss = [...dashHtml.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.deepEqual([...dashCss.matchAll(/([^{}]*)\{[^{}]*touch-action:([a-z-]+)/g)].map(m => m[1].trim() + ':' + m[2]), ['.grip:none']);
+  assert.doesNotMatch(dashHtml, /dblclick|touchstart|touchend|visualViewport|user-scalable|maximum-scale/);
+  assert.match(dashHtml, /<meta name="viewport" content="width=device-width,initial-scale=1">/);
+  assert.match(dashHtml, /setPointerCapture/);
+  // Phones: the tiles' text blocks reach the screen's edges (Safari's double tap then resolves to scale 1); fields never under 16px
+  assert.match(dashCss, /@media\(max-width:620px\)\{\n#dash\{--bl:var\(--gutter\)\}/);
+  assert.match(dashHtml, /@media\(max-width:620px\)\{:root\{--gutter:min\(16px,4\.4vw\)\}\}/);
+  assert.match(dashHtml, /select,textarea\{font-size:max\(1rem,16px\)!important\}/);
+
+  // Medals: the dotted ring divides the circle into whole periods; the rim's dash is longer than the path so it closes in every engine
+  const medal = (areaHtml.match(/<svg class="medal"[\s\S]*?<\/svg>/) || [''])[0];
+  const [, pl, dash, gap] = medal.match(/class="dots"[^>]*pathLength="([\d.]+)"[^>]*stroke-dasharray="([\d.]+) ([\d.]+)"/);
+  const periods = Number(pl) / (Number(dash) + Number(gap));
+  assert.ok(Math.abs(periods - Math.round(periods)) < 1e-9, `dots: ${periods} periods`);
+  assert.match(areaHtml, /\.medal \.rim\{stroke-dasharray:1\.1 2;/);
+  assert.match(areaHtml, /@keyframes etch\{0%\{stroke-dashoffset:1\.1\}65%,100%\{stroke-dashoffset:0\}\}/);
+  assert.match(homeHtml, /el\.style\.strokeDasharray = q >= 1 \? 'none' : '1 2'/);
+
+  // Stars beside the pictures: in the area's and the dashboard's network drawings and on medals, scroll-driven, none with reduced motion
+  assert.match(areaHtml, /<svg class="net" id="net-you"[^>]*><g class="stars"><path class="spark/);
+  assert.match(dashHtml, /<svg class="net" id="net-chi"[^>]*><g class="stars"><path class="spark/);
+  assert.match(medal, /<path class="spark"/);
+  assert.match(areaHtml, /animation-timeline:--net/);
+  assert.match(areaHtml, /@media\(prefers-reduced-motion:reduce\)\{\.stars,\.medal \.spark\{display:none!important\}\}/);
+});
+
+// «Regole della community» is now «Regolamento» everywhere (pages, legal source, emails, dashboard, Telegram notes); the URL stays /regole
+await t(() => {
+  const files = [];
+  const walk = dir => { for (const f of readdirSync(dir, {withFileTypes: true})) { const u = new URL(f.name + (f.isDirectory() ? '/' : ''), dir); if (f.isDirectory()) { if (!['fonts', 'logo', 'node_modules', '.wrangler'].includes(f.name)) walk(u); } else if (/\.(js|mjs|html|md|py|txt|toml|json)$/.test(f.name)) files.push(u); } };
+  walk(new URL('../', import.meta.url));
+  for (const extra of ['../../privacy-e-regole.md', '../../telegram/README.md']) files.push(new URL(extra, import.meta.url));
+  assert.ok(files.length > 15);
+  for (const f of files) {
+    if (f.pathname.endsWith('/test/worker.test.mjs')) continue;
+    assert.doesNotMatch(readFileSync(f, 'utf8'), /regole della community/i, f.pathname);
+  }
+  const regole = readFileSync(new URL('../public/regole.html', import.meta.url), 'utf8');
+  assert.match(regole, /<h1>Regolamento<\/h1>/);
+  for (const page of ['privacy', 'cookie', 'regole', 'segnalazioni']) {
+    const h = readFileSync(new URL(`../public/${page}.html`, import.meta.url), 'utf8');
+    assert.match(h, /<a href="regole">Regolamento<\/a>/);
+    assert.match(h, /<svg class="ig"[^>]*aria-hidden="true">[\s\S]*?<\/svg>Instagram<\/a>/);
+  }
+  assert.match(readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8'), /Regolamento: \$\{SITE\}\/regole/);
 });
 
 // ---- Profilo Recapiti: four initial fields, add/remove, save with no contacts, visibility persistence, edit existing ----
@@ -1276,19 +1460,19 @@ await t(async () => {
   const id = await A.createMember(baseEnv, {...v, email: 'signup-private@example.com', linkedin: undefined, presentabile: true});
   await seedSession(baseEnv, 'S1', id);
 
-  // 1) First visit: four initial fields open (email, tel, tg, li), all empty, all vis: false, no sign-up email autofill
+  // 1) First visit: four empty rows checked by default, with no sign-up email autofill
   const mFresh = await S.getMember(baseEnv, id);
   assert.deepEqual(A.initialContactRows(mFresh), [
-    {t: 'email', v: '', vis: false},
-    {t: 'tel', v: '', vis: false},
-    {t: 'tg', v: '', vis: false},
-    {t: 'li', v: '', vis: false},
+    {t: 'email', v: '', vis: true},
+    {t: 'tel', v: '', vis: true},
+    {t: 'tg', v: '', vis: true},
+    {t: 'li', v: '', vis: true},
   ]);
   const profHtml1 = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'S1'}), baseEnv, ctx)).text();
   assert.doesNotMatch(profHtml1, /signup-private@example\.com/);
   assert.match(profHtml1, /Username Telegram/);
   assert.match(profHtml1, /autocomplete="off"/);
-  assert.match(profHtml1, /visChk\.checked=item\.vis===true/);
+  assert.match(profHtml1, /visChk\.checked=item\.vis!==false/);
 
   // 2) Save with no contacts (all 4 empty rows submitted) -> saves cleanly with zero stored contacts and zero shown on card
   const rEmpty = await W.default.fetch(req('/api/area/profilo', {cookie: 'S1', body: {
@@ -1324,7 +1508,7 @@ await t(async () => {
   // Preload has 4 rows (saved email, empty tel, saved hidden tg, saved visible li) with ZERO duplicates
   assert.deepEqual(A.initialContactRows(mSaved), [
     {t: 'email', v: 'public@example.com', vis: true},
-    {t: 'tel', v: '', vis: false},
+    {t: 'tel', v: '', vis: true},
     {t: 'tg', v: '@mario_galilei', vis: false},
     {t: 'li', v: 'https://www.linkedin.com/in/mario-galilei/', vis: true},
   ]);
@@ -1352,7 +1536,7 @@ await t(async () => {
     {t: 'tel', v: '+393331234567', vis: true},
     {t: 'tel', v: '+447700900123', vis: true},
     {t: 'tg', v: '@mario_galilei', vis: true},
-    {t: 'li', v: '', vis: false},
+    {t: 'li', v: '', vis: true},
   ]);
 
   // Telegram contact button on /area carries inline SVG brand mark
@@ -1863,7 +2047,8 @@ await t(async () => {
   assert.notEqual(h1, hSign);
 
   // Stored tokens (sessions, invites, challenges) are SHA-256 hex hashes, never plaintext
-  const id = await A.createMember(e, {...v, email: 'Mario.Rossi@Example.IT', presentabile: true});
+  const longHelp = 'x'.repeat(580);
+  const id = await A.createMember(e, {...v, email: 'Mario.Rossi@Example.IT', aiuto: longHelp, presentabile: true});
   const rawSes = 'RAW_SESSION_SECRET_TOKEN_XYZ';
   const rawInv = 'RAW_INVITE_SECRET_TOKEN_XYZ';
   const rawCh = 'RAW_CHALLENGE_SECRET_TOKEN_XYZ';
@@ -1887,9 +2072,8 @@ await t(async () => {
   // Full member lookup by email works case-insensitively and SQL directory preserves >1024B card
   assert.equal(await S.getMemberIdByEmail(e, 'MARIO.ROSSI@EXAMPLE.IT'), id);
   const longUni = 'Università degli Studi della Basilicata · Dipartimento di Matematica, Informatica ed Economia';
-  const longHelp = 'x'.repeat(580);
   const rProf = await W.default.fetch(req('/api/area/profilo', {cookie: rawSes, body: {
-    settore: 'Ricerca', citta: 'Potenza', universita: longUni, aiuto: longHelp, visibile: true,
+    settore: 'Ricerca', citta: 'Potenza', universita: longUni, visibile: true,
     contatti: [{t: 'email', v: 'contatto.pubblico@example.it', vis: true}],
   }}), e, ctx);
   assert.equal(rProf.status, 200);
@@ -2048,7 +2232,9 @@ await t(async () => {
   assert.equal(r1.ok, true);
   assert.equal(r1.id, 'msg_1');
   assert.equal(r1.count, 1);
-  assert.equal(r1.cap, 90);
+  assert.equal(r1.cap, 100);
+  assert.equal(r1.monthCount, 1);
+  assert.equal(r1.monthCap, 3000);
   assert.equal(r1.fake, false);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://api.resend.com/emails');
@@ -2101,47 +2287,81 @@ await t(async () => {
   assert.equal(await S.getMailCount(e), 2);
 });
 
-// ---- Outbound email daily cap (90/day UTC), next-day reset, and purgeExpired cleanup ----
+// ---- Outbound email daily cap (100/day UTC), monthly cap (3,000/month UTC), reset, and purgeExpired cleanup ----
 await t(async () => {
   const {db, raw} = mkD1();
   const e = {...env, DB: db, RESEND_API_KEY: 're_live_cap'};
-  const todayStr = now.toISOString().slice(0, 10);
-  raw.prepare('INSERT INTO mail_counts (day, count) VALUES (?, ?)').run(todayStr, 89);
+  // Anchor mid-month in the current year without date literals (day 15 UTC of current month)
+  const midMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 15, 12, 0, 0));
+  const todayStr = midMonth.toISOString().slice(0, 10);
+  const earlierInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 2, 12, 0, 0)).toISOString().slice(0, 10);
+  const prevMonthDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0, 12, 0, 0)).toISOString().slice(0, 10);
+  raw.prepare('INSERT INTO mail_counts (day, count) VALUES (?, ?)').run(todayStr, 99);
 
   let netCalls = 0;
   const fetcher = async () => { netCalls++; return {ok: true, status: 200, json: async () => ({id: `cap_${netCalls}`})}; };
 
-  // 90th send succeeds
-  const r90 = await MO.sendFromInfo(e, {to: 'a@x.it', subject: '90', text: 'novanta'}, {fetcher, nowMs: now.getTime()});
-  assert.equal(r90.ok, true);
-  assert.equal(r90.count, 90);
+  // 100th send succeeds
+  const r100 = await MO.sendFromInfo(e, {to: 'a@x.it', subject: '100', text: 'cento'}, {fetcher, nowMs: midMonth.getTime()});
+  assert.equal(r100.ok, true);
+  assert.equal(r100.count, 100);
+  assert.equal(r100.cap, 100);
+  assert.equal(r100.monthCount, 100);
+  assert.equal(r100.monthCap, 3000);
   assert.equal(netCalls, 1);
 
-  // 91st send refused with exact Italian message and zero network call
-  const r91 = await MO.sendFromInfo(e, {to: 'a@x.it', subject: '91', text: 'novantuno'}, {fetcher, nowMs: now.getTime()});
-  assert.equal(r91.ok, false);
-  assert.equal(r91.status, 429);
-  assert.equal(r91.error, 'limite-mail');
-  assert.equal(r91.message, 'Limite giornaliero di invio raggiunto: riprova domani o usa Gmail.');
+  // 101st send refused with exact Italian daily limit message and zero network call
+  const r101 = await MO.sendFromInfo(e, {to: 'a@x.it', subject: '101', text: 'centouno'}, {fetcher, nowMs: midMonth.getTime()});
+  assert.equal(r101.ok, false);
+  assert.equal(r101.status, 429);
+  assert.equal(r101.error, 'limite-mail');
+  assert.equal(r101.scope, 'day');
+  assert.equal(r101.message, 'Limite giornaliero di invio raggiunto (100 al giorno): riprova domani o usa Gmail.');
   assert.equal(netCalls, 1);
 
-  // Next UTC day starts fresh at 1
-  const tomorrowMs = now.getTime() + 24 * 3600 * 1000;
+  // Next UTC day starts fresh at 1 (daily) and 101 (monthly)
+  const tomorrowMs = midMonth.getTime() + 24 * 3600 * 1000;
   const rNext = await MO.sendFromInfo(e, {to: 'a@x.it', subject: 'domani', text: 'nuovo giorno'}, {fetcher, nowMs: tomorrowMs});
   assert.equal(rNext.ok, true);
   assert.equal(rNext.count, 1);
+  assert.equal(rNext.monthCount, 101);
   assert.equal(netCalls, 2);
 
-  // purgeExpired drops old mail_counts (>14 days) and expired mail_tokens, keeps current ones
-  const oldDay = new Date(now.getTime() - 20 * 24 * 3600 * 1000).toISOString().slice(0, 10);
-  raw.prepare('INSERT INTO mail_counts (day, count) VALUES (?, ?)').run(oldDay, 5);
-  await S.createMailToken(e, 'OLD_TOK', {recipient: 'old@x.it', kind: 'no'}, 60, now.getTime() - 7200 * 1000);
-  await S.createMailToken(e, 'LIVE_TOK', {recipient: 'live@x.it', kind: 'ok'}, 3600, now.getTime());
-  await S.purgeExpired(e, now.getTime());
-  assert.equal(raw.prepare('SELECT count FROM mail_counts WHERE day = ?').get(oldDay), undefined);
-  assert.equal(raw.prepare('SELECT count FROM mail_counts WHERE day = ?').get(todayStr).count, 90);
-  assert.equal(await S.getMailToken(e, 'OLD_TOK', now.getTime()), null);
-  assert.equal((await S.getMailToken(e, 'LIVE_TOK', now.getTime())).recipient, 'live@x.it');
+  // Monthly cap (3,000/month UTC): seed earlier day in same month so monthly total is 2,999
+  raw.prepare('INSERT INTO mail_counts (day, count) VALUES (?, ?)').run(earlierInMonth, 2898);
+  const rMonth3000 = await MO.sendFromInfo(e, {to: 'a@x.it', subject: 'm3000', text: 'tremila'}, {fetcher, nowMs: tomorrowMs});
+  assert.equal(rMonth3000.ok, true);
+  assert.equal(rMonth3000.count, 2);
+  assert.equal(rMonth3000.monthCount, 3000);
+  assert.equal(netCalls, 3);
+
+  // 3,001st monthly send refused even though daily count is only 2 / 100
+  const rMonthOver = await MO.sendFromInfo(e, {to: 'a@x.it', subject: 'm3001', text: 'oltre'}, {fetcher, nowMs: tomorrowMs});
+  assert.equal(rMonthOver.ok, false);
+  assert.equal(rMonthOver.status, 429);
+  assert.equal(rMonthOver.error, 'limite-mail');
+  assert.equal(rMonthOver.scope, 'month');
+  assert.equal(rMonthOver.message, 'Limite mensile di invio raggiunto (3.000 nel mese): riprova il mese prossimo o usa Gmail.');
+  assert.equal(netCalls, 3);
+
+  // Next UTC month resets monthly counter
+  const nextMonthMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 12, 0, 0);
+  const rNextMonth = await MO.sendFromInfo(e, {to: 'a@x.it', subject: 'mese', text: 'nuovo mese'}, {fetcher, nowMs: nextMonthMs});
+  assert.equal(rNextMonth.ok, true);
+  assert.equal(rNextMonth.count, 1);
+  assert.equal(rNextMonth.monthCount, 1);
+  assert.equal(netCalls, 4);
+
+  // purgeExpired drops previous-month mail_counts and expired mail_tokens, keeps all current-month rows
+  raw.prepare('INSERT INTO mail_counts (day, count) VALUES (?, ?)').run(prevMonthDay, 5);
+  await S.createMailToken(e, 'OLD_TOK', {recipient: 'old@x.it', kind: 'no'}, 60, midMonth.getTime() - 7200 * 1000);
+  await S.createMailToken(e, 'LIVE_TOK', {recipient: 'live@x.it', kind: 'ok'}, 3600, midMonth.getTime());
+  await S.purgeExpired(e, midMonth.getTime());
+  assert.equal(raw.prepare('SELECT count FROM mail_counts WHERE day = ?').get(prevMonthDay), undefined);
+  assert.equal(raw.prepare('SELECT count FROM mail_counts WHERE day = ?').get(earlierInMonth).count, 2898);
+  assert.equal(raw.prepare('SELECT count FROM mail_counts WHERE day = ?').get(todayStr).count, 100);
+  assert.equal(await S.getMailToken(e, 'OLD_TOK', midMonth.getTime()), null);
+  assert.equal((await S.getMailToken(e, 'LIVE_TOK', midMonth.getTime())).recipient, 'live@x.it');
 });
 
 // ---- Outbound email DEV fake (RESEND_API_KEY === 'dev-fake'): never calls network, returns fake id, counts in D1 ----
@@ -2248,7 +2468,9 @@ await t(async () => {
     assert.equal(rSendOk.status, 200);
     const jSendOk = await rSendOk.json();
     assert.equal(jSendOk.count, 1);
-    assert.equal(jSendOk.cap, 90);
+    assert.equal(jSendOk.cap, 100);
+    assert.equal(jSendOk.monthCount, 1);
+    assert.equal(jSendOk.monthCap, 3000);
     assert.deepEqual(sentToResend[0].body.to, ['chiara.app@x.it']);
     assert.equal(sentToResend[0].body.subject, 'Benvenuta Chiara!');
     // Token is consumed after successful send
@@ -2295,7 +2517,7 @@ await t(async () => {
     assert.deepEqual(sentToResend[3].body.to, ['giulia@x.it']);
     assert.ok(sentToResend[3].body.text.includes(jNuovo.inviteUrl));
 
-    // Dashboard HTML renders «Email da info@» counter (4 / 90), «Scrivi da info@» per member, valid CSP hashes, zero gratis
+    // Dashboard HTML renders «Email da info@» counter (4 / 100 oggi + 4 / 3.000 nel mese), «Scrivi da info@» per member, valid CSP hashes, zero gratis
     const rDash = await W.default.fetch(req('/fondatori', {method: 'GET', cookie: 'SF'}), baseEnv, ctx);
     assert.equal(rDash.status, 200);
     const csp = rDash.headers.get('Content-Security-Policy') || '';
@@ -2308,8 +2530,11 @@ await t(async () => {
     }
     assert.doesNotMatch(dashHtml, /\bgratis\b/i);
     assert.match(dashHtml, /id="todo-mail-info"[^>]*data-count="4"/);
-    assert.match(dashHtml, /id="todo-n-mail-info">4 \/ 90</);
-    assert.match(dashHtml, /id="posta-mail-info">4 \/ 90</);
+    assert.match(dashHtml, /id="todo-n-mail-info">4 \/ 100 oggi</);
+    assert.match(dashHtml, /id="todo-m-mail-info">4 \/ 3\.000 nel mese</);
+    assert.match(dashHtml, /id="posta-mail-info">4 \/ 100 oggi</);
+    assert.match(dashHtml, /id="posta-mail-month">\(4 \/ 3\.000 nel mese\)</);
+    assert.doesNotMatch(dashHtml, /\/ 90\b/);
     assert.match(dashHtml, new RegExp(`id="member-mail-${adultId}"[^>]*>Scrivi da info@</button>`));
 
     // Public contact pages use info@alumnigalileipz.org and privacy.html documents Resend (EU + SCC + DPF)

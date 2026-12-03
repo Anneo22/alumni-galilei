@@ -6,6 +6,84 @@ const DAY = 24 * 3600;
 export const MAX_SESSIONS = 10;
 export const KV_BUDGET = 600;
 export const kvBudgetMax = () => KV_BUDGET;
+export const MAX_HELP_TAGS = 10;
+export const MAX_HELP_TAG_LEN = 32;
+export const HELP_MODES = Object.freeze({
+  chat: 'Domande brevi in chat',
+  call: 'Una chiamata se serve',
+  group: 'Meglio chiamate di gruppo su temi comuni',
+});
+
+export const helpModeKey = v => typeof v === 'string' && Object.hasOwn(HELP_MODES, v) ? v : '';
+
+export function helpTagKey(s) {
+  return String(s ?? '').trim().replace(/\s+/g, ' ').replace(/[’‘]/g, "'").normalize('NFC').toLowerCase();
+}
+
+export function validateHelpTag(raw) {
+  if (typeof raw !== 'string' || /[\p{Cc}\p{Cf}]/u.test(raw)) return {ok: false, error: 'aiuto_tag'};
+  const s = raw.trim().replace(/\s+/g, ' ').normalize('NFC');
+  if (s.length > MAX_HELP_TAG_LEN) return {ok: false, error: 'aiuto_tag_lungo'};
+  // Ordinary topic punctuation is OK; delimiters used by HTML, email and URL schemes are not.
+  const plain = s.normalize('NFKC');
+  if (!/^[\p{L}\p{N}\p{M} .’'&+/#()–-]+$/u.test(s) || !/[\p{L}\p{N}]/u.test(s) ||
+      /(?:^|[^\p{L}\p{N}])[\p{L}\p{N}-]+\.[\p{L}]{2,}(?=$|[^\p{L}\p{N}])/u.test(plain) ||
+      /\/\/|(?:^|[^\p{L}\p{N}])www\.|\b(?:\d{1,3}\.){3}\d{1,3}\b/iu.test(plain) || (plain.match(/\p{Nd}/gu) || []).length >= 7) {
+    return {ok: false, error: 'aiuto_tag'};
+  }
+  return {ok: true, value: s};
+}
+
+export function normalizeHelpTags(rawList) {
+  if (!Array.isArray(rawList)) return {ok: false, error: 'aiuto_tag'};
+  const out = [], seen = new Set();
+  for (const item of rawList) {
+    const checked = validateHelpTag(item);
+    if (!checked.ok) return checked;
+    const key = helpTagKey(checked.value);
+    if (seen.has(key)) continue;
+    if (out.length >= MAX_HELP_TAGS) return {ok: false, error: 'aiuto_tag_troppi'};
+    seen.add(key);
+    out.push(checked.value);
+  }
+  return {ok: true, tags: out};
+}
+
+export function migrateLegacyAiuto(rawText) {
+  const raw = String(rawText ?? '').trim();
+  if (!raw) return {migrated: false, tags: [], note: ''};
+  const parts = raw.split(/[;,\r\n]+/).map(x => x.trim()).filter(Boolean);
+  const checked = normalizeHelpTags(parts);
+  return checked.ok && checked.tags.length
+    ? {migrated: true, tags: checked.tags, note: ''}
+    : {migrated: false, tags: [], note: raw};
+}
+
+function parseStoredTags(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const res = normalizeHelpTags(parsed);
+    return res.ok ? res.tags : null;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveMemberHelp(v) {
+  const modo = helpModeKey(v?.aiutoModo);
+  if (Array.isArray(v?.aiutoTags) && v.aiutoTags.length > 0) {
+    const res = normalizeHelpTags(v.aiutoTags);
+    if (res.ok && res.tags.length > 0) return {tags: res.tags, note: '', modo};
+  }
+  if (v?.aiuto) {
+    const mig = migrateLegacyAiuto(v.aiuto);
+    if (mig.migrated) return {tags: mig.tags, note: '', modo};
+    return {tags: [], note: mig.note, modo};
+  }
+  return {tags: [], note: '', modo};
+}
 
 const enc = new TextEncoder();
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -54,9 +132,12 @@ function hydrateMember(row, contacts = [], passkeys = [], tgJoined = false) {
   if (row.citta) v.citta = row.citta;
   if (row.universita) v.universita = row.universita;
   if (row.aiuto) v.aiuto = row.aiuto;
+  const parsedTags = parseStoredTags(row.aiuto_tags);
+  if (parsedTags && parsedTags.length) v.aiutoTags = parsedTags;
+  if (helpModeKey(row.aiuto_modo)) v.aiutoModo = row.aiuto_modo;
   if (row.founder === 1) v.fondatore = true;
   if (contacts.length) {
-    v.contatti = contacts.map(c => ({t: c.type, v: c.value, vis: c.visible === 1}));
+    v.contatti = contacts.map(c => ({t: c.type, ...(c.label ? {l: c.label} : {}), v: c.value, vis: c.visible === 1}));
   }
   const m = {
     id: row.id,
@@ -77,7 +158,7 @@ export async function getMember(env, id) {
   if (!id) return null;
   const [mRes, cRes, kRes] = await env.DB.batch([
     env.DB.prepare('SELECT * FROM members WHERE id = ?').bind(id),
-    env.DB.prepare('SELECT position, type, value, visible FROM contacts WHERE member_id = ? ORDER BY position ASC').bind(id),
+    env.DB.prepare('SELECT position, type, label, value, visible FROM contacts WHERE member_id = ? ORDER BY position ASC').bind(id),
     env.DB.prepare('SELECT credential_id, spki, sign_count, created_at FROM passkeys WHERE member_id = ? ORDER BY created_at ASC').bind(id),
   ]);
   const row = mRes.results?.[0];
@@ -127,14 +208,17 @@ export async function saveMember(env, m, nowMs = Date.now()) {
   const ts = nowSec(nowMs);
   const dal = m.dal || new Date(nowMs).toISOString();
 
+  const aiutoTagsJson = Array.isArray(m.v?.aiutoTags) && m.v.aiutoTags.length ? JSON.stringify(m.v.aiutoTags) : null;
+  const aiutoModo = helpModeKey(m.v?.aiutoModo) || null;
+
   const stmts = [
     env.DB.prepare(
       `INSERT INTO members (
         id, email_hmac, email, ruolo, nome, anno, sezione, aggiornamenti,
-        settore, citta, universita, aiuto,
+        settore, citta, universita, aiuto, aiuto_tags, aiuto_modo,
         adult, founder, visible, dal,
         pw_hash, pw_salt, pw_iter, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         email_hmac = excluded.email_hmac,
         email = excluded.email,
@@ -147,6 +231,8 @@ export async function saveMember(env, m, nowMs = Date.now()) {
         citta = excluded.citta,
         universita = excluded.universita,
         aiuto = excluded.aiuto,
+        aiuto_tags = excluded.aiuto_tags,
+        aiuto_modo = excluded.aiuto_modo,
         adult = excluded.adult,
         founder = excluded.founder,
         visible = excluded.visible,
@@ -159,6 +245,7 @@ export async function saveMember(env, m, nowMs = Date.now()) {
       m.id, h, email, m.v.ruolo, m.v.nome, Number(m.v.anno), m.v.sezione,
       m.v.aggiornamenti === true ? 1 : 0,
       m.v.settore || null, m.v.citta || null, m.v.universita || null, m.v.aiuto || null,
+      aiutoTagsJson, aiutoModo,
       adult, founder, visible, dal,
       m.pw?.hash || null, m.pw?.salt || null, m.pw?.iter || (m.pw ? 100000 : null),
       ts, ts
@@ -171,8 +258,8 @@ export async function saveMember(env, m, nowMs = Date.now()) {
     const c = contacts[i];
     if (!c || !c.t || !c.v) continue;
     stmts.push(
-      env.DB.prepare('INSERT INTO contacts (member_id, position, type, value, visible) VALUES (?, ?, ?, ?, ?)')
-        .bind(m.id, i, c.t, c.v, c.vis === true ? 1 : 0)
+      env.DB.prepare('INSERT INTO contacts (member_id, position, type, label, value, visible) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(m.id, i, c.t, c.l || null, c.v, c.vis === true ? 1 : 0)
     );
   }
 
@@ -208,7 +295,7 @@ export async function deleteMember(env, id) {
 export async function listMembers(env) {
   const [mRes, cRes, kRes, tRes] = await env.DB.batch([
     env.DB.prepare('SELECT * FROM members ORDER BY dal DESC'),
-    env.DB.prepare('SELECT member_id, position, type, value, visible FROM contacts ORDER BY member_id, position ASC'),
+    env.DB.prepare('SELECT member_id, position, type, label, value, visible FROM contacts ORDER BY member_id, position ASC'),
     env.DB.prepare('SELECT member_id, credential_id, spki, sign_count, created_at FROM passkeys ORDER BY member_id, created_at ASC'),
     env.DB.prepare('SELECT member_id FROM telegram WHERE joined_at IS NOT NULL'),
   ]);
@@ -232,10 +319,10 @@ export async function listMembers(env) {
 export async function listVisibleCards(env, meId) {
   const [mRes, cRes] = await env.DB.batch([
     env.DB.prepare(
-      'SELECT id, ruolo, nome, anno, sezione, citta, settore, universita, aiuto FROM members WHERE adult = 1 AND visible = 1'
+      'SELECT id, ruolo, nome, anno, sezione, citta, settore, universita, aiuto, aiuto_tags, aiuto_modo FROM members WHERE adult = 1 AND visible = 1'
     ),
     env.DB.prepare(
-      `SELECT c.member_id, c.type, c.value
+      `SELECT c.member_id, c.type, c.label, c.value
        FROM contacts c
        INNER JOIN members m ON m.id = c.member_id
        WHERE m.adult = 1 AND m.visible = 1 AND c.visible = 1
@@ -245,11 +332,16 @@ export async function listVisibleCards(env, meId) {
   const contactsByMember = new Map();
   for (const c of (cRes.results || [])) {
     if (!contactsByMember.has(c.member_id)) contactsByMember.set(c.member_id, []);
-    contactsByMember.get(c.member_id).push({t: c.type, v: c.value});
+    contactsByMember.get(c.member_id).push({t: c.type, ...(c.label ? {l: c.label} : {}), v: c.value});
   }
   const cards = (mRes.results || []).map(row => {
     const isSt = row.ruolo === 'studente';
     const cts = contactsByMember.get(row.id) || [];
+    const help = resolveMemberHelp({
+      aiuto: row.aiuto,
+      aiutoTags: parseStoredTags(row.aiuto_tags),
+      aiutoModo: row.aiuto_modo,
+    });
     const c = {
       n: String(row.nome || '').slice(0, 120),
       ...(isSt ? {r: 'st'} : {a: row.anno}),
@@ -257,7 +349,9 @@ export async function listVisibleCards(env, meId) {
       ...(row.citta ? {cit: String(row.citta).slice(0, 60)} : {}),
       ...(row.settore ? {set: String(row.settore).slice(0, 120)} : {}),
       ...(row.universita ? {uni: String(row.universita).slice(0, 100)} : {}),
-      ...(row.aiuto ? {aiu: String(row.aiuto).slice(0, 600)} : {}),
+      ...(help.tags.length ? {tags: help.tags} : {}),
+      ...(help.note ? {aiu: String(help.note).slice(0, 600)} : {}),
+      ...(help.modo ? {modo: help.modo} : {}),
       ...(cts.length ? {cts} : {}),
     };
     return {id: row.id, c};
@@ -626,8 +720,12 @@ export async function setConfig(env, key, value) {
   await env.DB.prepare('INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)').bind(key, str).run();
 }
 
-// ---- Outbound email daily UTC counter & short-lived decision send tokens ----
+// ---- Outbound email daily/monthly UTC counter & short-lived decision send tokens ----
 const utcDay = (nowMs = Date.now()) => new Date(nowMs).toISOString().slice(0, 10);
+const utcMonthBounds = (nowMs = Date.now()) => {
+  const m = utcDay(nowMs).slice(0, 7);
+  return {start: `${m}-01`, end: `${m}-31`};
+};
 
 export async function getMailCount(env, nowMs = Date.now()) {
   if (!env?.DB) return 0;
@@ -635,15 +733,34 @@ export async function getMailCount(env, nowMs = Date.now()) {
   return row ? Number(row.count) : 0;
 }
 
-export async function reserveMailSlot(env, cap = 90, nowMs = Date.now()) {
+export async function getMailMonthCount(env, nowMs = Date.now()) {
+  if (!env?.DB) return 0;
+  const {start, end} = utcMonthBounds(nowMs);
+  const row = await env.DB.prepare('SELECT COALESCE(SUM(count), 0) AS total FROM mail_counts WHERE day >= ? AND day <= ?').bind(start, end).first();
+  return row ? Number(row.total) : 0;
+}
+
+export async function reserveMailSlot(env, dailyCap = 100, monthlyCap = 3000, nowMs = Date.now()) {
   const day = utcDay(nowMs);
+  const {start, end} = utcMonthBounds(nowMs);
   const [, incRes] = await env.DB.batch([
     env.DB.prepare('INSERT OR IGNORE INTO mail_counts (day, count) VALUES (?, 0)').bind(day),
-    env.DB.prepare('UPDATE mail_counts SET count = count + 1 WHERE day = ? AND count < ? RETURNING count').bind(day, cap),
+    env.DB.prepare(
+      `UPDATE mail_counts SET count = count + 1
+       WHERE day = ?1
+         AND count < ?2
+         AND (SELECT COALESCE(SUM(count), 0) FROM mail_counts WHERE day >= ?3 AND day <= ?4) < ?5
+       RETURNING count`
+    ).bind(day, dailyCap, start, end, monthlyCap),
   ]);
   const row = incRes.results?.[0];
-  if (!row) return {ok: false, count: await getMailCount(env, nowMs), day};
-  return {ok: true, count: Number(row.count), day};
+  const monthCount = await getMailMonthCount(env, nowMs);
+  if (!row) {
+    const count = await getMailCount(env, nowMs);
+    const reason = monthCount >= monthlyCap ? 'month' : 'day';
+    return {ok: false, reason, count, monthCount, day};
+  }
+  return {ok: true, count: Number(row.count), monthCount, day};
 }
 
 export async function releaseMailSlot(env, day) {
@@ -679,7 +796,7 @@ export async function deleteMailToken(env, token) {
 export async function purgeExpired(env, nowMs = Date.now()) {
   const now = nowSec(nowMs);
   const tgCutoff = now - 30 * DAY;
-  const mailDayCutoff = utcDay(nowMs - 14 * DAY * 1000);
+  const mailMonthStart = utcMonthBounds(nowMs).start;
   await env.DB.batch([
     env.DB.prepare('DELETE FROM sessions WHERE expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM invites WHERE expires <= ?').bind(now),
@@ -689,7 +806,7 @@ export async function purgeExpired(env, nowMs = Date.now()) {
     env.DB.prepare('DELETE FROM outbox WHERE expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM throttles WHERE expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM mail_tokens WHERE expires <= ?').bind(now),
-    env.DB.prepare('DELETE FROM mail_counts WHERE day < ?').bind(mailDayCutoff),
+    env.DB.prepare('DELETE FROM mail_counts WHERE day < ?').bind(mailMonthStart),
     env.DB.prepare('DELETE FROM telegram WHERE joined_at IS NULL AND issued_at IS NOT NULL AND issued_at <= ?').bind(tgCutoff),
     env.DB.prepare(
       `UPDATE telegram SET link = NULL

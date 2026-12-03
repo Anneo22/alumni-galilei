@@ -16,7 +16,8 @@ li{margin:6px 0}a{color:var(--petrol);text-underline-offset:3px}
 .report input,.report textarea{font:500 1rem/1.45 system-ui,sans-serif;color:var(--ink);background:var(--field);border:1px solid var(--quiet);border-radius:6px;padding:9px 10px;min-height:44px;box-sizing:border-box;width:100%}
 .report button{justify-self:start;margin-top:14px;min-height:46px;padding:0 18px;border:0;border-radius:6px;background:var(--act);color:var(--on-act);font:600 1rem system-ui,sans-serif;cursor:pointer}
 .report .err{color:#B3261E;min-height:1px;margin:4px 0 0}.report .status{font-size:1rem}.trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
-nav{margin-top:48px;padding-top:16px;border-top:1px solid var(--rule);display:flex;flex-wrap:wrap;gap:6px 18px;font:500 .9375rem/1.4 system-ui,sans-serif}nav a{min-height:32px;display:inline-flex;align-items:center}
+nav{margin-top:48px;padding-top:16px;border-top:1px solid var(--rule);display:flex;flex-wrap:wrap;gap:6px 18px;font:500 .9375rem/1.4 system-ui,sans-serif}nav a{min-height:32px;display:inline-flex;align-items:center;gap:6px}nav svg.ig{width:1.05em;height:1.05em;flex:none}
+.foot{margin:10px 0 0;font:500 .875rem/1.45 system-ui,sans-serif;color:var(--quiet)}
 @view-transition{navigation:auto}
 .vt-mark{view-transition-name:ag-mark;view-transition-class:ag-frame}.vt-name{view-transition-name:ag-name;view-transition-class:ag-frame}
 @media(prefers-reduced-motion:no-preference){
@@ -43,5 +44,6 @@ t.finished.finally(()=>{delete d.dataset.vtBack;delete d.dataset.vtSwap;names().
 <p>I caratteri tipografici e tutte le immagini sono ospitati sul sito stesso: le pagine pubbliche non contattano altri servizi. I link a Instagram, WhatsApp e Telegram portano a servizi esterni, con i loro cookie e le loro informative.</p>
 <p>Se un giorno aggiungeremo strumenti non necessari, aggiorneremo questa pagina e chiederemo il tuo consenso prima di attivarli. Per domande: <a href="mailto:info@alumnigalileipz.org">info@alumnigalileipz.org</a>.</p>
 <p>Ultimo controllo: 3 dicembre 2026, su browser pulito: pagine pubbliche senza cookie e senza richieste verso altri domini.</p>
-<nav aria-label="Informazioni legali"><a href="privacy">Privacy</a><a href="cookie">Cookie</a><a href="regole">Regole della community</a><a href="segnalazioni">Segnalazioni</a><a href="mailto:info@alumnigalileipz.org">Contatti</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0">🔓 Codice aperto</a><a href="/">Torna al sito</a></nav>
+<nav aria-label="Informazioni legali"><a href="privacy">Privacy</a><a href="cookie">Cookie</a><a href="regole">Regolamento</a><a href="segnalazioni">Segnalazioni</a><a href="mailto:info@alumnigalileipz.org">Contatti</a><a href="https://www.instagram.com/alumnigalileipz/" rel="noopener"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17.3" cy="6.7" r="1.15" fill="currentColor"/></svg>Instagram</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0">🔓 Codice aperto</a><a href="/">Torna al sito</a></nav>
+<p class="foot">Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo.</p>
 </main></body></html>

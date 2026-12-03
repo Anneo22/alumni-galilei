@@ -445,7 +445,7 @@ export async function performMemberAction(env, url, {id, a}) {
     const msg = {
       to: updated.v.email,
       subject: 'Accesso maggiorenni attivo · Alumni Galilei',
-      body: `Ciao ${first(updated.v.nome)},\n\nabbiamo confermato la tua maggiore età nell’area riservata: ora puoi consultare le schede degli iscritti e, se vuoi, attivare la tua dal Profilo (per ora resta nascosta finché non lo scegli tu).${tg ? `\n\nPuoi entrare anche nel gruppo Telegram dei maggiorenni: ${tg}` : ''}\n\nRegole della community: ${SITE}/regole${FIRMA}`,
+      body: `Ciao ${first(updated.v.nome)},\n\nabbiamo confermato la tua maggiore età nell’area riservata: ora puoi consultare le schede degli iscritti e, se vuoi, attivare la tua dal Profilo (per ora resta nascosta finché non lo scegli tu).${tg ? `\n\nPuoi entrare anche nel gruppo Telegram dei maggiorenni: ${tg}` : ''}\n\nRegolamento: ${SITE}/regole${FIRMA}`,
     };
     return {ok: true, action: a, id, nome: updated.v.nome, email: updated.v.email, message: msg, gmail: gmail(msg, env.TO), mailto: mailto(msg)};
   }

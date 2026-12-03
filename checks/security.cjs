@@ -1,0 +1,245 @@
+// Local-only HTTP contract checks. No target URL, remote bindings, real accounts or real providers.
+const assert = require('node:assert/strict');
+const {randomUUID, randomBytes, createHmac} = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const https = require('node:https');
+const {getPlatformProxy, unstable_splitSqlQuery, unstable_dev} = require('wrangler');
+const site = path.resolve(__dirname, '..');
+const {SITE, createMember, hashPassword} = require('../src/area.js');
+const store = require('../src/store.js');
+const port = 8803, local = `https://127.0.0.1:${port}`;
+const temp = () => randomBytes(24).toString('hex');
+const signKey = temp(), hmacKey = temp(), password = temp();
+const wa = 'https://chat.whatsapp.com/FixtureOnly', meta = 'Vault Fixture Index';
+const cardEmail = 'published-card@example.com', hiddenEmail = 'private-card@example.com';
+const hiddenContacts = [hiddenEmail,'+12025550129','fixturehidden','fixture-private-li'];
+const names = {}, emails = {}, ids = {}, cookies = {}, checks = [];
+const pathOf = action => '/api/fondatori/' + action;
+const routes = ['esito','accesso','mail','telegram/reset','telegram/revoca-tutti','telegram/webhook','whatsapp','segreti'].map(pathOf);
+const pages = ['/area','/area/profilo','/area/impostazioni'];
+const secretFields = {action:'add', nome:meta, sblocca:'Fixture service', dove:'Vault fixture', chi:'Test team'};
+let requests = 0;
+async function check(label, run) {
+  try { await run(); checks.push([label,'PASS']); }
+  catch (err) { checks.push([label,'FAIL',err.message.split('\n')[0]]); }
+}
+function need(ok, msg) { if (!ok) throw Error(msg); }
+function http(route, {role, method='GET', origin=SITE, data}={}) {
+  need(route.startsWith('/') && !route.startsWith('//'), 'only loopback paths accepted');
+  const headers = {};
+  if (role && cookies[role]) headers.Cookie = cookies[role];
+  if (method === 'POST' && origin !== null) headers.Origin = origin;
+  if (data !== undefined) headers['Content-Type'] = 'application/json';
+  requests++;
+  return new Promise((resolve,reject) => {
+    // Only the self-signed loopback TLS certificate is exempt. Never follow a redirect.
+    const req = https.request(local + route, {headers, method, rejectUnauthorized:false, timeout:10000}, res => {
+      let body = ''; res.setEncoding('utf8'); res.on('data', chunk => body += chunk);
+      res.on('end', () => resolve({status:res.statusCode, headers:res.headers, body}));
+      res.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(Error('local request timed out')));
+    req.on('error',reject); req.end(data === undefined ? undefined : JSON.stringify(data));
+  });
+}
+function guarded(r) {
+  need(/(?:^|,)\s*no-store\b/i.test(r.headers['cache-control'] || ''), 'missing no-store');
+  const csp = r.headers['content-security-policy'] || '';
+  need(/default-src\s/.test(csp) && /frame-ancestors 'none'/.test(csp), 'missing CSP or frame-ancestors');
+  need(r.headers['x-frame-options'] === 'DENY', 'missing frame denial');
+}
+async function response(route, options, status) {
+  const r = await http(route, options);
+  need(r.status === status, `${options.method || 'GET'} ${route.split('?')[0]}: expected ${status}, received ${r.status}`);
+  guarded(r); return r;
+}
+const post = (route,role,data,status=200) => response(route,{method:'POST',role,data},status);
+function absent(body, markers) {
+  for (const x of markers) need(!body.includes(x) && !body.includes(encodeURIComponent(x)), 'private fixture value appeared in response');
+}
+function denyBody(r) {
+  absent(r.body, [...Object.values(names),...Object.values(emails),cardEmail,hiddenEmail,meta,wa,'id="tile-segreti"','id="tile-collegamenti"','id="members-list"','data-grip=','chat.whatsapp.com/','t.me/+','t.me/joinchat/']);
+}
+function errorJson(r, code) { denyBody(r); assert.deepEqual(JSON.parse(r.body), {ok:false,error:code}); }
+function signed(route, id, action) {
+  const payload = `${route}?id=${id}&a=${action}&exp=${Math.floor(Date.now()/1000)+3600}`;
+  return payload + '&s=' + createHmac('sha256',signKey).update(payload).digest('hex').slice(0,32);
+}
+async function seed(proxy) {
+  const env = {...proxy.env,EMAIL_HMAC_KEY:hmacKey};
+  const migrations = path.join(site,'migrations');
+  for (const f of fs.readdirSync(migrations).filter(f=>f.endsWith('.sql')).sort()) {
+    const stmts = unstable_splitSqlQuery(fs.readFileSync(path.join(migrations,f),'utf8'));
+    await env.DB.batch(stmts.map(s=>env.DB.prepare(s)));
+  }
+  const pw = await hashPassword(password);
+  for (const role of ['pending','approve','adult','minor','revoked','founder','card']) {
+    names[role] = 'Fixture ' + role; emails[role] = 'registration-'+role+'@example.com';
+    const v = {nome:names[role],email:emails[role],ruolo:role==='minor'?'studente':'ex',maggiorenne:role!=='minor',anno:new Date().getFullYear()-2,sezione:'A'};
+    if (role === 'pending' || role === 'approve') {
+      ids[role] = randomUUID(); await store.createPending(env,{id:ids[role],v}); continue;
+    }
+    ids[role] = await createMember(env,{...v, presentabile:role==='card', fondatore:role==='founder'});
+    const m = await store.getMember(env,ids[role]); m.pw = pw;
+    if (role==='card') m.v.contatti = [{t:'email',v:cardEmail,vis:true},{t:'email',v:hiddenEmail,vis:false},{t:'tel',v:hiddenContacts[1],vis:false},{t:'tg',v:'@'+hiddenContacts[2],vis:false},{t:'li',v:'https://www.linkedin.com/in/'+hiddenContacts[3]+'/',vis:false}];
+    await store.saveMember(env,m);
+  }
+  // An actually expired founder session row, distinct from an unknown random cookie.
+  const expired = temp(); cookies.expired = 'ag_s='+expired; cookies.unknown = 'ag_s='+temp();
+  await store.createSession(env,{token:expired,memberId:ids.founder,sid:'old',ttl:5},Date.now()-60000);
+}
+async function login(role) {
+  const r = await post('/api/chiave/entra-password',null,{email:emails[role],pw:password});
+  const session = (r.headers['set-cookie'] || []).find(c=>c.startsWith('ag_s='));
+  need(session && ['HttpOnly','Secure','SameSite=Lax'].every(flag=>session.split('; ').includes(flag)), 'session cookie flags missing');
+  cookies[role] = session.split(';')[0];
+}
+async function contracts(dbEnv) {
+  await check('Founder route inventory matches handlers and dashboard client', async()=>{
+    const found = new Set(['worker.js','area.js','fondatori.js'].flatMap(f=>Array.from(fs.readFileSync(path.join(site,'src',f),'utf8').matchAll(/['"](\/api\/fondatori\/[\w/-]+)['"]/g), m=>m[1])));
+    assert.deepEqual(new Set(routes),found);
+  });
+  await check('Public home, rules, privacy and login pages contain no invites or private fixtures',async()=>{
+    for (const route of ['/','/privacy','/regole','/accedi']) {
+      const r = await http(route); need(r.status===200,'public page did not load: '+route); denyBody(r);
+    }
+  });
+  for (const role of ['founder','adult','minor','revoked','card']) await check(`Real login and protected cookie: ${role}`,()=>login(role));
+  await check('Pending applicant cannot obtain a cookie',async()=>{
+    const r = await post('/api/chiave/entra-password',null,{email:emails.pending,pw:password},401);
+    errorJson(r,'credenziali'); need(!r.headers['set-cookie'],'issued session');
+  });
+  await check('Founder revocation kills a previously working session',async()=>{
+    await response('/area',{role:'revoked'},200);
+    await post(pathOf('accesso'),'founder',{a:'revoca',id:ids.revoked,currentPw:password});
+    const r = await response('/area',{role:'revoked'},303); denyBody(r); assert.equal(r.headers.location,'/accedi');
+  });
+  const fakeToken = 'ghp_'+'fixture'.repeat(6);
+  await check('Secrets index rejects token-shaped values; accepts only metadata fields',async()=>{
+    for (const [field,value] of [['nome',fakeToken],['sblocca',temp()],['dove','https://share.1password.com/fixture-only'],['chi',fakeToken],['rinnovo',fakeToken]]) {
+      const rejected = await post(pathOf('segreti'),'founder',{...secretFields,[field]:value,currentPw:password},400);
+      assert.equal(JSON.parse(rejected.body).error,'segreto'); absent(rejected.body,[value]);
+    }
+    const r = await post(pathOf('segreti'),'founder',{...secretFields,value:fakeToken,currentPw:password});
+    absent(r.body,[fakeToken]); const {items} = JSON.parse(r.body); assert.equal(items.length,1);
+    assert.deepEqual(Object.keys(items[0]).sort(),['id','nome','sblocca','dove','chi','rinnovo','overdue'].sort());
+    assert.equal(items[0].nome,meta);
+  });
+  await check('Founder can see requests, members, consoles and metadata, not secret values',async()=>{
+    const r = await response('/fondatori',{role:'founder'},200);
+    for (const v of [meta,names.minor,emails.pending,'id="members-list"','id="tile-collegamenti"','data-grip=','id="tile-segreti"']) need(r.body.includes(v),'missing dashboard control');
+    absent(r.body,[signKey,hmacKey,password,fakeToken,...hiddenContacts]);
+  });
+  const actions = [signed('/api/esito',ids.pending,'no'),signed('/api/esito',ids.pending,'ok'),...['nuovo','revoca','maggiorenne'].map(a=>signed('/api/accesso',a==='maggiorenne'?ids.minor:ids.adult,a))];
+  const inviteCount = () => dbEnv.DB.prepare('SELECT COUNT(*) AS n FROM invites WHERE member_id=?').bind(ids.adult).first('n');
+  const initialInvites = await inviteCount();
+  for (const role of ['anonymous','pending','unknown','expired','revoked','adult','minor']) {
+    const member = role==='adult'||role==='minor';
+    await check(`${role}: dashboard and ALL ${routes.length} founder APIs (GET/POST, body and status)`,async()=>{
+      for (const method of ['GET','POST']) {
+        const r = await response('/fondatori',{role,method},303); assert.equal(r.headers.location,member?'/area':'/accedi?next=%2Ffondatori'); denyBody(r);
+      }
+      for (const route of routes) {
+        errorJson(await response(route,{role},405),'method');
+        errorJson(await post(route,role,{},member?403:401),member?'fondatori':'accesso');
+      }
+    });
+    await check(`${role}: signed approval/access links cannot disclose or act`,async()=>{
+      for (const route of actions) for (const method of ['GET','POST']) {
+        const r = await response(route,{role,method},member?403:method==='GET'?303:401); denyBody(r);
+        if (r.status===303) need(r.headers.location.startsWith('/accedi?next='),'wrong sign-in redirect');
+      }
+    });
+    if (!member) await check(`${role}: personal pages and Telegram deny without links`,async()=>{
+      for (const route of pages) { const r = await response(route,{role},303); assert.equal(r.headers.location,'/accedi'); denyBody(r); }
+      errorJson(await post('/api/area/telegram',role,{},401),'accesso');
+    });
+  }
+  await check('Founder: GET is read-only; invalid signed links fail even when logged in',async()=>{
+    for (const route of actions) {
+      const marker = route.startsWith('/api/esito?') ? emails.pending : route.includes('a=maggiorenne') ? emails.minor : emails.adult;
+      for (let j=0;j<2;j++) need((await response(route,{role:'founder'},200)).body.includes(marker),'confirmation not visible');
+      for (const method of ['GET','POST']) denyBody(await response(route.replace(/&s=./,'&s=x'),{role:'founder',method},400));
+    }
+    for (const route of routes) errorJson(await response(route,{role:'founder'},405),'method');
+    assert.equal(await inviteCount(),initialInvites);
+    need(!!await store.getPending(dbEnv,ids.pending),'GET or denied action consumed application');
+  });
+  for (const origin of [null,'https://foreign.example.com']) await check(`Origin ${origin===null?'missing':'foreign'}: authenticated founder POST denied`,async()=>{
+    for (const route of routes) errorJson(await response(route,{role:'founder',method:'POST',data:{},origin},403),'origin');
+    for (const route of [...actions,'/esci']) denyBody(await response(route,{role:'founder',method:'POST',origin},403));
+  });
+  for (const role of ['adult','minor']) await check(`${role}: directory, hidden contacts and group privacy`,async()=>{
+    for (const route of pages) {
+      const r = await response(route,{role},200);
+      absent(r.body,[...hiddenContacts,emails.card,names.pending,names.founder,meta,...(role==='adult'?[names.minor,emails.minor]:[names.card,cardEmail])]);
+      if (route==='/area') {
+        need(r.body.includes(wa),'WhatsApp invite missing');
+        if (role==='adult') need(r.body.includes(names.card)&&r.body.includes(cardEmail),'visible card/contact missing');
+      }
+    }
+    if (role==='minor') {
+      errorJson(await post('/api/area/telegram',role,{},403),'accesso');
+      errorJson(await post('/api/area/profilo',role,{visibile:true},403),'accesso');
+    }
+  });
+  await check('Profile updates are scoped to the logged-in owner, not a supplied member ID',async()=>{
+    const payload={id:ids.card,memberId:ids.card,citta:'Fixture owner city',visibile:false};
+    const r = await post('/api/area/profilo','adult',payload); assert.deepEqual(JSON.parse(r.body),{ok:true});
+    need((await response('/area/profilo',{role:'adult'},200)).body.includes(payload.citta),'owner was not updated');
+    const other = await response('/area/profilo',{role:'card'},200); absent(other.body,[payload.citta]);
+    for (const value of [hiddenEmail,...hiddenContacts.slice(2)]) need(other.body.includes(value),'private contact missing from its owner');
+  });
+  for (const [action,role] of [['no','pending'],['ok','approve']]) await check(`Decision mail (${action}): recipient comes from the application`,async()=>{
+    const d = JSON.parse((await post(pathOf('esito'),'founder',{a:action,eta:'minore',id:ids[role]})).body);
+    need(d.email===emails[role] && !!d.mailToken,'wrong decision recipient');
+    const recipient = await store.getMailToken(dbEnv,d.mailToken);
+    need(recipient?.recipient === emails[role] && recipient.kind === action,'mail token not bound to the applicant and decision');
+    const mail = {mailToken:d.mailToken,subject:d.message.subject,text:d.message.body};
+    const bad = await post(pathOf('mail'),'founder',{...mail,to:emails.adult},400); assert.equal(JSON.parse(bad.body).error,'destinatario');
+    const mixed = await post(pathOf('mail'),'founder',{...mail,memberId:ids.adult},400); assert.equal(JSON.parse(mixed.body).error,'destinatario');
+    const sent = await post(pathOf('mail'),'founder',mail); need(JSON.parse(sent.body).id?.startsWith('dev-'),'expected fake mail provider');
+    assert.equal(JSON.parse((await post(pathOf('mail'),'founder',mail,410)).body).error,'scaduto');
+  });
+  await check('Logout kills the old cookie server-side',async()=>{
+    await response('/area',{role:'card'},200); await response('/esci',{role:'card',method:'POST'},303);
+    const r = await response('/area',{role:'card'},303); assert.equal(r.headers.location,'/accedi'); denyBody(r);
+  });
+}
+async function main() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'ag-security-')); const cwd = process.cwd();
+  let server,proxy;
+  try {
+    process.chdir(tmp);
+    // Never inherit the site's .dev.vars, database IDs, rate limiter, scheduled jobs or mail binding.
+    fs.cpSync(path.join(site,'src'),'src',{recursive:true});
+    const date = fs.readFileSync(path.join(site,'wrangler.toml'),'utf8').match(/^compatibility_date = "([^"]+)"/m)[1];
+    const config = path.join(tmp,'wrangler.json');
+    fs.writeFileSync(config,JSON.stringify({name:'ag-security',main:'src/worker.js',compatibility_date:date,assets:{directory:path.join(site,'public'),binding:'ASSETS',run_worker_first:true},d1_databases:[{binding:'DB',database_name:'fixtures',database_id:randomUUID()}]}));
+    fs.writeFileSync('.dev.vars',`SIGN_KEY=${signKey}\nEMAIL_HMAC_KEY=${hmacKey}\nWHATSAPP_URL=${wa}\nRESEND_API_KEY=dev-fake\nAREA=1\nTO=inbox@example.com\n`,{mode:0o600});
+    proxy = await getPlatformProxy({configPath:config,remoteBindings:false}); await seed(proxy);
+    const start = vars=>unstable_dev(path.join(tmp,'src/worker.js'),{config,ip:'127.0.0.1',port,local:true,localProtocol:'https',persist:true,vars,logLevel:'error',experimental:{disableDevRegistry:true,disableExperimentalWarning:true,watch:false}});
+    server = await start({DEV:'0'}); need(server.port===port,'reserved loopback port not acquired');
+    await contracts(proxy.env); await server.stop(); server=null;
+    // Only this phase enables the worker's Telegram fake. DEV bypasses Origin; never use it for the CSRF assertions above.
+    server = await start({DEV:'1',TELEGRAM_BOT_TOKEN:'dev-fake',TELEGRAM_CHAT_ID:'-100'});
+    need(server.port===port,'reserved loopback port not acquired');
+    await check('Configured Telegram: adult receives mock invite; minor is refused',async()=>{
+      const r = await post('/api/area/telegram','adult',{}); need(JSON.parse(r.body).link?.startsWith('https://t.me/+dev'),'missing fake invite');
+      errorJson(await post('/api/area/telegram','minor',{},403),'accesso');
+      for (const role of ['anonymous','pending','revoked']) errorJson(await post('/api/area/telegram',role,{},401),'accesso');
+      for (const route of pages) absent((await response(route,{role:'minor'},200)).body,['t.me/+']);
+    });
+  } finally {
+    try { if (server) await server.stop(); if (proxy) await proxy.dispose(); }
+    finally { process.chdir(cwd); fs.rmSync(tmp,{recursive:true,force:true}); }
+  }
+}
+main().catch(e=>{checks.push(['Harness setup/cleanup','FAIL',e.message.split('\n')[0]]);}).finally(()=>{
+  console.table(checks.map(([check,result,reason])=>({result,check,...reason && {reason}})));
+  const failures = checks.filter(c=>c[1]==='FAIL').length;
+  console.log(`security: ${checks.length-failures} passed, ${failures} failed; ${requests} loopback requests`);
+  if (failures) process.exitCode = 1;
+});
