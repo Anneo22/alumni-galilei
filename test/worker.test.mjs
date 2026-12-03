@@ -1,4 +1,4 @@
-// node test/worker.test.mjs : validation, signed links, email texts, prepared messages and MIME format.
+// node test/worker.test.mjs : validation, signed links, email texts, MIME, area auth, contacts, age checks, filters and limits.
 import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync, rmSync} from 'node:fs';
 // Node cannot load 'cloudflare:email': test a copy beside the source with a stub, so './area.js' still resolves.
@@ -7,114 +7,403 @@ writeFileSync(tmp, readFileSync(new URL('../src/worker.js', import.meta.url), 'u
 let W; try { W = await import(tmp.href); } finally { rmSync(tmp); }
 const A = await import(new URL('../src/area.js', import.meta.url).href);
 const {validate, validateSegnalazione, validateCollabora, mails, mime, link, profileRows, welcome, refusal, gmail, mailto} = W;
-const now = new Date('2026-12-02');
-const ok = {nome: 'Mario Rossi', anno: '2015', sezione: 'b', email: 'M@x.it', informativa: true, regole: true};
+
+// All test dates are computed relative to now (no hardcoded calendar date literals).
+const now = new Date();
+const thisYear = now.getFullYear();
+const sampleTs = new Date(now.getTime() - 3600 * 1000).toISOString();
+const diplomaYear = String(thisYear - 7);
+const studentStartYear = String(thisYear - 2);
+const futureYear = String(thisYear + 2);
+const ok = {nome: 'Mario Rossi', anno: diplomaYear, sezione: 'b', email: 'M@x.it', informativa: true, regole: true};
 let n = 0; const t = async f => { await f(); n++; };
 
-await t(() => assert.deepEqual(validate(ok, now), {ruolo: 'ex', nome: 'Mario Rossi', anno: 2015, sezione: 'B', email: 'm@x.it', aggiornamenti: false}));
+// ---- validation (role vs adulthood, optional profile & city) ----
+await t(() => assert.deepEqual(validate(ok, now), {ruolo: 'ex', maggiorenne: true, nome: 'Mario Rossi', anno: Number(diplomaYear), sezione: 'B', email: 'm@x.it', aggiornamenti: false}));
 await t(() => assert.deepEqual(validate({...ok, ruolo: 'docente'}, now), ['ruolo']));
-await t(() => assert.deepEqual(validate({...ok, ruolo: 'studente', anno: '2024'}, now), ['almeno14']));
-await t(() => assert.equal(validate({...ok, ruolo: 'studente', anno: '2024', almeno14: true}, now).ruolo, 'studente'));
-await t(() => assert.deepEqual(validate({...ok, ruolo: 'studente', anno: '2015', almeno14: true}, now), ['anno']));
-await t(() => assert.deepEqual(validate({...ok, anno: '2028'}, now), ['anno']));
+await t(() => assert.deepEqual(validate({...ok, ruolo: 'studente', anno: studentStartYear}, now), ['almeno14']));
+await t(() => {
+  const s = validate({...ok, ruolo: 'studente', anno: studentStartYear, almeno14: true}, now);
+  assert.equal(s.ruolo, 'studente'); assert.equal(s.maggiorenne, false);
+});
+await t(() => {
+  const s18 = validate({...ok, ruolo: 'studente', anno: studentStartYear, maggiorenne: true, settore: 'Quinto anno', citta: 'Potenza'}, now);
+  assert.equal(s18.ruolo, 'studente'); assert.equal(s18.maggiorenne, true); assert.equal(s18.settore, 'Quinto anno'); assert.equal(s18.citta, 'Potenza');
+});
+await t(() => {
+  const exMinor = validate({...ok, ruolo: 'ex', maggiorenne: false, settore: 'Università', presentabile: true}, now);
+  assert.equal(exMinor.ruolo, 'ex'); assert.equal(exMinor.maggiorenne, false);
+  assert.equal(exMinor.settore, undefined); assert.equal(exMinor.presentabile, undefined);
+});
+await t(() => assert.deepEqual(validate({...ok, ruolo: 'studente', anno: String(thisYear - 10), almeno14: true}, now), ['anno']));
+await t(() => assert.deepEqual(validate({...ok, anno: futureYear}, now), ['anno']));
 await t(() => assert.deepEqual(validate({...ok, informativa: false, regole: undefined}, now), ['informativa', 'regole']));
-const prof = {settore: 'Medicina', aiuto: 'Consigli su università', linkedin: 'https://www.linkedin.com/in/mario-rossi/', presentabile: true};
+const prof = {settore: 'Ingegneria aerospaziale', citta: 'Roma', aiuto: 'Consigli su università', linkedin: 'https://www.linkedin.com/in/mario-rossi/', presentabile: true};
 await t(() => assert.deepEqual(validate({...ok, ...prof}, now), {...validate(ok, now), ...prof}));
 await t(() => assert.deepEqual(validate({...ok, linkedin: 'https://evil.example/in/x'}, now), ['linkedin']));
-await t(() => { const v = validate({...ok, ...prof, ruolo: 'studente', anno: '2024', almeno14: true}, now); assert.equal(v.settore, undefined); assert.equal(v.presentabile, undefined); });
+await t(() => { const v = validate({...ok, ...prof, ruolo: 'studente', anno: studentStartYear, almeno14: true}, now); assert.equal(v.settore, undefined); assert.equal(v.citta, undefined); assert.equal(v.presentabile, undefined); });
 await t(() => assert.deepEqual(validateSegnalazione({messaggio: 'corto'}), ['messaggio']));
 await t(() => assert.deepEqual(validateSegnalazione({messaggio: 'Un messaggio abbastanza lungo', contatto: 'no'}), ['contatto']));
 await t(() => assert.deepEqual(validateCollabora({nome: 'Anna Neri', email: 'A@x.it', come: 'Organizzo eventi'}), {nome: 'Anna Neri', email: 'a@x.it', come: 'Organizzo eventi'}));
 await t(() => assert.deepEqual(validateCollabora({nome: 'Anna', email: 'x'}), ['nome', 'email']));
 
-// signed links: the same key verifies, a changed parameter does not
+// ---- signed links ----
 const env = {SIGN_KEY: 'k'.repeat(64), TO: 'alumnigalileipz@gmail.com'};
 await t(async () => { const u = await link(env, '/api/esito', {id: 'abc', a: 'ok'}); assert.match(u, /^https:\/\/alumnigalileipz\.org\/api\/esito\?id=abc&a=ok&s=[0-9a-f]{32}$/); });
 await t(async () => { const a = await link(env, '/api/esito', {id: 'abc', a: 'ok'}), b = await link(env, '/api/esito', {id: 'abc', a: 'no'}); assert.notEqual(a.split('s=')[1], b.split('s=')[1]); });
 await t(async () => { const u = await link({...env, SIGN_KEY: 'other'}, '/api/esito', {id: 'abc', a: 'ok'}), v = await link(env, '/api/esito', {id: 'abc', a: 'ok'}); assert.notEqual(u, v); });
 await t(async () => { const u = await link(env, '/api/esci', {e: 'm@x.it'}); assert.match(u, /e=m%40x\.it&s=/); });
 
-// email texts: only to the association inbox, HTML with a plain-text twin
-const v = validate({...ok, ...prof}, now), st = validate({...ok, ruolo: 'studente', anno: '2024', almeno14: true}, now);
-await t(() => { const m = mails.richiesta(v, '2026-12-02T17:00:00Z', 'https://x/OK', 'https://x/NO'); assert.match(m.subject, /Iscrizione: Mario Rossi · Ex studente 2015 B/); assert.equal(m.replyTo, 'm@x.it'); assert.equal(m.to, undefined);
-  assert.match(m.text, /Approva: https:\/\/x\/OK[\s\S]*Rifiuta: https:\/\/x\/NO/); assert.match(m.html, /href="https:\/\/x\/OK"[^>]*>Approva</); assert.match(m.html, /href="https:\/\/x\/NO"[^>]*>Rifiuta</); assert.match(m.html, /mail\/logo\.png/); assert.match(m.text, /2 dicembre 2026/); });
-await t(() => { const m = mails.richiesta(validate({...ok, nome: 'Mario <b>Rossi</b>'}, now), '2026-12-02T17:00:00Z', 'a', 'b'); assert.doesNotMatch(m.html, /<b>Rossi/); });
+// ---- email texts & removal of founder-mediated introductions ----
+const v = validate({...ok, ...prof}, now);
+const stMinor = validate({...ok, ruolo: 'studente', anno: studentStartYear, almeno14: true}, now);
+const stAdult = validate({...ok, ruolo: 'studente', anno: studentStartYear, maggiorenne: true, sezione: 'C', settore: 'Quinto anno', citta: 'Potenza'}, now);
+const exMinor = validate({...ok, ruolo: 'ex', maggiorenne: false}, now);
+
+await t(() => assert.equal(mails.presentazione, undefined));
+await t(() => {
+  const m = mails.richiesta(v, sampleTs, 'https://x/OK', 'https://x/NO');
+  assert.match(m.subject, new RegExp(`Iscrizione: Mario Rossi · Ex studente ${diplomaYear} B`));
+  assert.equal(m.replyTo, 'm@x.it'); assert.equal(m.to, undefined);
+  assert.match(m.text, /Approva: https:\/\/x\/OK[\s\S]*Rifiuta: https:\/\/x\/NO/);
+  assert.match(m.html, /href="https:\/\/x\/OK"[^>]*>Approva</);
+  assert.match(m.html, /href="https:\/\/x\/NO"[^>]*>Rifiuta</);
+  assert.match(m.html, /mail\/logo\.png/);
+  assert.match(m.text, /Roma/);
+  assert.doesNotMatch(m.text, /chiedendogli prima di dare il contatto/i);
+});
+await t(() => { const m = mails.richiesta(validate({...ok, nome: 'Mario <b>Rossi</b>'}, now), sampleTs, 'a', 'b'); assert.doesNotMatch(m.html, /<b>Rossi/); });
 await t(() => { const m = welcome(v, {...env, WHATSAPP_URL: 'https://chat.whatsapp.com/X'}); assert.equal(m.to, 'm@x.it'); assert.match(m.body, /WhatsApp: https:\/\/chat\.whatsapp\.com\/X/); assert.match(m.body, /^Ciao Mario,/); });
 await t(() => assert.match(welcome(v, env).body, /appena aprono/));
-await t(() => { const m = welcome(st, {...env, WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_URL: 'https://t.me/x'}); assert.match(m.body, /community WhatsApp[^\n]*https:\/\/chat\.whatsapp\.com\/X/); assert.doesNotMatch(m.body, /t\.me/); assert.match(m.body, /numero di telefono/); assert.match(m.body, /notizie e inviti/); });
-await t(() => { const m = welcome(st, env); assert.doesNotMatch(m.body, /whatsapp|t\.me/i); });
+await t(() => { const m = welcome(stMinor, {...env, WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_URL: 'https://t.me/x'}); assert.match(m.body, /community WhatsApp[^\n]*https:\/\/chat\.whatsapp\.com\/X/); assert.doesNotMatch(m.body, /t\.me/); assert.match(m.body, /numero di telefono/); assert.match(m.body, /notizie e inviti/); });
+await t(() => { const m = welcome(stAdult, {...env, WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_URL: 'https://t.me/x'}); assert.match(m.body, /Telegram: https:\/\/t\.me\/x/); });
+await t(() => { const m = welcome(exMinor, {...env, WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_URL: 'https://t.me/x'}); assert.doesNotMatch(m.body, /t\.me/); });
+await t(() => { const m = welcome(stMinor, env); assert.doesNotMatch(m.body, /whatsapp|t\.me/i); });
 await t(() => { const u = gmail(refusal(v), 'alumnigalileipz@gmail.com'); assert.match(u, /^https:\/\/mail\.google\.com\/mail\/\?authuser=alumnigalileipz%40gmail\.com&view=cm&fs=1&to=m%40x\.it&su=/); assert.match(decodeURIComponent(u), /cancellato i dati/); });
 await t(() => assert.match(mailto(refusal(v)), /^mailto:m@x\.it\?subject=/));
-await t(() => assert.ok(profileRows(st).some(([k, x]) => /community WhatsApp; niente Telegram/.test(x))));
-await t(() => { const m = mails.collabora({nome: 'Anna Neri', email: 'a@x.it', come: 'eventi'}, '2026-12-02T17:00:00Z', env); assert.match(m.html, />Scrivi a Anna</); assert.match(m.html, /authuser=alumnigalileipz/); });
-await t(() => { const m = mails.segnalazione({messaggio: 'aiuto aiuto aiuto'}, '2026-12-02T17:00:00Z', env); assert.equal(m.replyTo, undefined); assert.match(m.text, /Anonima/); assert.doesNotMatch(m.html, />Rispondi</); });
+await t(() => assert.ok(profileRows(stMinor).some(([, x]) => /community WhatsApp; niente Telegram/.test(x))));
+await t(() => assert.ok(!profileRows(stMinor).some(([, x]) => /presentazioni/i.test(x))));
+await t(() => { const m = mails.collabora({nome: 'Anna Neri', email: 'a@x.it', come: 'eventi'}, sampleTs, env); assert.match(m.html, />Scrivi a Anna</); assert.match(m.html, /authuser=alumnigalileipz/); });
+await t(() => { const m = mails.segnalazione({messaggio: 'aiuto aiuto aiuto'}, sampleTs, env); assert.equal(m.replyTo, undefined); assert.match(m.text, /Anonima/); assert.doesNotMatch(m.html, />Rispondi</); });
+await t(() => { const m = mails.uscita(v, sampleTs); assert.match(m.subject, /Uscita: Mario Rossi/); assert.equal(m.to, undefined); });
+await t(() => { const m = mails.maggiorenne(stMinor, sampleTs, 'https://alumnigalileipz.org/api/accesso?id=1&a=maggiorenne&s=x'); assert.match(m.subject, /Maggiorenne: Mario Rossi/); assert.match(m.html, /Conferma maggiore età/); });
 
-// MIME: multipart/alternative, text then HTML, both base64 UTF-8
-await t(() => { const m = mime({subject: 'Iscrizione: Niccolò', replyTo: 'a@b.it', text: 'Città: Potenza', html: '<p>Città</p>'}, 'x@y.it', 'id1');
+// ---- MIME ----
+await t(() => {
+  const m = mime({subject: 'Iscrizione: Niccolò', replyTo: 'a@b.it', text: 'Città: Potenza', html: '<p>Città</p>'}, 'x@y.it', 'id1');
   assert.match(m, /From: Alumni Galilei <ciao@alumnigalileipz\.org>/); assert.match(m, /Subject: =\?UTF-8\?B\?/); assert.match(m, /Reply-To: a@b.it/); assert.match(m, /multipart\/alternative; boundary="ag-id1"/);
   const parts = m.split('--ag-id1').slice(1, 3).map(p => p.split('\r\n\r\n')[1].replace(/\r\n/g, '')).map(b => new TextDecoder().decode(Uint8Array.from(atob(b), c => c.charCodeAt(0))));
-  assert.deepEqual(parts, ['Città: Potenza', '<p>Città</p>']); assert.match(m, /--ag-id1--/); });
+  assert.deepEqual(parts, ['Città: Potenza', '<p>Città</p>']); assert.match(m, /--ag-id1--/);
+});
 
-// reserved area
-await t(() => { const m = welcome(v, env, 'https://x/attiva?t=T'); assert.match(m.body, /area riservata da qui: https:\/\/x\/attiva\?t=T/); assert.doesNotMatch(welcome(v, env).body, /area riservata/); });
-await t(() => { assert.equal(A.card({v: st, visibile: true}), null); assert.equal(A.card({v, visibile: false}), null); const c = A.card({v, visibile: true}); assert.equal(c.n, 'Mario Rossi'); assert.equal(c.li, prof.linkedin); assert.equal(JSON.stringify(c).includes('m@x.it'), false); });
-await t(() => { const m = mails.presentazione(v, {...v, nome: 'Anna Neri', email: 'a@x.it'}, '2026-12-02T17:00:00Z'); assert.equal(m.replyTo, 'm@x.it'); assert.equal(m.to, undefined); assert.match(m.text, /Anna Neri: a@x\.it/); });
-// passkey signature check: a real P-256 key, a DER signature as authenticators produce it
-{
-  const kp = await crypto.subtle.generateKey({name: 'ECDSA', namedCurve: 'P-256'}, true, ['sign', 'verify']);
-  const spki = new Uint8Array(await crypto.subtle.exportKey('spki', kp.publicKey));
-  const te = new TextEncoder(), sha = async d => new Uint8Array(await crypto.subtle.digest('SHA-256', d));
-  const mk = async ({rp = 'alumnigalileipz.org', origin = 'https://alumnigalileipz.org', challenge = 'C1', flags = 5} = {}) => {
-    const authenticatorData = new Uint8Array([...(await sha(te.encode(rp))), flags, 0, 0, 0, 1]);
-    const clientDataJSON = te.encode(JSON.stringify({type: 'webauthn.get', challenge, origin}));
-    const raw = new Uint8Array(await crypto.subtle.sign({name: 'ECDSA', hash: 'SHA-256'}, kp.privateKey, new Uint8Array([...authenticatorData, ...(await sha(clientDataJSON))])));
-    const int = b => { let i = 0; while (i < 31 && b[i] === 0) i++; b = b.slice(i); return b[0] & 0x80 ? [0, ...b] : [...b]; };
-    const r = int(raw.slice(0, 32)), s2 = int(raw.slice(32));
-    const signature = new Uint8Array([0x30, r.length + s2.length + 4, 2, r.length, ...r, 2, s2.length, ...s2]);
-    return {spki, authenticatorData, clientDataJSON, signature, rpId: 'alumnigalileipz.org', origin: 'https://alumnigalileipz.org', challenge: 'C1'};
-  };
-  await t(async () => assert.equal(await A.verifyAssertion(await mk()), true));
-  await t(async () => assert.equal(await A.verifyAssertion(await mk({challenge: 'OTHER'})), false));
-  await t(async () => assert.equal(await A.verifyAssertion(await mk({origin: 'https://evil.example'})), false));
-  await t(async () => assert.equal(await A.verifyAssertion(await mk({rp: 'evil.example'})), false));
-  await t(async () => assert.equal(await A.verifyAssertion(await mk({flags: 4})), false));  // user not present
-  await t(async () => { const x = await mk(); x.signature[x.signature.length - 1] ^= 1; assert.equal(await A.verifyAssertion(x), false); });
-}
-// passwords
+// ---- Telegram personal invite (age-based, not role-based) ----
+await t(async () => {
+  let sent; const f = async (u, o) => { sent = {u, b: JSON.parse(o.body)}; return {json: async () => ({ok: true, result: {invite_link: 'https://t.me/+ABC'}})}; };
+  assert.equal(await W.telegramInvite({TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-100'}, v, f), 'https://t.me/+ABC');
+  assert.equal(sent.b.member_limit, 1); assert.match(sent.u, /botT\/createChatInviteLink$/);
+  assert.equal(await W.telegramInvite({TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-100'}, stAdult, f), 'https://t.me/+ABC');
+  assert.equal(await W.telegramInvite({TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-100'}, stMinor, f), '');
+  assert.equal(await W.telegramInvite({TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-100'}, exMinor, f), '');
+  assert.equal(await W.telegramInvite({}, v, f), '');
+  assert.match(welcome(v, env, '', 'https://t.me/+ABC').body, /Telegram: https:\/\/t\.me\/\+ABC \(link personale/);
+});
+
+// ---- Phone E.164 normalization (default +39, keep IT landline leading 0, direct international override) ----
+await t(() => {
+  assert.equal(A.normalizePhone('0971 123456'), '+390971123456');
+  assert.equal(A.normalizePhone('+39 06 1234 5678'), '+390612345678');
+  assert.equal(A.normalizePhone('333 123 4567'), '+393331234567');
+  assert.equal(A.normalizePhone('+44 7700 900123', '+39'), '+447700900123');
+  assert.equal(A.normalizePhone('0033 6 12 34 56 78', '+39'), '+33612345678');
+  assert.equal(A.normalizePhone('07700 900123', '+44'), '+447700900123');
+  assert.equal(A.normalizePhone('123'), '');
+  assert.equal(A.normalizePhone('abc123456'), '');
+  assert.equal(A.normalizePhone('javascript:alert(1)'), '');
+});
+
+// ---- Modular contacts, safe links, legacy migration without widening visibility, card format ----
+await t(() => {
+  assert.equal(A.contactHref('email', 'A.B@x.it'), 'mailto:a.b@x.it');
+  assert.equal(A.contactHref('tel', '0971 123456'), 'tel:+390971123456');
+  assert.equal(A.contactHref('tg', 'mario_rossi'), 'https://t.me/mario_rossi');
+  assert.equal(A.contactHref('tg', 'https://t.me/mario_rossi'), 'https://t.me/mario_rossi');
+  assert.equal(A.contactHref('li', 'www.linkedin.com/in/mario-rossi'), 'https://www.linkedin.com/in/mario-rossi');
+  assert.equal(A.contactHref('li', 'javascript:alert(1)'), '');
+  assert.equal(A.contactHref('email', 'ciao'), '');
+  assert.equal(A.contactLink('javascript:alert(1)'), '');
+
+  // Legacy migration: hidden contact stays hidden; legacy linkedin is NOT auto-shown without explicit choice.
+  const legHidden = {v: {...v, contatto: '@mario_rossi'}, visibile: true, contattoVisibile: false};
+  assert.equal(A.card(legHidden).cts, undefined);
+  assert.deepEqual(A.memberContacts(legHidden), [{t: 'tg', v: '@mario_rossi', vis: false}, {t: 'li', v: prof.linkedin, vis: false}]);
+
+  // Legacy opted-in contact remains visible; legacy linkedin still requires explicit choice.
+  const legVis = {v: {...v, contatto: '+39 0971 123456'}, visibile: true, contattoVisibile: true};
+  assert.deepEqual(A.card(legVis).cts, [{t: 'tel', v: '+390971123456'}]);
+
+  // Minors (student or ex) never produce a card; hidden adults never produce a card.
+  assert.equal(A.card({v: stMinor, visibile: true}), null);
+  assert.equal(A.card({v: exMinor, visibile: true}), null);
+  assert.equal(A.card({v, visibile: false}), null);
+
+  // Adult student card has r:'st' and NO invented diploma year.
+  const sc = A.card({v: stAdult, maggiorenne: true, visibile: true});
+  assert.equal(sc.r, 'st'); assert.equal(sc.a, undefined); assert.equal(sc.cit, 'Potenza');
+
+  // Ex-student card carries diploma year, section, activity, city, and never leaks login email unless chosen.
+  const ec = A.card({v: {...v, contatti: [{t: 'tg', v: '@mario_rossi', vis: true}, {t: 'li', v: prof.linkedin, vis: true}]}, maggiorenne: true, visibile: true});
+  assert.equal(ec.a, Number(diplomaYear)); assert.equal(ec.s, 'B'); assert.equal(ec.set, 'Ingegneria aerospaziale'); assert.equal(ec.cit, 'Roma');
+  assert.equal(ec.cts.length, 2);
+  assert.equal(JSON.stringify(ec).includes('m@x.it'), false);
+
+  // KV metadata size safety: stays well below 1024 bytes even with long aiuto and 5 contacts.
+  const big = A.card({
+    v: {...v, aiuto: 'a'.repeat(550), contatti: [
+      {t: 'email', v: 'contatto.lungo@example.com', vis: true},
+      {t: 'tel', v: '+390971123456', vis: true},
+      {t: 'tg', v: '@un_utente_molto_lungo_telegram', vis: true},
+      {t: 'li', v: 'https://www.linkedin.com/in/un-profilo-linkedin-abbastanza-lungo-esempio/', vis: true},
+      {t: 'email', v: 'secondo.contatto@example.com', vis: true},
+    ]},
+    maggiorenne: true, visibile: true,
+  });
+  assert.ok(new TextEncoder().encode(JSON.stringify(big)).length <= 1024);
+});
+
+// ---- passkey signature check ----
+const kp = await crypto.subtle.generateKey({name: 'ECDSA', namedCurve: 'P-256'}, true, ['sign', 'verify']);
+const spki = new Uint8Array(await crypto.subtle.exportKey('spki', kp.publicKey));
+const te = new TextEncoder(), sha = async d => new Uint8Array(await crypto.subtle.digest('SHA-256', d));
+const mkAssertion = async ({rp = 'alumnigalileipz.org', origin = 'https://alumnigalileipz.org', challenge = 'C1', flags = 5} = {}) => {
+  const authenticatorData = new Uint8Array([...(await sha(te.encode(rp))), flags, 0, 0, 0, 1]);
+  const clientDataJSON = te.encode(JSON.stringify({type: 'webauthn.get', challenge, origin}));
+  const raw = new Uint8Array(await crypto.subtle.sign({name: 'ECDSA', hash: 'SHA-256'}, kp.privateKey, new Uint8Array([...authenticatorData, ...(await sha(clientDataJSON))])));
+  const int = b => { let i = 0; while (i < 31 && b[i] === 0) i++; b = b.slice(i); return b[0] & 0x80 ? [0, ...b] : [...b]; };
+  const r = int(raw.slice(0, 32)), s2 = int(raw.slice(32));
+  const signature = new Uint8Array([0x30, r.length + s2.length + 4, 2, r.length, ...r, 2, s2.length, ...s2]);
+  return {spki, authenticatorData, clientDataJSON, signature, rpId: 'alumnigalileipz.org', origin: 'https://alumnigalileipz.org', challenge: 'C1'};
+};
+await t(async () => assert.equal(await A.verifyAssertion(await mkAssertion()), true));
+await t(async () => assert.equal(await A.verifyAssertion(await mkAssertion({challenge: 'OTHER'})), false));
+await t(async () => assert.equal(await A.verifyAssertion(await mkAssertion({origin: 'https://evil.example'})), false));
+await t(async () => assert.equal(await A.verifyAssertion(await mkAssertion({rp: 'evil.example'})), false));
+await t(async () => assert.equal(await A.verifyAssertion(await mkAssertion({flags: 4})), false));
+await t(async () => { const x = await mkAssertion(); x.signature[x.signature.length - 1] ^= 1; assert.equal(await A.verifyAssertion(x), false); });
+
+// ---- passwords ----
 await t(async () => { const h = await A.hashPassword('una password lunga'); assert.equal(await A.checkPassword('una password lunga', h), true); assert.equal(await A.checkPassword('una password lungA', h), false); assert.equal(h.iter, 100000); });
 await t(async () => assert.equal(await A.checkPassword('qualunque', {salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'}), false));
 await t(() => { assert.equal(A.passwordOk('corta'), false); assert.equal(A.passwordOk('abbastanza lunga'), true); });
-// Google ID token: a real RS256 signature with a test key
-{
-  const kp = await crypto.subtle.generateKey({name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256'}, true, ['sign', 'verify']);
-  const jwk = {...(await crypto.subtle.exportKey('jwk', kp.publicKey)), kid: 'k1', alg: 'RS256', use: 'sig'};
-  const b = o => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const tok = async (claims, kid = 'k1') => { const h = b({alg: 'RS256', kid}), p = b({iss: 'https://accounts.google.com', aud: 'CID', exp: 2e9, email: 'M@x.it', email_verified: true, ...claims});
-    return `${h}.${p}.${Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', kp.privateKey, new TextEncoder().encode(`${h}.${p}`))).toString('base64url')}`; };
-  await t(async () => assert.equal(await A.verifyGoogle(await tok({}), 'CID', [jwk], 1e9), 'm@x.it'));
-  await t(async () => assert.equal(await A.verifyGoogle(await tok({aud: 'OTHER'}), 'CID', [jwk], 1e9), null));
-  await t(async () => assert.equal(await A.verifyGoogle(await tok({exp: 5e8}), 'CID', [jwk], 1e9), null));
-  await t(async () => assert.equal(await A.verifyGoogle(await tok({email_verified: false}), 'CID', [jwk], 1e9), null));
-  await t(async () => assert.equal(await A.verifyGoogle(await tok({iss: 'evil'}), 'CID', [jwk], 1e9), null));
-  await t(async () => { const x = (await tok({})).split('.'); const p = Buffer.from(JSON.stringify({iss: 'https://accounts.google.com', aud: 'CID', exp: 2e9, email: 'other@x.it', email_verified: true})).toString('base64url'); assert.equal(await A.verifyGoogle(`${x[0]}.${p}.${x[2]}`, 'CID', [jwk], 1e9), null); });
-}
-await t(() => { const m = mails.uscita(v, '2026-12-03T10:00:00Z'); assert.match(m.subject, /Uscita: Mario Rossi/); assert.equal(m.to, undefined); });
-// Telegram personal invite
-await t(async () => { let sent; const f = async (u, o) => { sent = {u, b: JSON.parse(o.body)}; return {json: async () => ({ok: true, result: {invite_link: 'https://t.me/+ABC'}})}; };
-  assert.equal(await W.telegramInvite({TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-100'}, v, f), 'https://t.me/+ABC'); assert.equal(sent.b.member_limit, 1); assert.match(sent.u, /botT\/createChatInviteLink$/);
-  assert.equal(await W.telegramInvite({TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-100'}, st, f), ''); assert.equal(await W.telegramInvite({}, v, f), '');
-  assert.match(welcome(v, env, '', 'https://t.me/+ABC').body, /Telegram: https:\/\/t\.me\/\+ABC \(link personale/); });
-// Direct contact between adults: only if chosen, only valid kinds, never for students
-await t(() => { assert.equal(A.contactLink('a.b@x.it'), 'mailto:a.b@x.it'); assert.equal(A.contactLink('+39 333 123 4567'), 'tel:+393331234567'); assert.equal(A.contactLink('@mario_rossi'), 'https://t.me/mario_rossi');
-  assert.equal(A.contactLink('javascript:alert(1)'), ''); assert.equal(A.contactLink('ciao'), '');
-  assert.equal(A.card({v: {...v, contatto: '@mario_rossi'}, visibile: true}).ct, undefined);
-  const c = A.card({v: {...v, contatto: '@mario_rossi'}, visibile: true, contattoVisibile: true}); assert.equal(c.cth, 'https://t.me/mario_rossi');
-  assert.equal(A.card({v: {...st, contatto: '@mario_rossi'}, visibile: true, contattoVisibile: true}), null);
-  assert.equal(A.card({v: {...v, contatto: '@mario_rossi'}, visibile: false, contattoVisibile: true}), null); });
-// forgotten access: a member's email alerts the founders once an hour with a signed new-link button; an unknown email gets the same answer and sends nothing
+
+// ---- Google ID token ----
+const gkp = await crypto.subtle.generateKey({name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256'}, true, ['sign', 'verify']);
+const gjwk = {...(await crypto.subtle.exportKey('jwk', gkp.publicKey)), kid: 'k1', alg: 'RS256', use: 'sig'};
+const b64j = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+const mkGoogleTok = async (claims = {}, kid = 'k1') => {
+  const h = b64j({alg: 'RS256', kid}), p = b64j({iss: 'https://accounts.google.com', aud: 'CID', exp: Math.floor(Date.now() / 1000) + 3600, email: 'M@x.it', email_verified: true, ...claims});
+  return `${h}.${p}.${Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', gkp.privateKey, te.encode(`${h}.${p}`))).toString('base64url')}`;
+};
+await t(async () => assert.equal(await A.verifyGoogle(await mkGoogleTok(), 'CID', [gjwk]), 'm@x.it'));
+await t(async () => assert.equal(await A.verifyGoogle(await mkGoogleTok({aud: 'OTHER'}), 'CID', [gjwk]), null));
+await t(async () => assert.equal(await A.verifyGoogle(await mkGoogleTok({exp: 1}), 'CID', [gjwk]), null));
+await t(async () => assert.equal(await A.verifyGoogle(await mkGoogleTok({email_verified: false}), 'CID', [gjwk]), null));
+await t(async () => assert.equal(await A.verifyGoogle(await mkGoogleTok({iss: 'evil'}), 'CID', [gjwk]), null));
+await t(async () => { const x = (await mkGoogleTok()).split('.'); const p = b64j({iss: 'https://accounts.google.com', aud: 'CID', exp: Math.floor(Date.now() / 1000) + 3600, email: 'other@x.it', email_verified: true}); assert.equal(await A.verifyGoogle(`${x[0]}.${p}.${x[2]}`, 'CID', [gjwk]), null); });
+
+// ---- Shared mock KV & HTTP helpers ----
+const mkKv = () => {
+  const map = new Map(), meta = new Map(); let puts = 0;
+  const kv = {
+    get: async (k, type) => { const x = map.get(k); return x == null ? null : type === 'json' ? JSON.parse(x) : x; },
+    put: async (k, x, opts = {}) => { puts++; map.set(k, x); if (opts.metadata) meta.set(k, opts.metadata); else meta.delete(k); },
+    delete: async k => { map.delete(k); meta.delete(k); },
+    list: async ({prefix = ''} = {}) => ({keys: [...map.keys()].filter(k => k.startsWith(prefix)).map(name => ({name, metadata: meta.get(name)})), list_complete: true}),
+  };
+  return {kv, map, meta, puts: () => puts};
+};
+const mkLim = max => { const hits = new Map(); return {hits, limit: async ({key}) => { const c = (hits.get(key) || 0) + 1; hits.set(key, c); return {success: c <= max}; }}; };
+const ctx = {waitUntil: () => {}};
+const req = (path, {method = 'POST', body, ip = '1.2.3.4', cookie, headers = {}} = {}) => new Request('https://alumnigalileipz.org' + path, {method,
+  headers: {'CF-Connecting-IP': ip, ...(method === 'POST' && body !== undefined ? {Origin: 'https://alumnigalileipz.org', 'Content-Type': 'application/json'} : {}), ...(cookie ? {Cookie: 'ag_s=' + cookie} : {}), ...headers},
+  ...(body !== undefined ? {body: JSON.stringify(body)} : {})});
+const today = () => `quota:${new Date().toISOString().slice(0, 10)}`;
+const cookieVal = res => (res.headers.get('Set-Cookie') || '').match(/ag_s=([^;]+)/)?.[1] || '';
+
+// ---- /api/area/presenta removed (returns 410) & cards without contacts have no contact action ----
 await t(async () => {
-  const kv = new Map(), MESSAGGI = {get: async (k, type) => { const x = kv.get(k); return x == null ? null : type === 'json' ? JSON.parse(x) : x; }, put: async (k, x) => { kv.set(k, x); }, delete: async k => { kv.delete(k); }, list: async () => ({keys: [], list_complete: true})};
-  const e = {MESSAGGI, SIGN_KEY: 'k'}, sent = [];
+  const {kv, map} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const id1 = await A.createMember(e, {...v, presentabile: true});
+  const id2 = await A.createMember(e, {...v, nome: 'Sara Telesca', email: 'sara@x.it', presentabile: true, linkedin: undefined});
+  map.set('ses:S1', id1);
+  // Direct API call returns 410 (both authenticated and unauthenticated)
+  const rAuth = await W.default.fetch(req('/api/area/presenta', {body: {a: id2}, cookie: 'S1'}), e, ctx);
+  assert.equal(rAuth.status, 410);
+  const rAnon = await W.default.fetch(req('/api/area/presenta', {body: {a: id2}}), e, ctx);
+  assert.equal(rAnon.status, 410);
+  // Directory HTML has no «Chiedi una presentazione», has filters, has top-right menu, and card without contacts has no contact button
+  const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S1'}), e, ctx)).text();
+  assert.doesNotMatch(html, /Chiedi una presentazione|\/api\/area\/presenta/i);
+  assert.match(html, /id="acct-btn"/); assert.match(html, /href="\/area\/profilo"/); assert.match(html, /href="\/area\/impostazioni"/);
+  assert.match(html, /id="f-q"/); assert.match(html, /id="f-anno"/); assert.match(html, /id="f-sez"/); assert.match(html, /id="f-cit"/);
+  assert.match(html, /Mi candido per il gruppo che guiderà l’associazione/);
+  assert.doesNotMatch(html, /id="prof"/); assert.doesNotMatch(html, /id="npw"/);
+  assert.match(html, new RegExp(`Diploma ${diplomaYear} · B · Ingegneria aerospaziale · Roma`));
+  // Sara's card has no contacts, so no .act block inside her card
+  const saraCard = html.match(/<li class="fig"[^>]*>[\s\S]*?Sara Telesca[\s\S]*?<\/li>/)?.[0] || '';
+  assert.ok(saraCard.length > 0);
+  assert.doesNotMatch(saraCard, /class="act"/);
+});
+
+// ---- Profilo: modular contacts save, city, validation, own-card editor ----
+await t(async () => {
+  const {kv, map} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const id = await A.createMember(e, {...v, presentabile: true});
+  map.set('ses:S1', id);
+  const profHtml = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'S1'}), e, ctx)).text();
+  assert.match(profHtml, /id="prof"/); assert.match(profHtml, /id="p-cit"/); assert.match(profHtml, /id="ct-add"/);
+  // Reject invalid contact values
+  assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {visibile: true, contatti: [{t: 'tel', v: '12', vis: true}]}, cookie: 'S1'}), e, ctx)).status, 400);
+  assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {visibile: true, contatti: [{t: 'li', v: 'https://evil.example/in/x', vis: true}]}, cookie: 'S1'}), e, ctx)).status, 400);
+  assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {visibile: true, contatti: [{t: 'tg', v: 'ab', vis: true}]}, cookie: 'S1'}), e, ctx)).status, 400);
+  // Save valid modular contacts (including Italian landline with leading zero, hidden contact, and city)
+  const rOk = await W.default.fetch(req('/api/area/profilo', {body: {
+    settore: 'Fisica', citta: 'Milano', aiuto: 'Dottorato', visibile: true,
+    contatti: [
+      {t: 'tel', v: '0971 123456', dial: '+39', vis: true},
+      {t: 'email', v: 'contatto@esempio.it', vis: false},
+      {t: 'tg', v: '@mario_fisica', vis: true},
+    ],
+  }, cookie: 'S1'}), e, ctx);
+  assert.equal(rOk.status, 200);
+  const saved = await kv.get(`m:${id}`, 'json');
+  assert.equal(saved.v.citta, 'Milano');
+  const c = A.card(saved);
+  assert.deepEqual(c.cts, [{t: 'tel', v: '+390971123456'}, {t: 'tg', v: '@mario_fisica'}]);
+  assert.equal(JSON.stringify(c).includes('contatto@esempio.it'), false);
+});
+
+// ---- Age vs school role & passage to adulthood ----
+await t(async () => {
+  const {kv, map} = mkKv(), sent = [];
+  const e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async msg => sent.push(msg)}};
+  const adultId = await A.createMember(e, {...v, nome: 'Giulia Lorusso', email: 'g@x.it', presentabile: true});
+  const st18Id = await A.createMember(e, {...stAdult, nome: 'Chiara Bruno', email: 'c18@x.it', presentabile: true});
+  const minorId = await A.createMember(e, {...stMinor, nome: 'Luca Verdi', email: 'l16@x.it'});
+  const exMinId = await A.createMember(e, {...exMinor, nome: 'Nadia Neri', email: 'n17@x.it'});
+  map.set('ses:SA', adultId); map.set('ses:S18', st18Id); map.set('ses:SM', minorId); map.set('ses:SEM', exMinId);
+
+  // Adult student sees directory and appears without fake Diploma year; can edit Profilo
+  const html18 = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S18'}), e, ctx)).text();
+  assert.match(html18, /Giulia Lorusso/); assert.match(html18, /Chiara Bruno/);
+  assert.match(html18, /Studente · sezione C · Quinto anno · Potenza/);
+  assert.doesNotMatch(html18, new RegExp(`Diploma ${studentStartYear}`));
+  assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {citta: 'Potenza', visibile: true}, cookie: 'S18'}), e, ctx)).status, 200);
+
+  // Minor student & minor ex-student NEVER see directory cards and get 403 on adult APIs
+  for (const ck of ['SM', 'SEM']) {
+    const htmlM = await (await W.default.fetch(req('/area', {method: 'GET', cookie: ck}), e, ctx)).text();
+    assert.doesNotMatch(htmlM, /Giulia Lorusso/); assert.doesNotMatch(htmlM, /id="dir-grid"/);
+    assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {visibile: true}, cookie: ck}), e, ctx)).status, 403);
+    assert.equal((await W.default.fetch(req('/api/area/collabora', {body: {come: 'ciao'}, cookie: ck}), e, ctx)).status, 403);
+  }
+
+  // Minor requests adulthood upgrade from Impostazioni -> queues founder email, does NOT self-promote
+  const impHtml = await (await W.default.fetch(req('/area/impostazioni', {method: 'GET', cookie: 'SM'}), e, ctx)).text();
+  assert.match(impHtml, /Passaggio alla maggiore età/);
+  assert.equal((await W.default.fetch(req('/api/area/maggiorenne', {body: {}, cookie: 'SM'}), e, ctx)).status, 200);
+  assert.equal(A.isAdult(await kv.get(`m:${minorId}`, 'json')), false);
+  // Founder confirms adulthood via signed /api/accesso?a=maggiorenne link -> upgrades to 18+ WITHOUT widening visibility
+  const confirmUrl = await link(e, '/api/accesso', {id: minorId, a: 'maggiorenne'});
+  const u = new URL(confirmUrl);
+  const rConfirm = await W.default.fetch(req(u.pathname + u.search, {method: 'POST'}), e, ctx);
+  assert.equal(rConfirm.status, 200);
+  const upgraded = await kv.get(`m:${minorId}`, 'json');
+  assert.equal(A.isAdult(upgraded), true);
+  assert.equal(upgraded.visibile, false);
+  const htmlAfter = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SM'}), e, ctx)).text();
+  assert.match(htmlAfter, /Giulia Lorusso/);
+
+  // Approval page (/api/esito) lets founders verify/override adulthood status before creating member
+  map.set('pending:P2', JSON.stringify({id: 'P2', at: sampleTs, v: {...stMinor, nome: 'Elena Bianchi', email: 'elena@x.it'}}));
+  const okUrl = new URL(await link(e, '/api/esito', {id: 'P2', a: 'ok'}));
+  const getEsito = await (await W.default.fetch(req(okUrl.pathname + okUrl.search, {method: 'GET'}), e, ctx)).text();
+  assert.match(getEsito, /name="maggiorenne"/);
+  const postEsito = await W.default.fetch(new Request(okUrl.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'verifica_eta=1&maggiorenne=1'}), e, ctx);
+  assert.equal(postEsito.status, 200);
+  const elenaId = await kv.get('me:elena@x.it');
+  assert.equal(A.isAdult(await kv.get(`m:${elenaId}`, 'json')), true);
+});
+
+// ---- Impostazioni: re-auth before password change/add, session revocation, logout ----
+await t(async () => {
+  const {kv} = mkKv(), e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const id = await A.createMember(e, {...v});
+  const m = await kv.get(`m:${id}`, 'json');
+  m.pw = await A.hashPassword('vecchia password 123');
+  m.keys = [{id: 'pk1', spki: Buffer.from(spki).toString('base64url'), at: sampleTs}];
+  await kv.put(`m:${id}`, JSON.stringify(m));
+
+  // Two logins create two tracked sessions
+  const l1 = await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'vecchia password 123'}, headers: {'User-Agent': 'Mozilla/5.0 (Macintosh) Chrome/130.0'}}), e, ctx);
+  const l2 = await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'vecchia password 123'}, headers: {'User-Agent': 'Mozilla/5.0 (iPhone) Safari/605.1'}}), e, ctx);
+  const s1 = cookieVal(l1), s2 = cookieVal(l2);
+  assert.ok(s1 && s2 && s1 !== s2);
+
+  // Impostazioni lists sessions & distinct exit controls
+  const imp = await (await W.default.fetch(req('/area/impostazioni', {method: 'GET', cookie: s1}), e, ctx)).text();
+  assert.match(imp, /Sessioni attive/); assert.match(imp, /Safari su iPhone/); assert.match(imp, /id="leave-ok"/);
+
+  // Password change REQUIRES re-authentication
+  assert.equal((await W.default.fetch(req('/api/area/password', {body: {pw: 'nuova password 456'}, cookie: s1}), e, ctx)).status, 403);
+  assert.equal((await W.default.fetch(req('/api/area/password', {body: {pw: 'nuova password 456', currentPw: 'sbagliata 123'}, cookie: s1}), e, ctx)).status, 403);
+  // Valid currentPw succeeds and revokes other sessions (s2) while keeping s1 alive
+  assert.equal((await W.default.fetch(req('/api/area/password', {body: {pw: 'nuova password 456', currentPw: 'vecchia password 123'}, cookie: s1}), e, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s2}), e, ctx)).headers.get('Location'), '/accedi');
+  assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s1}), e, ctx)).status, 200);
+
+  // Passkey re-authentication flow for a member with no password yet
+  const m2 = await kv.get(`m:${id}`, 'json'); delete m2.pw; await kv.put(`m:${id}`, JSON.stringify(m2));
+  assert.equal((await W.default.fetch(req('/api/area/password', {body: {pw: 'aggiunta dopo passkey'}, cookie: s1}), e, ctx)).status, 403);
+  const chRes = await (await W.default.fetch(req('/api/area/riautentica-sfida', {body: {}, cookie: s1}), e, ctx)).json();
+  const ass = await mkAssertion({challenge: chRes.c});
+  const raRes = await W.default.fetch(req('/api/area/riautentica', {body: {
+    c: chRes.c, id: 'pk1',
+    cd: Buffer.from(ass.clientDataJSON).toString('base64url'),
+    ad: Buffer.from(ass.authenticatorData).toString('base64url'),
+    sig: Buffer.from(ass.signature).toString('base64url'),
+  }, cookie: s1}), e, ctx);
+  assert.equal(raRes.status, 200);
+  assert.equal((await W.default.fetch(req('/api/area/password', {body: {pw: 'aggiunta dopo passkey'}, cookie: s1}), e, ctx)).status, 200);
+
+  // Google re-auth also works via direct area.handle with injected googleKeys
+  const m3 = await kv.get(`m:${id}`, 'json'); delete m3.pw; await kv.put(`m:${id}`, JSON.stringify(m3));
+  const deps = {readJson: async r => ({data: await r.json()}), queue: async () => {}, mails, link, googleKeys: async () => [gjwk]};
+  const gTok = await mkGoogleTok();
+  const rGa = await A.handle(req('/api/area/riautentica', {body: {credential: gTok}, cookie: s1}), e, ctx, new URL('https://alumnigalileipz.org/api/area/riautentica'), deps);
+  assert.equal(rGa.status, 200);
+  const rPwG = await A.handle(req('/api/area/password', {body: {pw: 'aggiunta dopo google'}, cookie: s1}), e, ctx, new URL('https://alumnigalileipz.org/api/area/password'), deps);
+  assert.equal(rPwG.status, 200);
+
+  // Passkey removal requires re-auth and cannot remove the last login method when Google/pw absent
+  const noG = {...e, GOOGLE_CLIENT_ID: ''};
+  assert.equal((await W.default.fetch(req('/api/area/chiave/rimuovi', {body: {id: 'pk1'}, cookie: s1}), noG, ctx)).status, 403);
+  assert.equal((await W.default.fetch(req('/api/area/riautentica', {body: {currentPw: 'aggiunta dopo google'}, cookie: s1}), noG, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/api/area/chiave/rimuovi', {body: {id: 'pk1'}, cookie: s1}), noG, ctx)).status, 200);
+  assert.equal((await kv.get(`m:${id}`, 'json')).keys.length, 0);
+
+  // Manual session revocation & logout
+  const l3 = await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'aggiunta dopo google'}}), e, ctx);
+  const s3 = cookieVal(l3);
+  assert.equal((await W.default.fetch(req('/api/area/sessioni/revoca', {body: {altre: true}, cookie: s1}), e, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s3}), e, ctx)).headers.get('Location'), '/accedi');
+  const out = await W.default.fetch(req('/esci', {method: 'POST', cookie: s1}), e, ctx);
+  assert.equal(out.status, 303);
+  assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s1}), e, ctx)).headers.get('Location'), '/accedi');
+});
+
+// ---- forgotten access ----
+await t(async () => {
+  const {kv} = mkKv(), e = {MESSAGGI: kv, SIGN_KEY: 'k'}, sent = [];
   const id = await A.createMember(e, {...v});
   const deps = {readJson: async r => ({data: await r.json()}), queue: async (_e, _c, m) => sent.push(m), mails, link};
   const ask = email => A.handle(new Request('https://alumnigalileipz.org/api/chiave/aiuto', {method: 'POST', body: JSON.stringify({email})}), e, {}, new URL('https://alumnigalileipz.org/api/chiave/aiuto'), deps);
@@ -123,159 +412,138 @@ await t(async () => {
   assert.match(sent[0].subject, /^Accesso: Mario Rossi/); assert.match(sent[0].text, new RegExp(`/api/accesso\\?id=${id}&a=nuovo&s=`)); assert.equal(sent[0].replyTo, 'm@x.it');
   await ask('m@x.it'); assert.equal(sent.length, 1);
 });
-// founders' dashboard: only a member marked fondatore sees it; it lists pending requests with signed Approva links
+
+// ---- founders' dashboard (synthetic identities only) ----
 await t(async () => {
-  const kv = new Map(), MESSAGGI = {get: async (k, type) => { const x = kv.get(k); return x == null ? null : type === 'json' ? JSON.parse(x) : x; }, put: async (k, x) => { kv.set(k, x); }, delete: async k => { kv.delete(k); }, list: async ({prefix}) => ({keys: [...kv.keys()].filter(k => k.startsWith(prefix)).map(name => ({name})), list_complete: true})};
-  const e = {MESSAGGI, SIGN_KEY: 'k'}, deps = {readJson: async () => ({}), queue: async () => {}, mails, link};
-  const a = await A.createMember(e, {...v}), f = await A.createMember(e, {...v, email: 'f@x.it', nome: 'Vito Moliterni', fondatore: true});
-  kv.set('pending:P1', JSON.stringify({id: 'P1', at: '2026-12-03T10:00:00Z', v: {...v, nome: 'Anna Neri'}}));
-  kv.set('ses:SA', a); kv.set('ses:SF', f);
+  const {kv, map} = mkKv(), e = {MESSAGGI: kv, SIGN_KEY: 'k'}, deps = {readJson: async () => ({}), queue: async () => {}, mails, link};
+  const a = await A.createMember(e, {...v}), f = await A.createMember(e, {...v, email: 'f@x.it', nome: 'Paolo Verdi', fondatore: true});
+  const stId = await A.createMember(e, {...stMinor, email: 's@x.it', nome: 'Giulia Neri'});
+  map.set('pending:P1', JSON.stringify({id: 'P1', at: sampleTs, v: {...v, nome: 'Anna Neri'}}));
+  map.set('ses:SA', a); map.set('ses:SF', f);
   const get = c => A.handle(new Request('https://alumnigalileipz.org/fondatori', {headers: {Cookie: 'ag_s=' + c}}), e, {}, new URL('https://alumnigalileipz.org/fondatori'), deps);
   assert.equal((await get('SA')).headers.get('Location'), '/area');
   assert.equal((await get('nessuna')).headers.get('Location'), '/accedi');
   const html = await (await get('SF')).text();
-  assert.match(html, /Richieste da decidere/); assert.match(html, /Anna Neri/); assert.match(html, /\/api\/esito\?id=P1&amp;a=ok&amp;s=/);
+  assert.match(html, /Richieste da decidere/); assert.match(html, /Anna Neri/);
+  assert.match(html, /\/api\/esito\?id=P1&amp;a=ok&amp;s=/);
+  assert.match(html, new RegExp(`/api/accesso\\?id=${stId}&amp;a=maggiorenne&amp;s=`));
 });
 
-// rate limiting and daily KV write budget guard
-{
-  const mkKv = () => {
-    const map = new Map(); let puts = 0;
-    const kv = {get: async (k, type) => { const x = map.get(k); return x == null ? null : type === 'json' ? JSON.parse(x) : x; },
-      put: async (k, x) => { puts++; map.set(k, x); }, delete: async k => { map.delete(k); },
-      list: async ({prefix = ''} = {}) => ({keys: [...map.keys()].filter(k => k.startsWith(prefix)).map(name => ({name})), list_complete: true})};
-    return {kv, map, puts: () => puts};
-  };
-  const mkLim = max => { const hits = new Map(); return {hits, limit: async ({key}) => { const c = (hits.get(key) || 0) + 1; hits.set(key, c); return {success: c <= max}; }}; };
-  const ctx = {waitUntil: () => {}};
-  const req = (path, {method = 'POST', body, ip = '1.2.3.4', cookie} = {}) => new Request('https://alumnigalileipz.org' + path, {method,
-    headers: {'CF-Connecting-IP': ip, ...(method === 'POST' && body !== undefined ? {Origin: 'https://alumnigalileipz.org', 'Content-Type': 'application/json'} : {}), ...(cookie ? {Cookie: 'ag_s=' + cookie} : {})},
-    ...(body !== undefined ? {body: JSON.stringify(body)} : {})});
-  const today = () => `quota:${new Date().toISOString().slice(0, 10)}`;
+// ---- rate limiting and daily KV write budget guard ----
+await t(async () => {
+  const {kv, puts} = mkKv(), lim = mkLim(5);
+  const e = {...env, MESSAGGI: kv, MAIL: {send: async () => {}}, LIMITER: lim};
+  for (let i = 0; i < 5; i++) assert.equal((await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx)).status, 200);
+  const before = puts();
+  const r6 = await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx);
+  assert.equal(r6.status, 429); assert.deepEqual(await r6.json(), {ok: false, error: 'troppe'}); assert.equal(puts(), before);
+  assert.equal((await W.default.fetch(req('/api/iscrizione', {body: ok, ip: '5.6.7.8'}), e, ctx)).status, 200);
+  assert.equal(lim.hits.get('1.2.3.4'), 6); assert.equal(lim.hits.get('5.6.7.8'), 1);
+});
 
-  // public forms: LIMITER 5/min per IP, keyed on CF-Connecting-IP
-  await t(async () => {
-    const {kv, puts} = mkKv(), lim = mkLim(5);
-    const e = {...env, MESSAGGI: kv, MAIL: {send: async () => {}}, LIMITER: lim};
-    for (let i = 0; i < 5; i++) assert.equal((await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx)).status, 200);
-    const before = puts();
-    const r6 = await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx);
-    assert.equal(r6.status, 429); assert.deepEqual(await r6.json(), {ok: false, error: 'troppe'}); assert.equal(puts(), before);
-    assert.equal((await W.default.fetch(req('/api/iscrizione', {body: ok, ip: '5.6.7.8'}), e, ctx)).status, 200);
-    assert.equal(lim.hits.get('1.2.3.4'), 6); assert.equal(lim.hits.get('5.6.7.8'), 1);
-  });
-  await t(async () => {
-    const {kv, puts} = mkKv(), e = {...env, AREA: '0', MESSAGGI: kv, LIMITER: mkLim(0)};
-    const r1 = await W.default.fetch(req('/api/segnalazione', {body: {messaggio: 'un messaggio valido'}}), e, ctx);
-    const r2 = await W.default.fetch(req('/api/collabora', {body: {nome: 'Anna Neri', email: 'a@x.it'}}), e, ctx);
-    assert.equal(r1.status, 429); assert.equal((await r1.json()).error, 'troppe');
-    assert.equal(r2.status, 429); assert.equal((await r2.json()).error, 'troppe');
-    assert.equal(puts(), 0);
-  });
+await t(async () => {
+  const {kv, puts} = mkKv(), e = {...env, AREA: '0', MESSAGGI: kv, LIMITER: mkLim(0)};
+  const r1 = await W.default.fetch(req('/api/segnalazione', {body: {messaggio: 'un messaggio valido'}}), e, ctx);
+  const r2 = await W.default.fetch(req('/api/collabora', {body: {nome: 'Anna Neri', email: 'a@x.it'}}), e, ctx);
+  assert.equal(r1.status, 429); assert.equal((await r1.json()).error, 'troppe');
+  assert.equal(r2.status, 429); assert.equal((await r2.json()).error, 'troppe');
+  assert.equal(puts(), 0);
+});
 
-  // auth and invite-activation endpoints: all use LIMITER (JSON 429 on /api/chiave/*, HTML 429 on /attiva)
-  await t(async () => {
-    const {kv} = mkKv(), e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', MESSAGGI: kv, LIMITER: mkLim(0), AREA_LIMITER: mkLim(30)};
-    for (const p of ['/api/chiave/inizio', '/api/chiave/fine', '/api/chiave/password', '/api/chiave/entra-password', '/api/chiave/google', '/api/chiave/aiuto', '/api/chiave/sfida', '/api/chiave/entra']) {
-      const r = await W.default.fetch(req(p, {body: {}}), e, ctx);
-      assert.equal(r.status, 429, p); assert.deepEqual(await r.json(), {ok: false, error: 'troppe'});
-    }
-    const r = await W.default.fetch(req('/attiva?t=abc', {method: 'GET'}), e, ctx);
-    assert.equal(r.status, 429); assert.match(r.headers.get('Content-Type'), /text\/html/); assert.match(await r.text(), /Troppi tentativi/);
-  });
+await t(async () => {
+  const {kv} = mkKv(), e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', MESSAGGI: kv, LIMITER: mkLim(0), AREA_LIMITER: mkLim(30)};
+  for (const p of ['/api/chiave/inizio', '/api/chiave/fine', '/api/chiave/password', '/api/chiave/entra-password', '/api/chiave/google', '/api/chiave/aiuto', '/api/chiave/sfida', '/api/chiave/entra']) {
+    const r = await W.default.fetch(req(p, {body: {}}), e, ctx);
+    assert.equal(r.status, 429, p); assert.deepEqual(await r.json(), {ok: false, error: 'troppe'});
+  }
+  const r = await W.default.fetch(req('/attiva?t=abc', {method: 'GET'}), e, ctx);
+  assert.equal(r.status, 429); assert.match(r.headers.get('Content-Type'), /text\/html/); assert.match(await r.text(), /Troppi tentativi/);
+});
 
-  // signed-in area writes use AREA_LIMITER (independent of LIMITER)
-  await t(async () => {
-    const {kv, map} = mkKv();
-    const id = await A.createMember({MESSAGGI: kv}, {...v});
-    map.set('ses:S1', id);
-    const blocked = {...env, AREA: '1', MESSAGGI: kv, LIMITER: mkLim(5), AREA_LIMITER: mkLim(0)};
-    for (const p of ['/api/area/password', '/api/area/cancella', '/api/area/profilo', '/api/area/presenta', '/api/area/collabora']) {
-      const r = await W.default.fetch(req(p, {body: {}, cookie: 'S1'}), blocked, ctx);
-      assert.equal(r.status, 429, p); assert.deepEqual(await r.json(), {ok: false, error: 'troppe'});
-    }
-    // exhausted LIMITER does not block signed-in area writes
-    const openArea = {...env, AREA: '1', MESSAGGI: kv, LIMITER: mkLim(0), AREA_LIMITER: mkLim(30)};
-    assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {settore: 'Fisica', visibile: true}, cookie: 'S1'}), openArea, ctx)).status, 200);
-  });
+await t(async () => {
+  const {kv, map} = mkKv();
+  const id = await A.createMember({MESSAGGI: kv}, {...v});
+  map.set('ses:S1', id);
+  const blocked = {...env, AREA: '1', MESSAGGI: kv, LIMITER: mkLim(5), AREA_LIMITER: mkLim(0)};
+  for (const p of ['/api/area/password', '/api/area/cancella', '/api/area/profilo', '/api/area/collabora', '/api/area/riautentica', '/api/area/sessioni/revoca', '/api/area/maggiorenne']) {
+    const r = await W.default.fetch(req(p, {body: {}, cookie: 'S1'}), blocked, ctx);
+    assert.equal(r.status, 429, p); assert.deepEqual(await r.json(), {ok: false, error: 'troppe'});
+  }
+  const openArea = {...env, AREA: '1', MESSAGGI: kv, LIMITER: mkLim(0), AREA_LIMITER: mkLim(30)};
+  assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {settore: 'Fisica', visibile: true}, cookie: 'S1'}), openArea, ctx)).status, 200);
+});
 
-  // HTML endpoints using AREA_LIMITER: /accedi, /esci, /api/esito, /api/accesso
-  await t(async () => {
-    const {kv, map} = mkKv();
-    map.set('ses:S1', 'm1');
-    const e = {...env, AREA: '1', MESSAGGI: kv, LIMITER: mkLim(5), AREA_LIMITER: mkLim(0)};
-    for (const [p, m] of [['/accedi', 'GET'], ['/esci', 'POST'], ['/api/esito?id=x&a=ok&s=0', 'POST'], ['/api/accesso?id=x&a=nuovo&s=0', 'POST']]) {
-      const r = await W.default.fetch(req(p, {method: m, cookie: 'S1'}), e, ctx);
-      assert.equal(r.status, 429, `${m} ${p}`); assert.match(r.headers.get('Content-Type'), /text\/html/);
-    }
-    assert.equal(map.get('ses:S1'), 'm1');  // rate-limited /esci did not delete session
-  });
+await t(async () => {
+  const {kv, map} = mkKv();
+  map.set('ses:S1', 'm1');
+  const e = {...env, AREA: '1', MESSAGGI: kv, LIMITER: mkLim(5), AREA_LIMITER: mkLim(0)};
+  for (const [p, m] of [['/accedi', 'GET'], ['/esci', 'POST'], ['/api/esito?id=x&a=ok&s=0', 'POST'], ['/api/accesso?id=x&a=nuovo&s=0', 'POST']]) {
+    const r = await W.default.fetch(req(p, {method: m, cookie: 'S1'}), e, ctx);
+    assert.equal(r.status, 429, `${m} ${p}`); assert.match(r.headers.get('Content-Type'), /text\/html/);
+  }
+  assert.equal(map.get('ses:S1'), 'm1');
+});
 
-  // kvBudget: daily UTC key, refuses above KV_BUDGET, resets next day
-  await t(async () => {
-    const {kv, map} = mkKv(), e = {MESSAGGI: kv};
-    const d1 = new Date(Date.UTC(2030, 0, 1, 12)), d2 = new Date(Date.UTC(2030, 0, 2, 0, 1)), k1 = `quota:${d1.toISOString().slice(0, 10)}`;
-    const b1 = await W.kvBudget(e, 3, d1); assert.equal(b1.ok, true); await b1.commit();
-    assert.equal(map.get(k1), '3');
-    map.set(k1, String(W.kvBudgetMax() - 2));
-    const b2 = await W.kvBudget(e, 3, d1); assert.equal(b2.ok, false); assert.equal(b2.error.status, 503);
-    assert.deepEqual(await b2.error.json(), {ok: false, error: 'limite'});
-    assert.equal((await W.kvBudget(e, 3, d2)).ok, true);
-  });
+await t(async () => {
+  const {kv, map} = mkKv(), e = {MESSAGGI: kv};
+  const d1 = new Date(now.getTime() + 86400 * 1000), d2 = new Date(d1.getTime() + 86400 * 1000), k1 = `quota:${d1.toISOString().slice(0, 10)}`;
+  const b1 = await W.kvBudget(e, 3, d1); assert.equal(b1.ok, true); await b1.commit();
+  assert.equal(map.get(k1), '3');
+  map.set(k1, String(W.kvBudgetMax() - 2));
+  const b2 = await W.kvBudget(e, 3, d1); assert.equal(b2.ok, false); assert.equal(b2.error.status, 503);
+  assert.deepEqual(await b2.error.json(), {ok: false, error: 'limite'});
+  assert.equal((await W.kvBudget(e, 3, d2)).ok, true);
+});
 
-  // daily KV budget on /api/iscrizione: honeypot/invalid write nothing, accepted adds 3, refused at threshold writes nothing
-  await t(async () => {
-    const {kv, map, puts} = mkKv(), e = {...env, MESSAGGI: kv, MAIL: {send: async () => {}}};
-    assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {...ok, sito_web: 'http://spam'}}), e, ctx)).status, 200);
-    assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {nome: 'No'}}), e, ctx)).status, 400);
-    assert.equal(puts(), 0);
-    assert.equal((await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx)).status, 200);
-    assert.equal(map.get(today()), '3'); assert.equal(puts(), 3);
-    map.set(today(), String(W.kvBudgetMax() - 2)); const before = puts();
-    const r = await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx);
-    assert.equal(r.status, 503); assert.deepEqual(await r.json(), {ok: false, error: 'limite'}); assert.equal(puts(), before);
-  });
+await t(async () => {
+  const {kv, map, puts} = mkKv(), e = {...env, MESSAGGI: kv, MAIL: {send: async () => {}}};
+  assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {...ok, sito_web: 'http://spam'}}), e, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {nome: 'No'}}), e, ctx)).status, 400);
+  assert.equal(puts(), 0);
+  assert.equal((await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx)).status, 200);
+  assert.equal(map.get(today()), '3'); assert.equal(puts(), 3);
+  map.set(today(), String(W.kvBudgetMax() - 2)); const before = puts();
+  const r = await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx);
+  assert.equal(r.status, 503); assert.deepEqual(await r.json(), {ok: false, error: 'limite'}); assert.equal(puts(), before);
+});
 
-  // daily KV budget on /api/segnalazione and public /api/collabora
-  await t(async () => {
-    const {kv, map, puts} = mkKv(), e = {...env, AREA: '0', MESSAGGI: kv, MAIL: {send: async () => {}}};
-    assert.equal((await W.default.fetch(req('/api/segnalazione', {body: {messaggio: 'un messaggio abbastanza lungo'}}), e, ctx)).status, 200);
-    assert.equal(map.get(today()), '2');
-    assert.equal((await W.default.fetch(req('/api/collabora', {body: {nome: 'Anna Neri', email: 'a@x.it'}}), e, ctx)).status, 200);
-    assert.equal(map.get(today()), '4');
-    map.set(today(), String(W.kvBudgetMax() - 1)); const before = puts();
-    assert.equal((await W.default.fetch(req('/api/segnalazione', {body: {messaggio: 'un messaggio abbastanza lungo'}}), e, ctx)).status, 503);
-    assert.equal((await W.default.fetch(req('/api/collabora', {body: {nome: 'Anna Neri', email: 'a@x.it'}}), e, ctx)).status, 503);
-    assert.equal(puts(), before);
-  });
+await t(async () => {
+  const {kv, map, puts} = mkKv(), e = {...env, AREA: '0', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  assert.equal((await W.default.fetch(req('/api/segnalazione', {body: {messaggio: 'un messaggio abbastanza lungo'}}), e, ctx)).status, 200);
+  assert.equal(map.get(today()), '2');
+  assert.equal((await W.default.fetch(req('/api/collabora', {body: {nome: 'Anna Neri', email: 'a@x.it'}}), e, ctx)).status, 200);
+  assert.equal(map.get(today()), '4');
+  map.set(today(), String(W.kvBudgetMax() - 1)); const before = puts();
+  assert.equal((await W.default.fetch(req('/api/segnalazione', {body: {messaggio: 'un messaggio abbastanza lungo'}}), e, ctx)).status, 503);
+  assert.equal((await W.default.fetch(req('/api/collabora', {body: {nome: 'Anna Neri', email: 'a@x.it'}}), e, ctx)).status, 503);
+  assert.equal(puts(), before);
+});
 
-  // daily KV budget on /api/chiave/aiuto: unknown email writes nothing, real member adds 3 once/hour, budget exhaustion hides membership
-  await t(async () => {
-    const {kv, map, puts} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
-    await A.createMember(e, {...v});
-    const p0 = puts();
-    assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'nessuno@x.it'}}), e, ctx)).status, 200);
-    assert.equal(puts(), p0); assert.equal(map.get(today()), undefined);
-    assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'm@x.it'}}), e, ctx)).status, 200);
-    assert.equal(map.get(today()), '3'); assert.equal(puts(), p0 + 3);
-    const p1 = puts();
-    assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'm@x.it'}}), e, ctx)).status, 200);
-    assert.equal(puts(), p1);  // hourly cooldown: no extra writes
-    map.set(today(), String(W.kvBudgetMax()));
-    assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'nessuno@x.it'}}), e, ctx)).status, 503);
-    assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'm@x.it'}}), e, ctx)).status, 503);
-    assert.equal(puts(), p1);
-  });
+await t(async () => {
+  const {kv, map, puts} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  await A.createMember(e, {...v});
+  const p0 = puts();
+  assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'nessuno@x.it'}}), e, ctx)).status, 200);
+  assert.equal(puts(), p0); assert.equal(map.get(today()), undefined);
+  assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'm@x.it'}}), e, ctx)).status, 200);
+  assert.equal(map.get(today()), '3'); assert.equal(puts(), p0 + 3);
+  const p1 = puts();
+  assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'm@x.it'}}), e, ctx)).status, 200);
+  assert.equal(puts(), p1);
+  map.set(today(), String(W.kvBudgetMax()));
+  assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'nessuno@x.it'}}), e, ctx)).status, 503);
+  assert.equal((await W.default.fetch(req('/api/chiave/aiuto', {body: {email: 'm@x.it'}}), e, ctx)).status, 503);
+  assert.equal(puts(), p1);
+});
 
-  // real signed-in members and logins are NOT blocked when anonymous KV budget is full
-  await t(async () => {
-    const {kv, map} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
-    const id = await A.createMember(e, {...v});
-    const m = await kv.get(`m:${id}`, 'json'); m.pw = await A.hashPassword('password lunghissima'); await kv.put(`m:${id}`, JSON.stringify(m));
-    map.set('ses:S1', id); map.set(today(), String(W.kvBudgetMax()));
-    assert.equal((await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password lunghissima'}}), e, ctx)).status, 200);
-    assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {settore: 'Storia', visibile: true}, cookie: 'S1'}), e, ctx)).status, 200);
-    assert.equal((await W.default.fetch(req('/api/area/cancella', {body: {}, cookie: 'S1'}), e, ctx)).status, 200);
-  });
-}
+await t(async () => {
+  const {kv, map} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const id = await A.createMember(e, {...v});
+  const m = await kv.get(`m:${id}`, 'json'); m.pw = await A.hashPassword('password lunghissima'); await kv.put(`m:${id}`, JSON.stringify(m));
+  map.set('ses:S1', id); map.set(today(), String(W.kvBudgetMax()));
+  assert.equal((await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password lunghissima'}}), e, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {settore: 'Storia', visibile: true}, cookie: 'S1'}), e, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/api/area/cancella', {body: {}, cookie: 'S1'}), e, ctx)).status, 200);
+});
+
 console.log(`${n} checks pass`);

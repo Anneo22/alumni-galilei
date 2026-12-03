@@ -6,6 +6,7 @@
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const when = iso => new Date(iso).toLocaleString('it-IT', {timeZone: 'Europe/Rome', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
 const RUOLO = {ex: 'Ex studente', studente: 'Studente'};
+const isAdult = m => Boolean(m && m.v && (typeof m.maggiorenne === 'boolean' ? m.maggiorenne : typeof m.v.maggiorenne === 'boolean' ? m.v.maggiorenne : m.v.ruolo === 'ex'));
 
 async function all(env, prefix, json = true) {
   const out = []; let cursor;
@@ -19,7 +20,11 @@ export async function data(env, link) {
   pending.sort((a, b) => a.at.localeCompare(b.at));
   members.sort((a, b) => (b.dal || '').localeCompare(a.dal || ''));
   for (const p of pending) { p.ok = await link(env, '/api/esito', {id: p.id, a: 'ok'}); p.no = await link(env, '/api/esito', {id: p.id, a: 'no'}); }
-  for (const m of members) { m.nuovo = await link(env, '/api/accesso', {id: m.id, a: 'nuovo'}); m.revoca = await link(env, '/api/accesso', {id: m.id, a: 'revoca'}); }
+  for (const m of members) {
+    m.nuovo = await link(env, '/api/accesso', {id: m.id, a: 'nuovo'});
+    m.revoca = await link(env, '/api/accesso', {id: m.id, a: 'revoca'});
+    if (!isAdult(m)) m.maggiorenneLink = await link(env, '/api/accesso', {id: m.id, a: 'maggiorenne'});
+  }
   return {pending, members, outbox: outbox.length};
 }
 
@@ -35,10 +40,10 @@ export function page({pending, members, outbox}, me, env) {
       pending.length ? `<ul class="rows">${pending.map(p => row(esc(p.v.nome), `${RUOLO[p.v.ruolo]} · ${esc(p.v.anno)} ${esc(p.v.sezione)} · ${esc(p.v.email)} · ${esc(when(p.at))}`, `<a class="b" href="${esc(p.ok)}">Approva</a><a class="b ghost" href="${esc(p.no)}">Rifiuta</a>`)).join('')}</ul><p class="q">Prima di approvare controllate che abbia frequentato il Galilei. Senza decisione una richiesta si cancella da sola dopo 60 giorni.</p>` : '<p class="q">Quando arriva una richiesta la trovate qui e nella casella dell’associazione.</p>', pending.length ? ' hot' : ''),
     tile('iscritti', 'Iscritti', members.length,
       `<div class="kpi"><div><b>${ex.length}</b><span>ex studenti</span></div><div><b>${st.length}</b><span>studenti</span></div><div><b>${attivi}</b><span>hanno attivato l’accesso</span></div><div><b>${visibili}</b><span>schede visibili</span></div></div>`,
-      `<ul class="rows">${members.map(m => row(esc(m.v.nome) + (m.v.fondatore ? ' <em>fondatore</em>' : ''), `${RUOLO[m.v.ruolo]}${m.v.anno ? ' · ' + esc(m.v.anno) : ''} · ${esc(m.v.email)} · ${m.keys.length || m.pw ? 'accesso attivo' : 'link non ancora usato'}`, `<a class="b ghost" href="${esc(m.nuovo)}">Nuovo link</a>${m.id === me.id ? '' : `<a class="b ghost" href="${esc(m.revoca)}">Togli l’accesso</a>`}`)).join('')}</ul>`),
+      `<ul class="rows">${members.map(m => row(esc(m.v.nome) + (m.v.fondatore ? ' <em>fondatore</em>' : ''), `${RUOLO[m.v.ruolo]} · ${isAdult(m) ? '18+' : 'minorenne'}${m.v.anno ? ' · ' + esc(m.v.anno) : ''} · ${esc(m.v.email)} · ${m.keys.length || m.pw ? 'accesso attivo' : 'link non ancora usato'}`, `${m.maggiorenneLink ? `<a class="b ghost" href="${esc(m.maggiorenneLink)}">Conferma 18+</a>` : ''}<a class="b ghost" href="${esc(m.nuovo)}">Nuovo link</a>${m.id === me.id ? '' : `<a class="b ghost" href="${esc(m.revoca)}">Togli l’accesso</a>`}`)).join('')}</ul>`),
     tile('posta', 'Email in uscita', outbox,
       outbox ? `<p>${outbox} email non ancora consegnate alla casella: il server riprova ogni ora per 7 giorni.</p>` : '<p>Tutte le email del sito sono arrivate alla casella.</p>',
-      '<p class="q">Le email del sito (richieste, presentazioni, Collabora, segnalazioni, accessi dimenticati) vanno solo alla casella dell’associazione. Se un numero qui resta alto per ore, il recapito si è bloccato.</p>', outbox ? ' hot' : ''),
+      '<p class="q">Le email del sito (richieste, Collabora, segnalazioni, passaggi ai 18 anni, accessi dimenticati) vanno solo alla casella dell’associazione. Se un numero qui resta alto per ore, il recapito si è bloccato.</p>', outbox ? ' hot' : ''),
     tile('canali', 'Canali', '',
       '<p>Community WhatsApp per tutti dai 14 anni, Telegram per i maggiorenni, Instagram pubblico.</p>',
       `<ul class="rows">${[

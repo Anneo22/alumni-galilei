@@ -27,6 +27,8 @@ const str = (v, max) => String(v ?? '').trim().slice(0, max + 1);
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const LINKEDIN = /^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[A-Za-z0-9\-_%]+\/?$/;
 
+export const isAdultV = v => Boolean(v && (typeof v.maggiorenne === 'boolean' ? v.maggiorenne : v.ruolo === 'ex'));
+
 export function validate(d, now = new Date()) {
   const errors = [];
   if (typeof d !== 'object' || d === null) return ['body'];
@@ -39,22 +41,25 @@ export function validate(d, now = new Date()) {
   if (!/^\d{4}$/.test(anno) || y < lo || y > hi) errors.push('anno');
   if (!/^[A-Z]{1,2}$/.test(sezione)) errors.push('sezione');
   if (email.length > 200 || !EMAIL.test(email)) errors.push('email');
-  if (ruolo === 'studente' && d.almeno14 !== true) errors.push('almeno14');  // art. 2-quinquies Codice privacy
+  const maggiorenne = ruolo === 'studente' ? d.maggiorenne === true : d.maggiorenne !== false;
+  if (ruolo === 'studente' && d.almeno14 !== true && !maggiorenne) errors.push('almeno14');  // art. 2-quinquies Codice privacy
   if (d.informativa !== true) errors.push('informativa');
   if (d.regole !== true) errors.push('regole');
   const profilo = {};
-  if (ruolo === 'ex') {  // optional profile, adults only
-    const settore = str(d.settore, 120), aiuto = str(d.aiuto, 600), linkedin = str(d.linkedin, 200);
+  if (maggiorenne) {  // optional profile, verified adults only
+    const settore = str(d.settore, 120), citta = str(d.citta, 60), aiuto = str(d.aiuto, 600), linkedin = str(d.linkedin, 200);
     if (settore.length > 120) errors.push('settore');
+    if (citta.length > 60) errors.push('citta');
     if (aiuto.length > 600) errors.push('aiuto');
     if (linkedin && !LINKEDIN.test(linkedin)) errors.push('linkedin');
     if (settore) profilo.settore = settore;
+    if (citta) profilo.citta = citta;
     if (aiuto) profilo.aiuto = aiuto;
     if (linkedin) profilo.linkedin = linkedin;
     if (d.presentabile === true) profilo.presentabile = true;
   }
   if (errors.length) return errors;
-  return {ruolo, nome, anno: y, sezione, email: email.toLowerCase(), aggiornamenti: d.aggiornamenti === true, ...profilo};
+  return {ruolo, maggiorenne, nome, anno: y, sezione, email: email.toLowerCase(), aggiornamenti: d.aggiornamenti === true, ...profilo};
 }
 
 export function validateSegnalazione(d) {
@@ -103,21 +108,25 @@ const FIRMA = '\n\nEmanuele e Vito\nAlumni Galilei · Potenza\nalumnigalileipz.o
 const annoLabel = v => v.ruolo === 'studente' ? 'Ha iniziato nel' : 'Diploma';
 
 export function profileRows(v) {
+  const adult = isAdultV(v);
   return [
     ['Email', v.email],
-    v.ruolo === 'studente' ? ['Età', 'almeno 14 anni (dichiarato): notizie, inviti e community WhatsApp; niente Telegram, schede o presentazioni'] : null,
+    ['Età', adult
+      ? (v.ruolo === 'studente' ? 'maggiorenne (dichiarato): verificare 18+ per directory e Telegram' : 'maggiorenne')
+      : 'almeno 14 anni, minorenne (dichiarato): notizie, inviti e community WhatsApp; niente Telegram o directory adulti'],
     ['Aggiornamenti', v.aggiornamenti ? 'sì' : 'no'],
     v.settore ? ['Di cosa si occupa', v.settore] : null,
+    v.citta ? ['Città o area', v.citta] : null,
     v.aiuto ? ['Come può aiutare', v.aiuto] : null,
     v.linkedin ? ['LinkedIn', v.linkedin] : null,
-    v.ruolo === 'ex' ? ['Presentabile', v.presentabile ? 'sì, chiedendogli prima di dare il contatto' : 'no'] : null,
+    adult ? ['Scheda visibile', v.presentabile ? 'sì, nell’area riservata' : 'no'] : null,
   ].filter(Boolean);
 }
 
 // Telegram: with the association bot set up (TELEGRAM_BOT_TOKEN secret, TELEGRAM_CHAT_ID var; the bot is a group admin
-// allowed to invite), approving an adult creates a personal invite link for one person only, valid 30 days.
+// allowed to invite), approving a verified adult creates a personal invite link for one person only, valid 30 days.
 export async function telegramInvite(env, v, fetcher = fetch) {
-  if (v.ruolo !== 'ex' || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return '';
+  if (!isAdultV(v) || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return '';
   try {
     const r = await fetcher(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/createChatInviteLink`, {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({chat_id: env.TELEGRAM_CHAT_ID, name: v.nome.slice(0, 32), member_limit: 1, expire_date: Math.floor(Date.now() / 1000) + 30 * DAY})});
@@ -127,12 +136,13 @@ export async function telegramInvite(env, v, fetcher = fetch) {
 
 // The ready-written messages the founders send themselves, from the association inbox.
 export function welcome(v, env, invito, telegram = '') {
+  const adult = isAdultV(v);
   const tg = telegram || env.TELEGRAM_URL;
   const gruppi = [env.WHATSAPP_URL && `WhatsApp: ${env.WHATSAPP_URL}`, tg && `Telegram: ${tg}${telegram ? ' (link personale, vale per una persona)' : ''}`].filter(Boolean);
-  // WhatsApp is the whole network's community, students from 14 included; Telegram stays adults only (its EU minimum age is 18).
+  // WhatsApp is the whole network's community from age 14; Telegram stays adults only (its EU minimum age is 18).
   const numero = '\nNel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono.';
-  const dentro = v.ruolo === 'studente'
-    ? `Da studente riceverai da noi notizie e inviti alle iniziative.${env.WHATSAPP_URL ? `\n\nEcco la community WhatsApp della rete, aperta a tutti dai 14 anni: ${env.WHATSAPP_URL}${numero}\nPrima di entrare leggi le regole: ${SITE}/regole` : ''}`
+  const dentro = !adult
+    ? `Riceverai da noi notizie e inviti alle iniziative.${env.WHATSAPP_URL ? `\n\nEcco la community WhatsApp della rete, aperta a tutti dai 14 anni: ${env.WHATSAPP_URL}${numero}\nPrima di entrare leggi le regole: ${SITE}/regole` : ''}`
     : gruppi.length ? `Ecco i gruppi della rete:\n${gruppi.join('\n')}\n\nPrima di entrare leggi le regole: ${SITE}/regole` : `Ti mandiamo il link dei gruppi appena aprono.`;
   return {to: v.email, subject: 'Benvenuto nella rete del Galilei',
     body: `Ciao ${first(v.nome)},\n\nla tua iscrizione è confermata. ${dentro}${invito ? `\n\nEntra nell’area riservata da qui: ${invito}\nIl link vale una volta sola, per 30 giorni: ti chiede di creare una chiave d’accesso (impronta, viso o codice del telefono) o una password. Poi entri sempre da ${SITE}/accedi` : ''}\n\nSe vuoi uscire dalla rete o cancellare i tuoi dati, rispondi a questa email.${FIRMA}`};
@@ -200,12 +210,11 @@ export const mails = {
     return {subject: `Uscita: ${v.nome}`, replyTo: v.email, text: `${title}\n${v.email}\n\n${foot}`,
       html: letter({title, preview: 'Ha lasciato la rete dall’area riservata.', lead: v.email, foot})};
   },
-  presentazione: (a, b, at) => {
-    const title = `${a.nome} vorrebbe conoscere ${b.nome}`, lead = `${a.email} · Diploma ${a.anno} · ${a.sezione}`;
-    const foot = `Arrivata il ${when(at)} dall’area riservata. Chiedete prima a ${first(b.nome)} se è d’accordo, poi presentateli. Rispondi a questa email per scrivere a ${first(a.nome)}.`;
-    return {subject: `Presentazione: ${a.nome} → ${b.nome}`, replyTo: a.email,
-      text: `${title}\n${lead}\n\n${b.nome}: ${b.email}\n\n${foot}`,
-      html: letter({title, preview: `Richiesta di presentazione dall’area riservata.`, lead, rows: [['Chi chiede', `${a.nome}${a.settore ? ', ' + a.settore : ''}`], ['Chi vorrebbe conoscere', `${b.nome}${b.settore ? ', ' + b.settore : ''}`], ['Email di ' + first(b.nome), b.email]], foot})};
+  maggiorenne: (v, at, conferma) => {
+    const title = `${v.nome} chiede l’accesso maggiorenni`, lead = `${RUOLO[v.ruolo]} · ${annoLabel(v)} ${v.anno} · sezione ${v.sezione}`;
+    const foot = `Arrivata il ${when(at)} dalle Impostazioni dell’area riservata. Verificate che abbia compiuto 18 anni prima di confermare: la scheda resterà nascosta finché non la attiverà dal suo Profilo.`;
+    return {subject: `Maggiorenne: ${v.nome}`, replyTo: v.email, text: `${title}\n${lead}\n${v.email}\n\nConferma maggiore età: ${conferma}\n\n${foot}`,
+      html: letter({title, preview: 'Richiesta di passaggio alle funzionalità per maggiorenni.', lead, rows: [['Email', v.email]], buttons: [{href: conferma, label: 'Conferma maggiore età'}], foot})};
   },
   recupero: (v, at, nuovo) => {
     const title = `${v.nome} chiede un nuovo link d’accesso`, foot = `Arrivata il ${when(at)} dalla pagina Accedi: password dimenticata o telefono nuovo. Il link d’accesso va solo all’email con cui è iscritto. Il pulsante crea il link e prepara il messaggio in Gmail.`;
@@ -308,9 +317,23 @@ async function esito(request, env, url) {
   if (!['ok', 'no'].includes(a) || !(await verified(env, `/api/esito?id=${id}&a=${a}`, s))) return page('Link non valido', 'Questo link non è valido o è stato modificato.');
   const rec = await env.MESSAGGI.get(`pending:${id}`, 'json');
   if (!rec) return page('Già deciso', 'Questa richiesta è già stata decisa o è scaduta. L’email con i dati resta nella casella.');
-  const v = rec.v, who = `${esc(v.nome)} · ${RUOLO[v.ruolo]} ${v.anno} ${esc(v.sezione)}<br>${esc(v.email)}`;
+  let v = rec.v;
+  const who = `${esc(v.nome)} · ${RUOLO[v.ruolo]} ${v.anno} ${esc(v.sezione)}<br>${esc(v.email)}`;
   if (request.method !== 'POST') {  // a GET only shows the button, so mail scanners that open links cannot decide
-    return page(a === 'ok' ? 'Approvare?' : 'Rifiutare?', who, `<form method="post"><button class="b">${a === 'ok' ? 'Sì, approva' : 'Sì, rifiuta'}</button></form>`);
+    const ageCheck = a === 'ok'
+      ? `<input type="hidden" name="verifica_eta" value="1"><label style="display:flex;gap:10px;align-items:flex-start;margin-top:16px;font:500 .9375rem/1.4 Commissioner,system-ui,sans-serif;color:var(--i);cursor:pointer"><input type="checkbox" name="maggiorenne" value="1"${isAdultV(v) ? ' checked' : ''} style="width:18px;height:18px;margin-top:2px;flex:none;accent-color:var(--a)"><span>Maggiorenne verificato (18+: abilita directory e Telegram)</span></label>`
+      : '';
+    return page(a === 'ok' ? 'Approvare?' : 'Rifiutare?', who, `<form method="post">${ageCheck}<button class="b">${a === 'ok' ? 'Sì, approva' : 'Sì, rifiuta'}</button></form>`);
+  }
+  if (a === 'ok' && (request.headers.get('Content-Type') || '').includes('application/x-www-form-urlencoded')) {
+    const fd = await request.formData();
+    if (fd.get('verifica_eta') === '1') v = {...v, maggiorenne: fd.get('maggiorenne') === '1'};
+  }
+  if (!isAdultV(v)) {
+    v = {...v, maggiorenne: false};
+    delete v.settore; delete v.citta; delete v.aiuto; delete v.linkedin; delete v.presentabile;
+  } else {
+    v = {...v, maggiorenne: true};
   }
   await env.MESSAGGI.delete(`pending:${id}`);
   let invito = '', gestione = '';
@@ -322,20 +345,31 @@ async function esito(request, env, url) {
   const m = a === 'ok' ? welcome(v, env, invito, await telegramInvite(env, v)) : refusal(v);
   const draft = `<a class="b" href="${esc(gmail(m, env.TO))}">${a === 'ok' ? 'Scrivi il benvenuto in Gmail' : 'Scrivi la risposta in Gmail'}</a><br><a class="s" href="${esc(mailto(m))}">Oppure con un’altra app</a>`;
   return a === 'ok'
-    ? page('Approvata', `${who}<br><br>Il benvenuto è già scritto${(v.ruolo === 'ex' && (env.WHATSAPP_URL || env.TELEGRAM_URL || env.TELEGRAM_CHAT_ID)) || (v.ruolo === 'studente' && env.WHATSAPP_URL) ? ', con i link dei gruppi' : ''}${invito ? ' e con il link per l’area riservata' : ''}: controllalo e invialo dalla casella dell’associazione.`, draft + gestione)
+    ? page('Approvata', `${who}<br><br>Il benvenuto è già scritto${(isAdultV(v) && (env.WHATSAPP_URL || env.TELEGRAM_URL || env.TELEGRAM_CHAT_ID)) || (!isAdultV(v) && env.WHATSAPP_URL) ? ', con i link dei gruppi' : ''}${invito ? ' e con il link per l’area riservata' : ''}: controllalo e invialo dalla casella dell’associazione.`, draft + gestione)
     : page('Rifiutata', `${who}<br><br>La richiesta è cancellata dal server. La risposta gentile è già scritta: controllala e inviala dalla casella dell’associazione.`, draft);
 }
 
-// Founders' links for one member (from the approval page): a new invite link, or removing access. Signed, and a POST confirms.
+// Founders' links for one member (from the approval page or dashboard): new invite, revoke access, or confirm adulthood. Signed, POST confirms.
 async function accesso(request, env, url) {
   if (!(await rateOk(request, env.AREA_LIMITER))) return tooManyPage();
   const id = url.searchParams.get('id') || '', a = url.searchParams.get('a'), s = url.searchParams.get('s');
-  if (env.AREA !== '1' || !['nuovo', 'revoca'].includes(a) || !(await verified(env, `/api/accesso?id=${id}&a=${a}`, s))) return page('Link non valido', 'Questo link non è valido o è stato modificato.');
+  if (env.AREA !== '1' || !['nuovo', 'revoca', 'maggiorenne'].includes(a) || !(await verified(env, `/api/accesso?id=${id}&a=${a}`, s))) return page('Link non valido', 'Questo link non è valido o è stato modificato.');
   const m = await env.MESSAGGI.get(`m:${id}`, 'json');
   if (!m) return page('Nessun accesso', 'Questa persona non ha più accesso all’area riservata.');
   const who = `${esc(m.v.nome)}<br>${esc(m.v.email)}`;
-  if (request.method !== 'POST') return page(a === 'nuovo' ? 'Nuovo link d’accesso?' : 'Togliere l’accesso?', who, `<form method="post"><button class="b">${a === 'nuovo' ? 'Sì, crea il link' : 'Sì, togli l’accesso'}</button></form>`);
+  if (request.method !== 'POST') {
+    const t = a === 'nuovo' ? ['Nuovo link d’accesso?', 'Sì, crea il link'] : a === 'revoca' ? ['Togliere l’accesso?', 'Sì, togli l’accesso'] : ['Confermare la maggiore età?', 'Sì, conferma 18+'];
+    return page(t[0], who, `<form method="post"><button class="b">${t[1]}</button></form>`);
+  }
   if (a === 'revoca') { await area.revoke(env, id); return page('Accesso tolto', `${who}<br><br>Non può più entrare e la sua scheda è sparita dall’area riservata. Toglilo anche dai gruppi.`); }
+  if (a === 'maggiorenne') {
+    const updated = await area.confirmAdult(env, id);
+    if (!updated) return page('Nessun accesso', 'Questa persona non ha più accesso all’area riservata.');
+    const tg = await telegramInvite(env, updated.v) || env.TELEGRAM_URL || '';
+    const msg = {to: updated.v.email, subject: 'Accesso maggiorenni attivo · Alumni Galilei',
+      body: `Ciao ${first(updated.v.nome)},\n\nabbiamo confermato la tua maggiore età nell’area riservata: ora puoi consultare le schede degli iscritti e, se vuoi, attivare la tua dal Profilo (per ora resta nascosta finché non lo scegli tu).${tg ? `\n\nPuoi entrare anche nel gruppo Telegram dei maggiorenni: ${tg}` : ''}\n\nRegole della community: ${SITE}/regole${FIRMA}`};
+    return page('Maggiore età confermata', `${who}<br><br>Ora può accedere alla directory dei maggiorenni (la sua scheda resta nascosta finché non sceglie di mostrarla). Il messaggio di conferma è pronto in Gmail.`, `<a class="b" href="${esc(gmail(msg, env.TO))}">Scrivilo in Gmail</a><br><a class="s" href="${esc(mailto(msg))}">Oppure con un’altra app</a>`);
+  }
   const inv = await area.invite(env, id, area.siteOrigin(env, url));
   const msg = {to: m.v.email, subject: 'Il tuo nuovo link per l’area riservata', body: `Ciao ${first(m.v.nome)},\n\necco il nuovo link per entrare: ${inv}\nVale una volta sola, per 30 giorni.${FIRMA}`};
   return page('Link pronto', `${who}<br><br>Il messaggio con il nuovo link è già scritto: invialo dalla casella dell’associazione.`, `<a class="b" href="${esc(gmail(msg, env.TO))}">Scrivilo in Gmail</a><br><a class="s" href="${esc(mailto(msg))}">Oppure con un’altra app</a>`);
