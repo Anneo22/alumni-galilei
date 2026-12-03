@@ -13,18 +13,17 @@
 import {EmailMessage} from 'cloudflare:email';
 import * as area from './area.js';
 
-const SITE = 'https://alumnigalileipz.org';
-const ORIGINS = [SITE, 'https://www.alumnigalileipz.org'];
+const {SITE, originOk} = area;
 const FROM_ADDR = 'ciao@alumnigalileipz.org';
 const FROM = `Alumni Galilei <${FROM_ADDR}>`;
 const MAX_BODY = 8000;
 const DAY = 24 * 3600;
-const PENDING_TTL = 60 * DAY, OUTBOX_TTL = 7 * DAY;
+const PENDING_TTL = 60 * DAY, OUTBOX_TTL = 7 * DAY, ACCESSO_TTL = 30 * DAY;
 const KV_BUDGET = 600;
 export const kvBudgetMax = () => KV_BUDGET;
 
 const str = (v, max) => String(v ?? '').trim().slice(0, max + 1);
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL = area.EMAIL_RE;
 const LINKEDIN = /^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[A-Za-z0-9\-_%]+\/?$/;
 
 export const isAdultV = v => Boolean(v && (typeof v.maggiorenne === 'boolean' ? v.maggiorenne : v.ruolo === 'ex'));
@@ -95,9 +94,12 @@ async function verified(env, text, sig) {
   let diff = 0; for (let i = 0; i < 32; i++) diff |= good.charCodeAt(i) ^ sig.charCodeAt(i);
   return diff === 0;
 }
-export async function link(env, path, params) {
-  const text = Object.entries(params).map(([k, v]) => `${k}=${v}`).join('&');
-  return `${SITE}${path}?${Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}&s=${await sign(env, path + '?' + text)}`;
+export async function link(env, path, params, {now = Date.now()} = {}) {
+  const p = path === '/api/accesso' && params.exp == null
+    ? {...params, exp: String(Math.floor(now / 1000) + ACCESSO_TTL)}
+    : params;
+  const text = Object.entries(p).map(([k, v]) => `${k}=${v}`).join('&');
+  return `${SITE}${path}?${Object.entries(p).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}&s=${await sign(env, path + '?' + text)}`;
 }
 
 // ---- words ----
@@ -128,8 +130,9 @@ export function profileRows(v) {
 export async function telegramInvite(env, v, fetcher = fetch) {
   if (!isAdultV(v) || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return '';
   try {
+    const label = `inv-${crypto.randomUUID().slice(0, 8)}`;
     const r = await fetcher(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/createChatInviteLink`, {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({chat_id: env.TELEGRAM_CHAT_ID, name: v.nome.slice(0, 32), member_limit: 1, expire_date: Math.floor(Date.now() / 1000) + 30 * DAY})});
+      body: JSON.stringify({chat_id: env.TELEGRAM_CHAT_ID, name: label, member_limit: 1, expire_date: Math.floor(Date.now() / 1000) + 30 * DAY})});
     const j = await r.json(); return j.ok ? j.result.invite_link : '';
   } catch { return ''; }
 }
@@ -153,7 +156,7 @@ export const reachOut = v => ({to: v.email, subject: 'Collaborare con Alumni Gal
 
 // Gmail opens a new message already written, in the association account; mailto is the fallback for any other app.
 export const gmail = (m, account) => `https://mail.google.com/mail/?authuser=${encodeURIComponent(account)}&view=cm&fs=1&to=${encodeURIComponent(m.to)}&su=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
-export const mailto = m => `mailto:${m.to}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
+export const mailto = m => `mailto:${encodeURIComponent(m.to).replace(/%40/g, '@')}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
 
 // ---- the email frame: logo, heading, details, at most two buttons, a quiet foot ----
 const C = {paper: '#F6F3EC', card: '#FFFDF9', ink: '#17222A', quiet: '#56616A', rule: '#DCD6CA', petrol: '#1C5D78', onPetrol: '#FFFDF9'};
@@ -167,8 +170,8 @@ export function letter({title, preview, lead, rows = [], text, buttons = [], foo
       `<td class="i r" valign="top" style="padding:9px 0;border-top:1px solid ${C.rule};font:400 15px/1.45 ${SANS};color:${C.ink};word-break:break-word">${esc(v)}</td></tr>`).join('') + '</table>' : '';
   const quote = text ? `<div class="i qb" style="margin:22px 0 0;padding:14px 16px;border-left:3px solid ${C.petrol};background:${C.paper};font:400 15px/1.55 ${SANS};color:${C.ink};white-space:pre-wrap">${esc(text)}</div>` : '';
   const btn = (b, i) => i === 0
-    ? `<td class="bp" bgcolor="${C.petrol}" style="border-radius:6px;background:${C.petrol}"><a class="bpt" href="${esc(b.href)}" style="display:inline-block;padding:12px 22px;font:700 15px/1.2 ${SANS};color:${C.onPetrol};text-decoration:none">${esc(b.label)}</a></td>`
-    : `<td width="10"></td><td class="bs" style="border-radius:6px;border:1px solid ${C.quiet}"><a class="i" href="${esc(b.href)}" style="display:inline-block;padding:11px 21px;font:700 15px/1.2 ${SANS};color:${C.ink};text-decoration:none">${esc(b.label)}</a></td>`;
+    ? `<td class="bp" bgcolor="${C.petrol}" style="border-radius:6px;background:${C.petrol}"><a class="bpt" href="${esc(b.href)}" rel="noopener noreferrer" style="display:inline-block;padding:12px 22px;font:700 15px/1.2 ${SANS};color:${C.onPetrol};text-decoration:none">${esc(b.label)}</a></td>`
+    : `<td width="10"></td><td class="bs" style="border-radius:6px;border:1px solid ${C.quiet}"><a class="i" href="${esc(b.href)}" rel="noopener noreferrer" style="display:inline-block;padding:11px 21px;font:700 15px/1.2 ${SANS};color:${C.ink};text-decoration:none">${esc(b.label)}</a></td>`;
   const actions = buttons.length ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:26px 0 0"><tr>${buttons.map(btn).join('')}</tr></table>` : '';
   return `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${esc(title)}</title>` +
@@ -260,8 +263,12 @@ async function flush(env, key) {
 }
 
 // ---- HTTP ----
-const json = (body, status = 200) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}});
-export function page(title, text, extra = '', status = 200) {
+const json = area.json;
+const PAGE_CSP = "default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+export function page(title, text, extra = '', status = 200, {referrer = 'no-referrer'} = {}) {
+  const h = area.secHeaders({csp: PAGE_CSP, referrer});
+  h.set('Content-Type', 'text/html; charset=utf-8');
+  h.set('X-Robots-Tag', 'noindex');
   return new Response(`<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Alumni Galilei</title><link rel="icon" href="/favicon.svg">
 <style>@font-face{font-family:Source;src:url(/fonts/sourceserif4.woff2) format('woff2');font-weight:200 900}@font-face{font-family:Commissioner;src:url(/fonts/commissioner.woff2) format('woff2');font-weight:100 900}
 :root{color-scheme:light dark;--p:#F6F3EC;--c:#FFFDF9;--i:#17222A;--q:#56616A;--r:#DCD6CA;--a:#1C5D78;--o:#FFFDF9}@media(prefers-color-scheme:dark){:root{--p:#11191E;--c:#18232A;--i:#E8E4DC;--q:#A2ABB0;--r:#26333A;--a:#E3B54A;--o:#11191E}}
@@ -270,7 +277,7 @@ main{width:100%;max-width:30rem;background:var(--c);border:1px solid var(--r);bo
 .b{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border:0;border-radius:6px;background:var(--a);color:var(--o);font:650 1rem Commissioner,system-ui,sans-serif;cursor:pointer;text-decoration:none;margin-top:22px}
 .s{display:inline-block;margin:14px 0 0 2px;color:var(--q);font:500 .9375rem Commissioner,system-ui,sans-serif;text-underline-offset:3px}form{margin:0}</style></head>
 <body><main><img src="/mark.svg" alt=""><h1>${esc(title)}</h1><p>${text}</p>${extra || '<a class="b" href="/">Vai al sito</a>'}</main></body></html>`,
-    {status, headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex'}});
+    {status, headers: h});
 }
 const tooManyPage = () => page('Troppi tentativi', 'Hai fatto troppe richieste: riprova tra un minuto.', '', 429);
 
@@ -290,7 +297,7 @@ export async function kvBudget(env, cost, now = new Date()) {
 
 async function readJson(request, env, limiter = env.LIMITER) {
   if (request.method !== 'POST') return {error: json({ok: false, error: 'method'}, 405)};
-  if (!ORIGINS.includes(request.headers.get('Origin') || '') && env.DEV !== '1') return {error: json({ok: false, error: 'origin'}, 403)};
+  if (!originOk(request, env)) return {error: json({ok: false, error: 'origin'}, 403)};
   if (!(await rateOk(request, limiter))) return {error: json({ok: false, error: 'troppe'}, 429)};
   const text = await request.text();
   if (text.length > MAX_BODY) return {error: json({ok: false, error: 'size'}, 413)};
@@ -313,8 +320,12 @@ async function iscrizione(request, env, ctx) {
 
 async function esito(request, env, url) {
   if (!(await rateOk(request, env.AREA_LIMITER))) return tooManyPage();
-  const id = url.searchParams.get('id') || '', a = url.searchParams.get('a'), s = url.searchParams.get('s');
-  if (!['ok', 'no'].includes(a) || !(await verified(env, `/api/esito?id=${id}&a=${a}`, s))) return page('Link non valido', 'Questo link non è valido o è stato modificato.');
+  if (!['GET', 'HEAD', 'POST'].includes(request.method)) return page('Metodo non consentito', 'Usa il pulsante nella pagina di conferma.', '', 405);
+  if (request.method === 'POST' && !originOk(request, env)) return page('Richiesta non valida', 'Questa richiesta non proviene dal sito.', '', 403);
+  const id = url.searchParams.get('id') || '', a = url.searchParams.get('a'), exp = url.searchParams.get('exp'), s = url.searchParams.get('s');
+  const payload = exp != null ? `/api/esito?id=${id}&a=${a}&exp=${exp}` : `/api/esito?id=${id}&a=${a}`;
+  if (!['ok', 'no'].includes(a) || (exp != null && !/^\d+$/.test(exp)) || !(await verified(env, payload, s))) return page('Link non valido', 'Questo link non è valido o è stato modificato.', '', 400);
+  if (exp != null && Number(exp) < Math.floor(Date.now() / 1000)) return page('Link scaduto', 'Questo link è scaduto. Puoi gestire le richieste ancora aperte dalla pagina Fondatori.', '', 410);
   const rec = await env.MESSAGGI.get(`pending:${id}`, 'json');
   if (!rec) return page('Già deciso', 'Questa richiesta è già stata decisa o è scaduta. L’email con i dati resta nella casella.');
   let v = rec.v;
@@ -340,10 +351,10 @@ async function esito(request, env, url) {
   if (a === 'ok' && env.AREA === '1') {
     const mid = await area.createMember(env, v);
     invito = await area.invite(env, mid, area.siteOrigin(env, url));
-    gestione = `<p style="margin-top:22px;font-size:.9375rem">Tieni questi due link, per dopo: <a href="${esc(await link(env, '/api/accesso', {id: mid, a: 'nuovo'}))}">nuovo link d’accesso</a> (se cambia telefono) · <a href="${esc(await link(env, '/api/accesso', {id: mid, a: 'revoca'}))}">togli l’accesso</a>.</p>`;
+    gestione = `<p style="margin-top:22px;font-size:.9375rem">Link rapidi (validi 30 giorni; poi li trovi in <a href="/fondatori">Fondatori</a>): <a href="${esc(await link(env, '/api/accesso', {id: mid, a: 'nuovo'}))}">nuovo link d’accesso</a> (se cambia telefono) · <a href="${esc(await link(env, '/api/accesso', {id: mid, a: 'revoca'}))}">togli l’accesso</a>.</p>`;
   }
   const m = a === 'ok' ? welcome(v, env, invito, await telegramInvite(env, v)) : refusal(v);
-  const draft = `<a class="b" href="${esc(gmail(m, env.TO))}">${a === 'ok' ? 'Scrivi il benvenuto in Gmail' : 'Scrivi la risposta in Gmail'}</a><br><a class="s" href="${esc(mailto(m))}">Oppure con un’altra app</a>`;
+  const draft = `<a class="b" href="${esc(gmail(m, env.TO))}" rel="noopener noreferrer">${a === 'ok' ? 'Scrivi il benvenuto in Gmail' : 'Scrivi la risposta in Gmail'}</a><br><a class="s" href="${esc(mailto(m))}">Oppure con un’altra app</a>`;
   return a === 'ok'
     ? page('Approvata', `${who}<br><br>Il benvenuto è già scritto${(isAdultV(v) && (env.WHATSAPP_URL || env.TELEGRAM_URL || env.TELEGRAM_CHAT_ID)) || (!isAdultV(v) && env.WHATSAPP_URL) ? ', con i link dei gruppi' : ''}${invito ? ' e con il link per l’area riservata' : ''}: controllalo e invialo dalla casella dell’associazione.`, draft + gestione)
     : page('Rifiutata', `${who}<br><br>La richiesta è cancellata dal server. La risposta gentile è già scritta: controllala e inviala dalla casella dell’associazione.`, draft);
@@ -352,8 +363,11 @@ async function esito(request, env, url) {
 // Founders' links for one member (from the approval page or dashboard): new invite, revoke access, or confirm adulthood. Signed, POST confirms.
 async function accesso(request, env, url) {
   if (!(await rateOk(request, env.AREA_LIMITER))) return tooManyPage();
-  const id = url.searchParams.get('id') || '', a = url.searchParams.get('a'), s = url.searchParams.get('s');
-  if (env.AREA !== '1' || !['nuovo', 'revoca', 'maggiorenne'].includes(a) || !(await verified(env, `/api/accesso?id=${id}&a=${a}`, s))) return page('Link non valido', 'Questo link non è valido o è stato modificato.');
+  if (!['GET', 'HEAD', 'POST'].includes(request.method)) return page('Metodo non consentito', 'Usa il pulsante nella pagina di conferma.', '', 405);
+  if (request.method === 'POST' && !originOk(request, env)) return page('Richiesta non valida', 'Questa richiesta non proviene dal sito.', '', 403);
+  const id = url.searchParams.get('id') || '', a = url.searchParams.get('a'), exp = url.searchParams.get('exp'), s = url.searchParams.get('s');
+  if (env.AREA !== '1' || !['nuovo', 'revoca', 'maggiorenne'].includes(a) || !exp || !/^\d+$/.test(exp) || !(await verified(env, `/api/accesso?id=${id}&a=${a}&exp=${exp}`, s))) return page('Link non valido', 'Questo link non è valido o è stato modificato.', '', 400);
+  if (Number(exp) < Math.floor(Date.now() / 1000)) return page('Link scaduto', 'Questo link è scaduto (vale 30 giorni). Puoi crearne uno nuovo dalla pagina Fondatori.', '', 410);
   const m = await env.MESSAGGI.get(`m:${id}`, 'json');
   if (!m) return page('Nessun accesso', 'Questa persona non ha più accesso all’area riservata.');
   const who = `${esc(m.v.nome)}<br>${esc(m.v.email)}`;
@@ -368,11 +382,11 @@ async function accesso(request, env, url) {
     const tg = await telegramInvite(env, updated.v) || env.TELEGRAM_URL || '';
     const msg = {to: updated.v.email, subject: 'Accesso maggiorenni attivo · Alumni Galilei',
       body: `Ciao ${first(updated.v.nome)},\n\nabbiamo confermato la tua maggiore età nell’area riservata: ora puoi consultare le schede degli iscritti e, se vuoi, attivare la tua dal Profilo (per ora resta nascosta finché non lo scegli tu).${tg ? `\n\nPuoi entrare anche nel gruppo Telegram dei maggiorenni: ${tg}` : ''}\n\nRegole della community: ${SITE}/regole${FIRMA}`};
-    return page('Maggiore età confermata', `${who}<br><br>Ora può accedere alla directory dei maggiorenni (la sua scheda resta nascosta finché non sceglie di mostrarla). Il messaggio di conferma è pronto in Gmail.`, `<a class="b" href="${esc(gmail(msg, env.TO))}">Scrivilo in Gmail</a><br><a class="s" href="${esc(mailto(msg))}">Oppure con un’altra app</a>`);
+    return page('Maggiore età confermata', `${who}<br><br>Ora può accedere alla directory dei maggiorenni (la sua scheda resta nascosta finché non sceglie di mostrarla). Il messaggio di conferma è pronto in Gmail.`, `<a class="b" href="${esc(gmail(msg, env.TO))}" rel="noopener noreferrer">Scrivilo in Gmail</a><br><a class="s" href="${esc(mailto(msg))}">Oppure con un’altra app</a>`);
   }
   const inv = await area.invite(env, id, area.siteOrigin(env, url));
   const msg = {to: m.v.email, subject: 'Il tuo nuovo link per l’area riservata', body: `Ciao ${first(m.v.nome)},\n\necco il nuovo link per entrare: ${inv}\nVale una volta sola, per 30 giorni.${FIRMA}`};
-  return page('Link pronto', `${who}<br><br>Il messaggio con il nuovo link è già scritto: invialo dalla casella dell’associazione.`, `<a class="b" href="${esc(gmail(msg, env.TO))}">Scrivilo in Gmail</a><br><a class="s" href="${esc(mailto(msg))}">Oppure con un’altra app</a>`);
+  return page('Link pronto', `${who}<br><br>Il messaggio con il nuovo link è già scritto: invialo dalla casella dell’associazione.`, `<a class="b" href="${esc(gmail(msg, env.TO))}" rel="noopener noreferrer">Scrivilo in Gmail</a><br><a class="s" href="${esc(mailto(msg))}">Oppure con un’altra app</a>`);
 }
 
 async function collabora(request, env, ctx) {

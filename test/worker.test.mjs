@@ -101,6 +101,8 @@ await t(async () => {
   let sent; const f = async (u, o) => { sent = {u, b: JSON.parse(o.body)}; return {json: async () => ({ok: true, result: {invite_link: 'https://t.me/+ABC'}})}; };
   assert.equal(await W.telegramInvite({TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-100'}, v, f), 'https://t.me/+ABC');
   assert.equal(sent.b.member_limit, 1); assert.match(sent.u, /botT\/createChatInviteLink$/);
+  assert.doesNotMatch(sent.b.name, /Mario|Rossi/i);
+  assert.match(sent.b.name, /^inv-[0-9a-f]{8}$/);
   assert.equal(await W.telegramInvite({TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-100'}, stAdult, f), 'https://t.me/+ABC');
   assert.equal(await W.telegramInvite({TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-100'}, stMinor, f), '');
   assert.equal(await W.telegramInvite({TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-100'}, exMinor, f), '');
@@ -336,7 +338,7 @@ await t(async () => {
   // Founder confirms adulthood via signed /api/accesso?a=maggiorenne link -> upgrades to 18+ WITHOUT widening visibility
   const confirmUrl = await link(e, '/api/accesso', {id: minorId, a: 'maggiorenne'});
   const u = new URL(confirmUrl);
-  const rConfirm = await W.default.fetch(req(u.pathname + u.search, {method: 'POST'}), e, ctx);
+  const rConfirm = await W.default.fetch(req(u.pathname + u.search, {method: 'POST', headers: {Origin: 'https://alumnigalileipz.org'}}), e, ctx);
   assert.equal(rConfirm.status, 200);
   const upgraded = await kv.get(`m:${minorId}`, 'json');
   assert.equal(A.isAdult(upgraded), true);
@@ -349,7 +351,7 @@ await t(async () => {
   const okUrl = new URL(await link(e, '/api/esito', {id: 'P2', a: 'ok'}));
   const getEsito = await (await W.default.fetch(req(okUrl.pathname + okUrl.search, {method: 'GET'}), e, ctx)).text();
   assert.match(getEsito, /name="maggiorenne"/);
-  const postEsito = await W.default.fetch(new Request(okUrl.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'verifica_eta=1&maggiorenne=1'}), e, ctx);
+  const postEsito = await W.default.fetch(new Request(okUrl.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', Origin: 'https://alumnigalileipz.org', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'verifica_eta=1&maggiorenne=1'}), e, ctx);
   assert.equal(postEsito.status, 200);
   const elenaId = await kv.get('me:elena@x.it');
   assert.equal(A.isAdult(await kv.get(`m:${elenaId}`, 'json')), true);
@@ -417,7 +419,7 @@ await t(async () => {
   const s3 = cookieVal(l3);
   assert.equal((await W.default.fetch(req('/api/area/sessioni/revoca', {body: {altre: true}, cookie: s1}), e, ctx)).status, 200);
   assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s3}), e, ctx)).headers.get('Location'), '/accedi');
-  const out = await W.default.fetch(req('/esci', {method: 'POST', cookie: s1}), e, ctx);
+  const out = await W.default.fetch(req('/esci', {method: 'POST', cookie: s1, headers: {Origin: 'https://alumnigalileipz.org'}}), e, ctx);
   assert.equal(out.status, 303);
   assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s1}), e, ctx)).headers.get('Location'), '/accedi');
 });
@@ -430,7 +432,7 @@ await t(async () => {
   const ask = email => A.handle(new Request('https://alumnigalileipz.org/api/chiave/aiuto', {method: 'POST', body: JSON.stringify({email})}), e, {}, new URL('https://alumnigalileipz.org/api/chiave/aiuto'), deps);
   assert.equal((await ask('nessuno@x.it')).status, 200); assert.equal(sent.length, 0);
   assert.equal((await ask('M@x.it')).status, 200); assert.equal(sent.length, 1);
-  assert.match(sent[0].subject, /^Accesso: Mario Rossi/); assert.match(sent[0].text, new RegExp(`/api/accesso\\?id=${id}&a=nuovo&s=`)); assert.equal(sent[0].replyTo, 'm@x.it');
+  assert.match(sent[0].subject, /^Accesso: Mario Rossi/); assert.match(sent[0].text, new RegExp(`/api/accesso\\?id=${id}&a=nuovo&exp=\\d+&s=`)); assert.equal(sent[0].replyTo, 'm@x.it');
   await ask('m@x.it'); assert.equal(sent.length, 1);
 });
 
@@ -447,7 +449,7 @@ await t(async () => {
   const html = await (await get('SF')).text();
   assert.match(html, /Richieste da decidere/); assert.match(html, /Anna Neri/);
   assert.match(html, /\/api\/esito\?id=P1&amp;a=ok&amp;s=/);
-  assert.match(html, new RegExp(`/api/accesso\\?id=${stId}&amp;a=maggiorenne&amp;s=`));
+  assert.match(html, new RegExp(`/api/accesso\\?id=${stId}&amp;a=maggiorenne&amp;exp=\\d+&amp;s=`));
 });
 
 // ---- rate limiting and daily KV write budget guard ----
@@ -564,7 +566,340 @@ await t(async () => {
   map.set('ses:S1', id); map.set(today(), String(W.kvBudgetMax()));
   assert.equal((await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password lunghissima'}}), e, ctx)).status, 200);
   assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {settore: 'Storia', visibile: true}, cookie: 'S1'}), e, ctx)).status, 200);
-  assert.equal((await W.default.fetch(req('/api/area/cancella', {body: {}, cookie: 'S1'}), e, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/api/area/cancella', {body: {currentPw: 'password lunghissima'}, cookie: 'S1'}), e, ctx)).status, 200);
+});
+
+// ---- Security headers, CSP script hashes, Referrer-Policy, rel="noopener noreferrer", inline script JSON escaping & cron text ----
+await t(async () => {
+  const {kv, map} = mkKv();
+  const e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', WHATSAPP_URL: 'https://chat.whatsapp.com/X', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const id = await A.createMember(e, {...v, presentabile: true, fondatore: true});
+  map.set('ses:S1', id);
+  map.set('outbox:O1', JSON.stringify({id: 'O1', msg: {}}));
+  map.set('inv:TOK1', id);
+  const checkBase = (res, expectedRef = 'strict-origin-when-cross-origin') => {
+    assert.equal(res.headers.get('X-Frame-Options'), 'DENY');
+    assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
+    assert.match(res.headers.get('Strict-Transport-Security') || '', /max-age=/);
+    assert.equal(res.headers.get('Referrer-Policy'), expectedRef);
+    assert.equal(res.headers.get('Cache-Control'), 'no-store');
+    assert.match(res.headers.get('Content-Security-Policy') || '', /frame-ancestors 'none'/);
+  };
+  const verifyScriptHashes = async res => {
+    const csp = res.headers.get('Content-Security-Policy') || '';
+    const scriptDir = (csp.match(/script-src[^;]+/) || [''])[0];
+    assert.doesNotMatch(scriptDir, /'unsafe-inline'/);
+    const html = await res.text();
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+    assert.ok(scripts.length >= 2);
+    for (const s of scripts) {
+      const h = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))).toString('base64');
+      assert.ok(scriptDir.includes(`'sha256-${h}'`), `missing hash for inline script`);
+    }
+    return html;
+  };
+  // shell() pages: /accedi (Google CSP), /attiva (no-referrer), /area (WhatsApp rel), /area/impostazioni, /fondatori (15 min text)
+  const rAcc = await W.default.fetch(req('/accedi', {method: 'GET'}), e, ctx);
+  checkBase(rAcc);
+  assert.match(rAcc.headers.get('Content-Security-Policy'), /https:\/\/accounts\.google\.com\/gsi\/client/);
+  assert.match(rAcc.headers.get('Content-Security-Policy'), /frame-src https:\/\/accounts\.google\.com\/gsi\//);
+  await verifyScriptHashes(rAcc);
+
+  const rAtt = await W.default.fetch(req('/attiva?t=TOK1', {method: 'GET'}), e, ctx);
+  checkBase(rAtt, 'no-referrer');
+  await verifyScriptHashes(rAtt);
+
+  const rArea = await W.default.fetch(req('/area', {method: 'GET', cookie: 'S1'}), e, ctx);
+  checkBase(rArea);
+  const areaHtml = await verifyScriptHashes(rArea);
+  assert.match(areaHtml, /href="https:\/\/chat\.whatsapp\.com\/X"[^>]*rel="noopener noreferrer"/);
+
+  const rImp = await W.default.fetch(req('/area/impostazioni', {method: 'GET', cookie: 'S1'}), e, ctx);
+  checkBase(rImp);
+  assert.match(rImp.headers.get('Content-Security-Policy'), /https:\/\/accounts\.google\.com\/gsi\/client/);
+  await verifyScriptHashes(rImp);
+
+  const rFond = await W.default.fetch(req('/fondatori', {method: 'GET', cookie: 'S1'}), e, ctx);
+  checkBase(rFond);
+  const fondHtml = await verifyScriptHashes(rFond);
+  assert.match(fondHtml, /ogni 15 minuti/);
+  assert.doesNotMatch(fondHtml, /ogni ora/);
+  assert.match(fondHtml, /mail\.google\.com[^>]*rel="noopener noreferrer"/);
+
+  // Redirects carry security headers + Cache-Control: no-store
+  const rRedir = await W.default.fetch(req('/area', {method: 'GET'}), e, ctx);
+  assert.equal(rRedir.status, 303);
+  checkBase(rRedir);
+
+  // JSON carries security headers
+  const rJson = await W.default.fetch(req('/api/unknown', {method: 'GET'}), e, ctx);
+  assert.equal(rJson.status, 404);
+  checkBase(rJson);
+
+  // page() on /api/esito and /api/accesso carries no-referrer, script-src 'none', and rel="noopener noreferrer" on Gmail links
+  map.set('pending:P9', JSON.stringify({id: 'P9', at: sampleTs, v}));
+  const esUrl = new URL(await link(e, '/api/esito', {id: 'P9', a: 'ok'}));
+  const rEsGet = await W.default.fetch(req(esUrl.pathname + esUrl.search, {method: 'GET'}), e, ctx);
+  checkBase(rEsGet, 'no-referrer');
+  assert.match(rEsGet.headers.get('Content-Security-Policy'), /script-src 'none'/);
+  const rEsPost = await W.default.fetch(req(esUrl.pathname + esUrl.search, {method: 'POST', headers: {Origin: 'https://alumnigalileipz.org'}}), e, ctx);
+  checkBase(rEsPost, 'no-referrer');
+  assert.match(await rEsPost.text(), /mail\.google\.com\/mail\/[^>]*rel="noopener noreferrer"/);
+
+  // jsJson escapes < to \u003c so inline <script> cannot be closed
+  assert.equal(A.jsJson('</script>'), '"\\u003c/script>"');
+  const evilTok = 'a</script><script>alert(1)</script>';
+  map.set(`inv:${evilTok}`, id);
+  const rEvil = await W.default.fetch(req(`/attiva?t=${encodeURIComponent(evilTok)}`, {method: 'GET'}), e, ctx);
+  const evilHtml = await rEvil.text();
+  assert.doesNotMatch(evilHtml, /<script>alert\(1\)<\/script>/);
+  assert.match(evilHtml, /\\u003c\/script>/);
+});
+
+// ---- Logout CSRF, /api/esito & /api/accesso Origin check + expiry, strict email allowlist & mailto encoding ----
+await t(async () => {
+  const {kv, map} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const id = await A.createMember(e, {...v});
+  map.set('ses:S1', id);
+
+  // GET /esci returns 405 and does NOT log out
+  const rGetEsci = await W.default.fetch(req('/esci', {method: 'GET', cookie: 'S1'}), e, ctx);
+  assert.equal(rGetEsci.status, 405);
+  assert.equal(rGetEsci.headers.get('Allow'), 'POST');
+  assert.equal(map.get('ses:S1'), id);
+
+  // POST /esci without Origin or with foreign Origin returns 403 and does NOT log out
+  assert.equal((await W.default.fetch(req('/esci', {method: 'POST', cookie: 'S1'}), e, ctx)).status, 403);
+  assert.equal((await W.default.fetch(req('/esci', {method: 'POST', cookie: 'S1', headers: {Origin: 'https://evil.example'}}), e, ctx)).status, 403);
+  assert.equal(map.get('ses:S1'), id);
+
+  // POST /esci in DEV=1 works without Origin
+  const rDevOut = await W.default.fetch(req('/esci', {method: 'POST', cookie: 'S1'}), {...e, DEV: '1'}, ctx);
+  assert.equal(rDevOut.status, 303);
+  assert.equal(map.get('ses:S1'), undefined);
+
+  // POST /api/esito and POST /api/accesso require Origin (unless DEV=1)
+  map.set('pending:P10', JSON.stringify({id: 'P10', at: sampleTs, v}));
+  const esLegacy = new URL(await link(e, '/api/esito', {id: 'P10', a: 'ok'}));
+  assert.equal(esLegacy.searchParams.get('exp'), null);
+  assert.equal((await W.default.fetch(req(esLegacy.pathname + esLegacy.search, {method: 'POST'}), e, ctx)).status, 403);
+  assert.equal((await W.default.fetch(req(esLegacy.pathname + esLegacy.search, {method: 'POST', headers: {Origin: 'https://evil.example'}}), e, ctx)).status, 403);
+  assert.ok(map.get('pending:P10'));  // not consumed on rejected origin
+  // Existing /api/esito link without exp still works with valid Origin
+  const rEsOk = await W.default.fetch(req(esLegacy.pathname + esLegacy.search, {method: 'POST', headers: {Origin: 'https://alumnigalileipz.org'}}), e, ctx);
+  assert.equal(rEsOk.status, 200);
+  assert.equal(map.get('pending:P10'), undefined);
+
+  // /api/accesso requires Origin on POST, requires signed exp, and rejects expired links with clear Italian message
+  const accUrl = new URL(await link(e, '/api/accesso', {id, a: 'nuovo'}));
+  assert.ok(accUrl.searchParams.get('exp'));
+  assert.equal((await W.default.fetch(req(accUrl.pathname + accUrl.search, {method: 'POST'}), e, ctx)).status, 403);
+  // Tampered exp rejected
+  const tampered = new URL(accUrl.toString());
+  tampered.searchParams.set('exp', String(Number(accUrl.searchParams.get('exp')) + 60));
+  assert.equal((await W.default.fetch(req(tampered.pathname + tampered.search, {method: 'GET'}), e, ctx)).status, 400);
+  // Expired /api/accesso link rejected with 410 and Italian copy
+  const pastMs = now.getTime() - 31 * 24 * 3600 * 1000;
+  const expiredAcc = new URL(await link(e, '/api/accesso', {id, a: 'nuovo'}, {now: pastMs}));
+  const rExp = await W.default.fetch(req(expiredAcc.pathname + expiredAcc.search, {method: 'GET'}), e, ctx);
+  assert.equal(rExp.status, 410);
+  assert.match(await rExp.text(), /scaduto/i);
+  // Missing exp on /api/accesso rejected
+  const noExpAcc = new URL(accUrl.toString());
+  noExpAcc.searchParams.delete('exp');
+  assert.equal((await W.default.fetch(req(noExpAcc.pathname + noExpAcc.search, {method: 'GET'}), e, ctx)).status, 400);
+
+  // Strict email allowlist in worker.js and area.js + encodeURIComponent in mailto()
+  for (const bad of ['a?bcc=x@y.it', 'a&b@y.it', 'a,b@y.it', 'a<x>@y.it', 'a"b@y.it', "a'b@y.it", 'a..b@y.it', '.a@y.it', 'a@y.c']) {
+    assert.deepEqual(validate({...ok, email: bad}, now), ['email'], `validate should reject ${bad}`);
+    assert.deepEqual(validateCollabora({nome: 'Anna Neri', email: bad}), ['email'], `collabora should reject ${bad}`);
+    assert.deepEqual(validateSegnalazione({messaggio: 'Un messaggio abbastanza lungo', contatto: bad}), ['contatto'], `segnalazione should reject ${bad}`);
+    assert.equal(A.normalizeContact('email', bad), '', `area normalizeContact should reject ${bad}`);
+  }
+  assert.equal(mailto({to: 'mario+test@x.it', subject: 'Hi', body: 'Body'}), 'mailto:mario%2Btest@x.it?subject=Hi&body=Body');
+  assert.equal(A.contactHref('email', 'mario+test@x.it'), 'mailto:mario%2Btest@x.it');
+});
+
+// ---- KV cleanup on revoke, clear fail on login, clear reauthAt after passkey removal (Item 6) ----
+await t(async () => {
+  const {kv, map} = mkKv(), e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const id = await A.createMember(e, {...v});
+  const otherId = await A.createMember(e, {...v, email: 'altro@x.it', nome: 'Luca Verdi'});
+  const m = await kv.get(`m:${id}`, 'json');
+  m.pw = await A.hashPassword('password segreta 123');
+  m.keys = [
+    {id: 'pk1', spki: Buffer.from(spki).toString('base64url'), at: sampleTs},
+    {id: 'pk2', spki: Buffer.from(spki).toString('base64url'), at: sampleTs},
+  ];
+  await kv.put(`m:${id}`, JSON.stringify(m));
+
+  // Failed login sets fail:<email>; successful login clears fail:<email>
+  assert.equal((await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'sbagliata'}}), e, ctx)).status, 401);
+  assert.equal(map.get('fail:m@x.it'), '1');
+  const loginRes = await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password segreta 123'}}), e, ctx);
+  assert.equal(loginRes.status, 200);
+  assert.equal(map.get('fail:m@x.it'), undefined);
+  const s1 = cookieVal(loginRes);
+
+  // Removing a passkey clears ses.reauthAt so a second removal requires fresh reauth
+  assert.equal((await W.default.fetch(req('/api/area/riautentica', {body: {currentPw: 'password segreta 123'}, cookie: s1}), e, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/api/area/chiave/rimuovi', {body: {id: 'pk1'}, cookie: s1}), e, ctx)).status, 200);
+  const sesAfter = await kv.get(`ses:${s1}`, 'json');
+  assert.equal(sesAfter.reauthAt, 0);
+  assert.equal((await W.default.fetch(req('/api/area/chiave/rimuovi', {body: {id: 'pk2'}, cookie: s1}), e, ctx)).status, 403);
+
+  // revoke() deletes fail:<email>, aiuto:<id>, mag:<id>, member's invites (new + legacy), and sessions without touching other members' invites
+  const invUrl = await A.invite(e, id, 'https://alumnigalileipz.org');
+  const invTok = new URL(invUrl).searchParams.get('t');
+  const otherInvUrl = await A.invite(e, otherId, 'https://alumnigalileipz.org');
+  const otherInvTok = new URL(otherInvUrl).searchParams.get('t');
+  map.set('inv:LEGACY_INV', id);
+  map.set('fail:m@x.it', '3');
+  map.set(`aiuto:${id}`, '1');
+  map.set(`mag:${id}`, '1');
+  await A.revoke(e, id);
+  assert.equal(map.get(`m:${id}`), undefined);
+  assert.equal(map.get('me:m@x.it'), undefined);
+  assert.equal(map.get('fail:m@x.it'), undefined);
+  assert.equal(map.get(`aiuto:${id}`), undefined);
+  assert.equal(map.get(`mag:${id}`), undefined);
+  assert.equal(map.get(`inv:${invTok}`), undefined);
+  assert.equal(map.get('inv:LEGACY_INV'), undefined);
+  assert.equal(map.get(`ses:${s1}`), undefined);
+  assert.equal(map.get(`inv:${otherInvTok}`), otherId);
+});
+
+// ---- createMember() preserves fondatore, contatti, and dal on re-approval (Item 7) ----
+await t(async () => {
+  const {kv} = mkKv(), e = {MESSAGGI: kv};
+  const id1 = await A.createMember(e, {...v, fondatore: true, presentabile: true});
+  const m1 = await kv.get(`m:${id1}`, 'json');
+  const origDal = new Date(now.getTime() - 10 * 86400 * 1000).toISOString();
+  m1.dal = origDal;
+  m1.v.contatti = [{t: 'tel', v: '+390971123456', vis: true}];
+  m1.pw = await A.hashPassword('password salvata 123');
+  await kv.put(`m:${id1}`, JSON.stringify(m1));
+
+  // Re-approve same email without fondatore or previous contatti
+  const id2 = await A.createMember(e, {...v, settore: 'Nuovo settore', linkedin: 'https://www.linkedin.com/in/mario-rossi/'});
+  assert.equal(id2, id1);
+  const m2 = await kv.get(`m:${id2}`, 'json');
+  assert.equal(m2.dal, origDal);
+  assert.equal(m2.v.fondatore, true);
+  assert.ok(m2.pw);
+  assert.deepEqual(m2.v.contatti, [
+    {t: 'tel', v: '+390971123456', vis: true},
+    {t: 'li', v: 'https://www.linkedin.com/in/mario-rossi/', vis: false},
+  ]);
+});
+
+// ---- AREA_LIMITER on area GET pages + kvBudget on /api/chiave/sfida & failed entra-password (Item 8) ----
+await t(async () => {
+  const {kv, map, puts} = mkKv();
+  const id = await A.createMember({MESSAGGI: kv}, {...v, fondatore: true});
+  const m = await kv.get(`m:${id}`, 'json'); m.pw = await A.hashPassword('password lunga 999'); await kv.put(`m:${id}`, JSON.stringify(m));
+  map.set('ses:S1', id);
+  const blocked = {...env, AREA: '1', MESSAGGI: kv, AREA_LIMITER: mkLim(0)};
+  for (const p of ['/area', '/area/profilo', '/area/impostazioni', '/fondatori']) {
+    const r = await W.default.fetch(req(p, {method: 'GET', cookie: 'S1'}), blocked, ctx);
+    assert.equal(r.status, 429, `GET ${p}`);
+    assert.match(r.headers.get('Content-Type') || '', /text\/html/);
+  }
+
+  // kvBudget counts /api/chiave/sfida (cost 2) and failed /api/chiave/entra-password (cost 2)
+  const e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const rSf = await W.default.fetch(req('/api/chiave/sfida', {body: {}}), e, ctx);
+  assert.equal(rSf.status, 200);
+  assert.equal(map.get(today()), '2');
+  const rBad = await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'errata'}}), e, ctx);
+  assert.equal(rBad.status, 401);
+  assert.equal(map.get(today()), '4');
+
+  // Exhausted kvBudget rejects sfida & failed entra-password with 503 and zero KV puts, while valid login still succeeds
+  map.set(today(), String(W.kvBudgetMax() - 1));
+  const pBefore = puts();
+  assert.equal((await W.default.fetch(req('/api/chiave/sfida', {body: {}}), e, ctx)).status, 503);
+  assert.equal((await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'errata'}}), e, ctx)).status, 503);
+  assert.equal(puts(), pBefore);
+  assert.equal((await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password lunga 999'}}), e, ctx)).status, 200);
+});
+
+// ---- /api/area/cancella requires fresh re-authentication + UI guidance (Item 9) ----
+await t(async () => {
+  const {kv} = mkKv(), e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const id = await A.createMember(e, {...v});
+  const m = await kv.get(`m:${id}`, 'json');
+  m.pw = await A.hashPassword('password cancella 1');
+  m.keys = [{id: 'pk1', spki: Buffer.from(spki).toString('base64url'), at: sampleTs}];
+  await kv.put(`m:${id}`, JSON.stringify(m));
+  const l = await W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password cancella 1'}}), e, ctx);
+  const s1 = cookieVal(l);
+
+  // Impostazioni HTML guides reauth inside «Esci dalla rete» and loads Google GSI even when hasPw is true
+  const rImp = await W.default.fetch(req('/area/impostazioni', {method: 'GET', cookie: s1}), e, ctx);
+  assert.match(rImp.headers.get('Content-Security-Policy') || '', /accounts\.google\.com\/gsi\/client/);
+  const impHtml = await rImp.text();
+  assert.match(impHtml, /id="leave-pw"/);
+  assert.match(impHtml, /id="leave-ra-g"/);
+  assert.match(impHtml, /data-ra-pk/);
+
+  // Cancella rejected without reauth or with wrong password; member stays intact
+  const rNo = await W.default.fetch(req('/api/area/cancella', {body: {}, cookie: s1}), e, ctx);
+  assert.equal(rNo.status, 403); assert.equal((await rNo.json()).error, 'riautentica');
+  assert.equal((await W.default.fetch(req('/api/area/cancella', {body: {currentPw: 'sbagliata'}, cookie: s1}), e, ctx)).status, 403);
+  assert.ok(await kv.get(`m:${id}`));
+
+  // Cancella succeeds after passkey reauth
+  const ch = await (await W.default.fetch(req('/api/area/riautentica-sfida', {body: {}, cookie: s1}), e, ctx)).json();
+  const ass = await mkAssertion({challenge: ch.c});
+  assert.equal((await W.default.fetch(req('/api/area/riautentica', {body: {
+    c: ch.c, id: 'pk1',
+    cd: Buffer.from(ass.clientDataJSON).toString('base64url'),
+    ad: Buffer.from(ass.authenticatorData).toString('base64url'),
+    sig: Buffer.from(ass.signature).toString('base64url'),
+  }, cookie: s1}), e, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/api/area/cancella', {body: {}, cookie: s1}), e, ctx)).status, 200);
+  assert.equal(await kv.get(`m:${id}`), null);
+});
+
+// ---- Race-free per-member session index (ses-of:<memberId>:<sid>) & lazy legacy migration (Item 11) ----
+await t(async () => {
+  const {kv, map} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const id = await A.createMember(e, {...v});
+  const m = await kv.get(`m:${id}`, 'json'); m.pw = await A.hashPassword('password parallela 1'); await kv.put(`m:${id}`, JSON.stringify(m));
+
+  // Concurrent logins do not drop each other and do not rely on m.sessions
+  const [l1, l2, l3] = await Promise.all([
+    W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password parallela 1'}, headers: {'User-Agent': 'Mozilla/5.0 (Macintosh) Chrome/130.0'}}), e, ctx),
+    W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password parallela 1'}, headers: {'User-Agent': 'Mozilla/5.0 (iPhone) Safari/605.1'}}), e, ctx),
+    W.default.fetch(req('/api/chiave/entra-password', {body: {email: 'm@x.it', pw: 'password parallela 1'}, headers: {'User-Agent': 'Mozilla/5.0 (Linux) Firefox/130.0'}}), e, ctx),
+  ]);
+  const [s1, s2, s3] = [cookieVal(l1), cookieVal(l2), cookieVal(l3)];
+  assert.ok(s1 && s2 && s3 && new Set([s1, s2, s3]).size === 3);
+  assert.equal((await kv.get(`m:${id}`, 'json')).sessions.length, 0);
+
+  // Legacy plain-string session stays valid and lazily migrates into ses-of:<id>:<sid>
+  map.set('ses:LEGACY1', id);
+  assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: 'LEGACY1'}), e, ctx)).status, 200);
+  const mig = await kv.get('ses:LEGACY1', 'json');
+  assert.ok(mig && mig.sid && map.get(`ses-of:${id}:${mig.sid}`) === 'LEGACY1');
+
+  // Impostazioni lists all 4 sessions (3 concurrent + 1 migrated legacy)
+  const imp = await (await W.default.fetch(req('/area/impostazioni', {method: 'GET', cookie: s1}), e, ctx)).text();
+  assert.match(imp, /Chrome su Mac/);
+  assert.match(imp, /Safari su iPhone/);
+  assert.match(imp, /Firefox su Linux/);
+
+  // Single-session revocation revokes the legacy migrated session by sid
+  assert.equal((await W.default.fetch(req('/api/area/sessioni/revoca', {body: {sid: mig.sid}, cookie: s1}), e, ctx)).status, 200);
+  assert.equal(map.get('ses:LEGACY1'), undefined);
+  assert.equal(map.get(`ses-of:${id}:${mig.sid}`), undefined);
+
+  // «Chiudi tutte le altre sessioni» revokes both s2 and s3 while keeping s1 alive
+  assert.equal((await W.default.fetch(req('/api/area/sessioni/revoca', {body: {altre: true}, cookie: s1}), e, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s1}), e, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s2}), e, ctx)).headers.get('Location'), '/accedi');
+  assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s3}), e, ctx)).headers.get('Location'), '/accedi');
 });
 
 console.log(`${n} checks pass`);

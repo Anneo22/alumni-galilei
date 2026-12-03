@@ -5,7 +5,7 @@
 //
 // KV keys (binding MESSAGGI):
 //   m:<id>    member record; its metadata carries the public card (for visible adults only), so the directory is one list() call
-//   me:<email> -> id      inv:<token> -> id (30 days)      ses:<token> -> JSON session (30 days)      ch:<challenge> (5 minutes)
+//   me:<email> -> id      inv:<token> -> id (30 days)      ses:<token> -> JSON session (30 days)      ses-of:<id>:<sid> -> token (30 days)      ch:<challenge> (5 minutes)
 // Password: PBKDF2-SHA256, 100,000 iterations (the Workers maximum), per-member salt; 10 failed tries lock for 15 minutes.
 // Google: shown only when GOOGLE_CLIENT_ID is set; ID token is verified on the server against Google's keys,
 // and lets in only an approved member with that same verified email.
@@ -20,8 +20,28 @@ const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\
 const unb64u = s => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(s).length + 3) % 4)), c => c.charCodeAt(0));
 const token = () => b64u(crypto.getRandomValues(new Uint8Array(24)));
 const sha256 = async data => new Uint8Array(await crypto.subtle.digest('SHA-256', data));
-const json = (body, status = 200, headers = {}) => {  // a header given as an array is sent once per value (two cookies)
-  const h = new Headers({'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
+export const jsJson = v => JSON.stringify(v).replace(/</g, '\\u003c');
+export function secHeaders({csp = "default-src 'none'; frame-ancestors 'none'", referrer = 'strict-origin-when-cross-origin', noStore = true} = {}) {
+  const h = new Headers({
+    'Content-Security-Policy': csp,
+    'X-Frame-Options': 'DENY',
+    'Strict-Transport-Security': 'max-age=31536000',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': referrer,
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
+  });
+  if (noStore) h.set('Cache-Control', 'no-store');
+  return h;
+}
+export const redirect = (location, headers = {}, opts = {}) => {
+  const h = secHeaders(opts);
+  h.set('Location', location);
+  for (const [k, v] of Object.entries(headers)) for (const x of [].concat(v)) h.append(k, x);
+  return new Response(null, {status: 303, headers: h});
+};
+export const json = (body, status = 200, headers = {}) => {  // a header given as an array is sent once per value (two cookies)
+  const h = secHeaders();
+  h.set('Content-Type', 'application/json');
   for (const [k, v] of Object.entries(headers)) for (const x of [].concat(v)) h.append(k, x);
   return new Response(JSON.stringify(body), {status, headers: h});
 };
@@ -32,7 +52,11 @@ const initials = nome => {
   return (parts.length === 1 ? parts[0].slice(0, 2) : parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 };
 
-const EMAIL_RE = /^[^\s@<>"]{1,64}@[^\s@<>"]+\.[a-z]{2,}$/i;
+export const SITE = 'https://alumnigalileipz.org';
+export const ORIGINS = [SITE, 'https://www.alumnigalileipz.org'];
+export const originOk = (request, env) => env.DEV === '1' || ORIGINS.includes(request.headers.get('Origin') || '');
+
+export const EMAIL_RE = /^(?!.*\.\.)[A-Za-z0-9_%+-](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9_%+-])?@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
 const TG_RE = /^@[A-Za-z0-9_]{5,32}$/;
 const LINKEDIN_RE = /^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[A-Za-z0-9\-_%]+\/?$/;
 const DIAL_RE = /^\+[1-9]\d{0,3}$/;
@@ -165,7 +189,7 @@ export function normalizeContact(t, raw, dial = '+39') {
 export function contactHref(t, v) {
   const norm = normalizeContact(t, v);
   if (!norm) return '';
-  if (t === 'email') return 'mailto:' + norm;
+  if (t === 'email') return 'mailto:' + encodeURIComponent(norm).replace(/%40/g, '@');
   if (t === 'tel') return 'tel:' + norm;
   if (t === 'tg') return 'https://t.me/' + norm.slice(1);
   if (t === 'li') return norm;
@@ -175,7 +199,7 @@ export function contactHref(t, v) {
 export function contactLink(c) {
   const s = String(c || '').trim();
   if (!s) return '';
-  if (EMAIL_RE.test(s)) return 'mailto:' + s.toLowerCase();
+  if (EMAIL_RE.test(s)) return 'mailto:' + encodeURIComponent(s.toLowerCase()).replace(/%40/g, '@');
   if (TG_RE.test(s)) return 'https://t.me/' + s.slice(1);
   if (LINKEDIN_RE.test(s)) return s;
   const p = normalizePhone(s);
@@ -242,11 +266,28 @@ async function saveMember(env, m) {
   await env.MESSAGGI.put(`m:${m.id}`, JSON.stringify(m), c ? {metadata: c} : {});
 }
 
+async function listPrefix(env, prefix) {
+  const keys = []; let cursor;
+  do {
+    const l = await env.MESSAGGI.list({prefix, cursor});
+    keys.push(...l.keys);
+    cursor = l.list_complete ? undefined : l.cursor;
+  } while (cursor);
+  return keys;
+}
+
+async function clearFail(env, email) {
+  if (!email) return;
+  const lock = `fail:${email}`;
+  if (await env.MESSAGGI.get(lock)) await env.MESSAGGI.delete(lock);
+}
+
 export async function createMember(env, v) {  // called when the founders approve a request
-  const old = await env.MESSAGGI.get(`me:${v.email}`);
+  const email = String(v.email || '').trim().toLowerCase();
+  const old = await env.MESSAGGI.get(`me:${email}`);
   const id = old || crypto.randomUUID();
   const adult = typeof v.maggiorenne === 'boolean' ? v.maggiorenne : v.ruolo === 'ex';
-  const cleanV = {...v, maggiorenne: adult};
+  const cleanV = {...v, email, maggiorenne: adult};
   if (cleanV.linkedin) {
     const normLi = normalizeContact('li', cleanV.linkedin);
     if (normLi) cleanV.contatti = [{t: 'li', v: normLi, vis: false}];
@@ -262,6 +303,15 @@ export async function createMember(env, v) {  // called when the founders approv
       m.keys = prev.keys || [];
       if (prev.pw) m.pw = prev.pw;
       if (Array.isArray(prev.sessions)) m.sessions = prev.sessions;
+      if (prev.dal) m.dal = prev.dal;
+      if (prev.v?.fondatore === true) m.v.fondatore = true;
+      if (adult) {
+        const merged = memberContacts(prev);
+        for (const c of (Array.isArray(cleanV.contatti) ? cleanV.contatti : [])) {
+          if (!merged.some(x => x.t === c.t && x.v === c.v) && merged.length < MAX_CONTACTS) merged.push(c);
+        }
+        if (merged.length) m.v.contatti = merged;
+      }
     }
   }
   await saveMember(env, m);
@@ -281,16 +331,74 @@ export async function confirmAdult(env, id) {
 
 export async function invite(env, id, origin) {
   const t = token();
-  await env.MESSAGGI.put(`inv:${t}`, id, {expirationTtl: INVITE_TTL});
+  await env.MESSAGGI.put(`inv:${t}`, id, {expirationTtl: INVITE_TTL, metadata: {id}});
   return `${origin}/attiva?t=${t}`;
+}
+
+async function revokeAllSessions(env, id, m = null) {
+  const keys = await listPrefix(env, `ses-of:${id}:`);
+  for (const k of keys) {
+    const tok = await env.MESSAGGI.get(k.name);
+    if (tok) await env.MESSAGGI.delete(`ses:${tok}`);
+    await env.MESSAGGI.delete(k.name);
+  }
+  if (Array.isArray(m?.sessions)) {
+    for (const s of m.sessions) if (s && s.k) await env.MESSAGGI.delete(`ses:${s.k}`);
+  }
+}
+
+async function revokeOtherSessions(env, me, keepTok, keepSid) {
+  const keys = await listPrefix(env, `ses-of:${me.id}:`);
+  for (const k of keys) {
+    const sid = k.name.slice(`ses-of:${me.id}:`.length);
+    const tok = await env.MESSAGGI.get(k.name);
+    if (tok === keepTok || (keepSid && sid === keepSid)) continue;
+    if (tok) await env.MESSAGGI.delete(`ses:${tok}`);
+    await env.MESSAGGI.delete(k.name);
+  }
+  if (Array.isArray(me.sessions) && me.sessions.length) {
+    for (const s of me.sessions) {
+      if (s && s.k && s.k !== keepTok) await env.MESSAGGI.delete(`ses:${s.k}`);
+    }
+    me.sessions = [];
+    return true;
+  }
+  return false;
+}
+
+async function listMemberSessions(env, me) {
+  const cutoff = Date.now() - SESSION_TTL * 1000;
+  const keys = await listPrefix(env, `ses-of:${me.id}:`);
+  const out = [], seen = new Set();
+  for (const k of keys) {
+    const sid = k.name.slice(`ses-of:${me.id}:`.length);
+    const md = k.metadata || {};
+    seen.add(sid);
+    out.push({sid, at: md.at || '', label: md.label || 'Browser'});
+  }
+  if (Array.isArray(me.sessions)) {
+    for (const s of me.sessions) {
+      if (!s || !s.sid || seen.has(s.sid) || (s.at && Date.parse(s.at) <= cutoff)) continue;
+      seen.add(s.sid);
+      out.push({sid: s.sid, at: s.at || '', label: s.label || 'Browser'});
+    }
+  }
+  out.sort((a, b) => (a.at || '').localeCompare(b.at || ''));
+  return out;
 }
 
 export async function revoke(env, id) {
   const m = await env.MESSAGGI.get(`m:${id}`, 'json');
   if (!m) return false;
-  if (Array.isArray(m.sessions)) {
-    for (const s of m.sessions) if (s && s.k) await env.MESSAGGI.delete(`ses:${s.k}`);
+  await revokeAllSessions(env, id, m);
+  const invKeys = await listPrefix(env, 'inv:');
+  for (const k of invKeys) {
+    const owner = k.metadata?.id ?? await env.MESSAGGI.get(k.name);
+    if (owner === id) await env.MESSAGGI.delete(k.name);
   }
+  await env.MESSAGGI.delete(`fail:${m.v.email}`);
+  await env.MESSAGGI.delete(`aiuto:${id}`);
+  await env.MESSAGGI.delete(`mag:${id}`);
   await env.MESSAGGI.delete(`m:${id}`);
   await env.MESSAGGI.delete(`me:${m.v.email}`);
   return true;  // any remaining open session dies at the next request because m:<id> no longer exists
@@ -321,6 +429,19 @@ async function sessionInfo(request, env) {
   const raw = await env.MESSAGGI.get(`ses:${tok}`); if (!raw) return null;
   const ses = parseSessionValue(raw); if (!ses || !ses.id) return null;
   const me = await env.MESSAGGI.get(`m:${ses.id}`, 'json'); if (!me) return null;
+  // Lazily migrate existing sessions into the per-member ses-of:<memberId>:<sid> index.
+  let needsSesPut = false;
+  if (!ses.sid) {
+    ses.sid = token().slice(0, 10);
+    ses.at = ses.at || new Date().toISOString();
+    ses.label = ses.label || parseDevice(request?.headers?.get('User-Agent'));
+    needsSesPut = true;
+  }
+  const idxKey = `ses-of:${ses.id}:${ses.sid}`;
+  if (needsSesPut || !(await env.MESSAGGI.get(idxKey))) {
+    if (needsSesPut) await env.MESSAGGI.put(`ses:${tok}`, JSON.stringify(ses), {expirationTtl: SESSION_TTL});
+    await env.MESSAGGI.put(idxKey, tok, {expirationTtl: SESSION_TTL, metadata: {sid: ses.sid, at: ses.at || '', label: ses.label || 'Browser'}});
+  }
   return {me, ses, tok};
 }
 
@@ -334,17 +455,16 @@ async function startSession(env, id, secure, request = null) {
   const label = parseDevice(request?.headers?.get('User-Agent'));
   const sesObj = {id, sid, at, label, reauthAt: 0};
   await env.MESSAGGI.put(`ses:${t}`, JSON.stringify(sesObj), {expirationTtl: SESSION_TTL});
-  const m = await env.MESSAGGI.get(`m:${id}`, 'json');
-  if (m) {
-    const cutoff = Date.now() - SESSION_TTL * 1000;
-    const list = (Array.isArray(m.sessions) ? m.sessions : []).filter(x => x && x.k && (!x.at || Date.parse(x.at) > cutoff));
-    list.push({sid, k: t, at, label});
-    while (list.length > MAX_SESSIONS) {
-      const dropped = list.shift();
-      if (dropped?.k) await env.MESSAGGI.delete(`ses:${dropped.k}`);
+  await env.MESSAGGI.put(`ses-of:${id}:${sid}`, t, {expirationTtl: SESSION_TTL, metadata: {sid, at, label}});
+  const keys = await listPrefix(env, `ses-of:${id}:`);
+  if (keys.length > MAX_SESSIONS) {
+    keys.sort((a, b) => (a.metadata?.at || '').localeCompare(b.metadata?.at || ''));
+    for (const k of keys.slice(0, keys.length - MAX_SESSIONS)) {
+      if (k.name === `ses-of:${id}:${sid}`) continue;
+      const oldTok = await env.MESSAGGI.get(k.name);
+      if (oldTok) await env.MESSAGGI.delete(`ses:${oldTok}`);
+      await env.MESSAGGI.delete(k.name);
     }
-    m.sessions = list;
-    await saveMember(env, m);
   }
   // ag_in carries no secret: it only lets the public pages say «La tua area» instead of «Accedi».
   return [`${COOKIE}=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL}${secure ? '; Secure' : ''}`, `ag_in=1; Path=/; SameSite=Lax; Max-Age=${SESSION_TTL}${secure ? '; Secure' : ''}`];
@@ -556,12 +676,12 @@ else{mk('circle',{cx:0,cy:0,r:n.r},g);mk('circle',{class:'core',cx:0,cy:0,r:Math
 const ls=links.map(([a,b,open])=>{const A=ns[a],B=ns[b],len=Math.hypot(B.ax-A.ax,B.ay-A.ay),ux=(B.ax-A.ax)/len,uy=(B.ay-A.ay)/len;
 const at={x1:(A.ax+ux*A.gap).toFixed(2),y1:(A.ay+uy*A.gap).toFixed(2),x2:(B.ax-ux*B.gap).toFixed(2),y2:(B.ay-uy*B.gap).toFixed(2)};return{at,open:!!open,line:mk('line',{...at,class:open?'open':''},lg)}});return{ns,ls,lg}};`;
 
-const YOUJS = `{const svg=document.getElementById('net-you');if(svg){const n=drawNet(svg,${JSON.stringify(NETS.you)}),seat=n.ns.find(x=>x.seat),open=n.ls.filter(l=>l.open),E='cubic-bezier(.19,1,.22,1)';
+const YOUJS = `{const svg=document.getElementById('net-you');if(svg){const n=drawNet(svg,${jsJson(NETS.you)}),seat=n.ns.find(x=>x.seat),open=n.ls.filter(l=>l.open),E='cubic-bezier(.19,1,.22,1)';
 const take=()=>{seat.g.classList.add('taken');seat.fill.setAttribute('opacity',1);open.forEach(l=>l.line.classList.remove('open'))};let seen=false;try{seen=sessionStorage.getItem('ag-tu')==='1';sessionStorage.setItem('ag-tu','1')}catch{}
 if(seen||matchMedia('(prefers-reduced-motion: reduce)').matches||!svg.animate)take();
 else window.agTurn.then(()=>new Promise(r=>setTimeout(r,200))).then(async()=>{for(const l of open){const s=mk('line',{...l.at,pathLength:1,'stroke-dasharray':1,'stroke-dashoffset':1},n.lg);l.line.animate([{opacity:1},{opacity:0}],{duration:280,fill:'forwards'});await s.animate([{strokeDashoffset:1},{strokeDashoffset:0}],{duration:280,easing:E,fill:'forwards'}).finished}
 seat.g.classList.add('taken');seat.fill.animate([{opacity:0},{opacity:1}],{duration:640,easing:E,fill:'forwards'});seat.head.animate([{fillOpacity:.25},{fillOpacity:1}],{duration:640,easing:E,fill:'forwards'})})}}`;
-const CHIJS = `{const svg=document.getElementById('net-chi');if(svg)drawNet(svg,${JSON.stringify(NETS.chi)})}`;
+const CHIJS = `{const svg=document.getElementById('net-chi');if(svg)drawNet(svg,${jsJson(NETS.chi)})}`;
 
 function accountNav(me, current = '') {
   const roleLabel = me.v.ruolo === 'studente' ? (isAdult(me) ? 'Studente · 18+' : 'Studente') : (isAdult(me) ? 'Ex studente' : 'Ex studente · minorenne');
@@ -569,35 +689,44 @@ function accountNav(me, current = '') {
   return `${back}<div class="acct" id="acct"><button type="button" class="avatar-btn" id="acct-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="acct-menu" aria-label="Menu account: ${esc(me.v.nome)}"><span class="avatar" aria-hidden="true">${esc(initials(me.v.nome))}</span></button><div class="acct-menu" id="acct-menu" role="menu" hidden><div class="acct-head"><strong>${esc(me.v.nome)}</strong><span>${esc(roleLabel)}</span></div><a role="menuitem" href="/area"${current === 'area' ? ' aria-current="page"' : ''}>Area riservata</a><a role="menuitem" href="/area/profilo"${current === 'profilo' ? ' aria-current="page"' : ''}>Profilo</a><a role="menuitem" href="/area/impostazioni"${current === 'impostazioni' ? ' aria-current="page"' : ''}>Impostazioni</a>${me.v.fondatore === true ? `<a role="menuitem" href="/fondatori"${current === 'fondatori' ? ' aria-current="page"' : ''}>Fondatori</a>` : ''}<hr><form method="post" action="/esci"><button role="menuitem" type="submit" class="acct-out">Esci</button></form></div></div>`;
 }
 
-function shell(title, body, {script = '', wide = false, door = false, head = '', home = '/', nets = '', status = 200} = {}) {
+const cspHash = async s => `'sha256-${btoa(String.fromCharCode(...(await sha256(enc.encode(s)))))}'`;
+
+async function shell(title, body, {script = '', wide = false, door = false, head = '', home = '/', nets = '', status = 200, google = false, referrer = 'strict-origin-when-cross-origin', headers = {}} = {}) {
   const logo = (w) => `<a class="name" id="ag-logo" href="${home}" aria-label="Alumni Galilei"><img class="vt-mark" src="/mark.svg" alt="" width="${w}" height="${w}"><span class="vt-name">Alumni <i>Galilei</i></span></a>`;
   const top = door ? `<header class="door">${logo(56)}</header>` : `<header class="shell"><div class="frame mast">${logo(40)}${body.nav ? `<nav class="tools" aria-label="Area riservata">${body.nav}</nav>` : ''}</div><span id="progress" aria-hidden="true"></span></header>`;
+  const headJs = `try{const t=localStorage.getItem('alumni-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}\n${TURN}`;
+  const bodyJs = `${RUN}\n${nets ? NETJS + nets : ''}\n${script}`;
+  const hashes = `${await cspHash(headJs)} ${await cspHash(bodyJs)}`;
+  const csp = google
+    ? `default-src 'self'; script-src 'self' ${hashes} https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; font-src 'self'; connect-src 'self' https://accounts.google.com/gsi/; form-action 'self'; frame-src https://accounts.google.com/gsi/; frame-ancestors 'none'; base-uri 'self'; object-src 'none'`
+    : `default-src 'self'; script-src 'self' ${hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'`;
+  const h = secHeaders({csp, referrer});
+  h.set('Content-Type', 'text/html; charset=utf-8');
+  h.set('X-Robots-Tag', 'noindex');
+  for (const [k, v] of Object.entries(headers)) for (const x of [].concat(v)) h.append(k, x);
   return new Response(`<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Alumni Galilei</title><link rel="icon" href="/favicon.svg">
 <link rel="preload" href="/fonts/wm-ebg.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/wm-ebgi.woff2" as="font" type="font/woff2" crossorigin><link rel="expect" href="#ag-logo" blocking="render">${head}
-<script>try{const t=localStorage.getItem('alumni-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}
-${TURN}</script>
+<script>${headJs}</script>
 <style>${CSS}</style></head>
 <body>${top}<main class="${wide || !door ? 'frame wide' : 'narrow'}">${body.main}</main>
-<script>${RUN}
-${nets ? NETJS + nets : ''}
-${script}</script></body></html>`, {status, headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex'}});
+<script>${bodyJs}</script></body></html>`, {status, headers: h});
 }
 const rateOk = async (r, lim) => !lim || (await lim.limit({key: r.headers.get('CF-Connecting-IP') || 'local'})).success;
-const tooMany = () => shell('Troppi tentativi', {main: '<h1>Troppi tentativi</h1><p>Hai fatto troppe richieste: riprova tra un minuto.</p>'}, {door: true, status: 429});
+const tooMany = (opts = {}) => shell('Troppi tentativi', {main: '<h1>Troppi tentativi</h1><p>Hai fatto troppe richieste: riprova tra un minuto.</p>'}, {door: true, status: 429, ...opts});
 const NOKEY = 'Questo browser non sa creare chiavi d’accesso. Aggiorna il telefono o il browser, oppure usa un altro dispositivo.';
 
 function activatePage(name, t) {
   return shell('Attiva l’accesso', {main: `<h1>Ciao ${esc(first(name))}</h1><div class="box"><p>Scegli come entrerai nell’area riservata. La chiave d’accesso usa l’impronta, il viso o il codice del telefono: niente da ricordare.</p><button class="b" id="go">Crea la chiave d’accesso</button><p class="st" id="st" role="status"></p>
 <form id="pw" style="margin-top:22px;border-top:1px solid var(--r);padding-top:6px"><label for="p1">Oppure scegli una password (almeno 10 caratteri)</label><input id="p1" type="password" autocomplete="new-password" minlength="10" required><label for="p2">Ripetila</label><input id="p2" type="password" autocomplete="new-password" minlength="10" required><button class="b ghost" style="margin-top:14px">Usa la password</button><p class="st" id="st2" role="status"></p></form></div>`},
-    {script: `const t=${JSON.stringify(t)},st=document.getElementById('st'),go=document.getElementById('go');
-go.onclick=async()=>{st.textContent='';if(!window.PublicKeyCredential){st.textContent=${JSON.stringify(NOKEY)};return}go.setAttribute('aria-busy','true');
+    {script: `const t=${jsJson(t)},st=document.getElementById('st'),go=document.getElementById('go');
+go.onclick=async()=>{st.textContent='';if(!window.PublicKeyCredential){st.textContent=${jsJson(NOKEY)};return}go.setAttribute('aria-busy','true');
 try{const o=await post('/api/chiave/inizio',{t});const cred=await navigator.credentials.create({publicKey:{challenge:unb64u(o.c),rp:{id:location.hostname,name:'Alumni Galilei'},user:{id:unb64u(o.uid),name:o.name,displayName:o.name},pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{residentKey:'required',userVerification:'preferred'},attestation:'none',timeout:120000}});
-const r=cred.response;if(!r.getPublicKey){st.textContent=${JSON.stringify(NOKEY)};return}
+const r=cred.response;if(!r.getPublicKey){st.textContent=${jsJson(NOKEY)};return}
 await post('/api/chiave/fine',{t,c:o.c,id:b64u(cred.rawId),cd:b64u(r.clientDataJSON),spki:b64u(r.getPublicKey()),alg:r.getPublicKeyAlgorithm()});location.href='/area'}
 catch(e){st.textContent=e.message==='scaduto'?'Questo link è scaduto o è già stato usato. Scrivici e te ne mandiamo un altro.':'Non è andata. Riprova, oppure scegli una password qui sotto.'}go.removeAttribute('aria-busy')};
 document.getElementById('pw').onsubmit=async e=>{e.preventDefault();const s2=document.getElementById('st2'),a=document.getElementById('p1').value,b=document.getElementById('p2').value;
 if(a.length<10){s2.textContent='Almeno 10 caratteri.';return}if(a!==b){s2.textContent='Le due password non coincidono.';return}
-try{await post('/api/chiave/password',{t,pw:a});location.href='/area'}catch(x){s2.textContent=x.message==='scaduto'?'Questo link è scaduto o è già stato usato. Scrivici e te ne mandiamo un altro.':'Non è andata. Riprova.'}}`, door: true});
+try{await post('/api/chiave/password',{t,pw:a});location.href='/area'}catch(x){s2.textContent=x.message==='scaduto'?'Questo link è scaduto o è già stato usato. Scrivici e te ne mandiamo un altro.':'Non è andata. Riprova.'}}`, door: true, referrer: 'no-referrer'});
 }
 
 function loginPage(googleId) {
@@ -606,7 +735,7 @@ function loginPage(googleId) {
 <p class="or"><span>oppure con email e password</span></p><form id="pw"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required><label for="pp">Password</label><input id="pp" type="password" autocomplete="current-password" required><button class="b ghost wide" style="margin-top:16px">Accedi con la password</button><p class="st" id="st2" role="status"></p></form></div>
 <details class="help"><summary>Password dimenticata o telefono nuovo?</summary><form id="aiuto"><p>Scrivi l’email con cui ti sei iscritto: avvisiamo i fondatori, che ti mandano un nuovo link d’accesso.</p><label for="ae">Email</label><input id="ae" type="email" autocomplete="email" required><button class="b ghost" style="margin-top:14px">Chiedi un nuovo link</button><p class="st" id="st4" role="status"></p></form></details>`},
     {script: `const st=document.getElementById('st'),go=document.getElementById('go');
-go.onclick=async()=>{st.textContent='';if(!window.PublicKeyCredential){st.textContent=${JSON.stringify(NOKEY)};return}go.setAttribute('aria-busy','true');
+go.onclick=async()=>{st.textContent='';if(!window.PublicKeyCredential){st.textContent=${jsJson(NOKEY)};return}go.setAttribute('aria-busy','true');
 try{const o=await post('/api/chiave/sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
 await post('/api/chiave/entra',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature),uh:r.userHandle?b64u(r.userHandle):''});location.href='/area'}
 catch(e){st.textContent='Accesso non riuscito. Se hai cambiato dispositivo, usa Google o la password, oppure chiedi un nuovo link qui sotto.'}go.removeAttribute('aria-busy')};
@@ -614,8 +743,8 @@ document.getElementById('pw').onsubmit=async e=>{e.preventDefault();const s2=doc
 try{await post('/api/chiave/entra-password',{email:document.getElementById('em').value.trim(),pw:document.getElementById('pp').value});location.href='/area'}catch(x){s2.textContent=x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Email o password non corrette.'}};
 document.getElementById('aiuto').onsubmit=async e=>{e.preventDefault();const s4=document.getElementById('st4'),b=e.target.querySelector('button');b.setAttribute('aria-busy','true');
 try{await post('/api/chiave/aiuto',{email:document.getElementById('ae').value.trim()});s4.textContent='Fatto. Se l’email è di un iscritto, ti arriva un nuovo link appena uno dei fondatori lo vede.';b.disabled=true}catch(x){s4.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Non è partita. Riprova.'}b.removeAttribute('aria-busy')};
-${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('gbtn');google.accounts.id.initialize({client_id:${JSON.stringify(googleId)},ux_mode:'popup',callback:async r=>{const s3=document.getElementById('st3');s3.textContent='';try{await post('/api/chiave/google',{credential:r.credential});location.href='/area'}catch(x){s3.textContent='Questo account Google non corrisponde a nessun iscritto. Usa l’email con cui ti sei iscritto.'}}});
-google.accounts.id.renderButton(el,{type:'standard',theme:(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',size:'large',text:'signin_with',shape:'rectangular',logo_alignment:'center',width:Math.min(400,Math.round(el.clientWidth)),locale:'it'})};` : ''}`, head: googleId ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', door: true});
+${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('gbtn');google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{const s3=document.getElementById('st3');s3.textContent='';try{await post('/api/chiave/google',{credential:r.credential});location.href='/area'}catch(x){s3.textContent='Questo account Google non corrisponde a nessun iscritto. Usa l’email con cui ti sei iscritto.'}}});
+google.accounts.id.renderButton(el,{type:'standard',theme:(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',size:'large',text:'signin_with',shape:'rectangular',logo_alignment:'center',width:Math.min(400,Math.round(el.clientWidth)),locale:'it'})};` : ''}`, head: googleId ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', door: true, google: Boolean(googleId)});
 }
 
 function cardContacts(c) {
@@ -672,7 +801,7 @@ function areaPage(me, cards, wa = '') {
     : '<p class="empty">Nessuno ha ancora reso visibile la propria scheda. Puoi attivare la tua da <a href="/area/profilo">Profilo</a>.</p>';
 
   const hello = text => `<section class="hello"><div><h1>Ciao ${esc(first(v.nome))}</h1>${text}</div><svg class="net" id="net-you" viewBox="0 0 360 170" aria-hidden="true"></svg></section>`;
-  const waSection = wa ? `<section class="part"><header><h2>Community</h2><p>Lo spazio condiviso della rete.</p></header><div><div class="box"><p>${adult ? 'La community WhatsApp è aperta a tutta la rete dai 14 anni; il gruppo Telegram è riservato ai maggiorenni (il link personale arriva nel benvenuto). Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare ai gruppi.' : 'La community WhatsApp della rete è aperta a tutti gli iscritti dai 14 anni. Nel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono; prima di entrare leggi le <a href="/regole">regole della community</a>.'}</p><a class="b" href="${esc(wa)}" rel="noopener" target="_blank">Entra nella community WhatsApp</a></div></div></section>` : '';
+  const waSection = wa ? `<section class="part"><header><h2>Community</h2><p>Lo spazio condiviso della rete.</p></header><div><div class="box"><p>${adult ? 'La community WhatsApp è aperta a tutta la rete dai 14 anni; il gruppo Telegram è riservato ai maggiorenni (il link personale arriva nel benvenuto). Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare ai gruppi.' : 'La community WhatsApp della rete è aperta a tutti gli iscritti dai 14 anni. Nel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono; prima di entrare leggi le <a href="/regole">regole della community</a>.'}</p><a class="b" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">Entra nella community WhatsApp</a></div></div></section>` : '';
 
   const main = adult ? `${HATCH}${hello(`<p>Scopri gli iscritti maggiorenni che hanno scelto di condividere la propria scheda e scrivi direttamente a chi ha reso disponibile un recapito.${!me.visibile ? ' La tua scheda è nascosta: puoi gestirla da <a href="/area/profilo">Profilo</a>.' : ''}</p>`)}
 ${figs}${waSection}
@@ -738,7 +867,7 @@ function profiloPage(me) {
 <p class="st" id="st-prof" role="status"></p>
 </form></div></section>`;
 
-  const script = `const COUNTRIES=${JSON.stringify(COUNTRIES)};
+  const script = `const COUNTRIES=${jsJson(COUNTRIES)};
 const DIALS=[...new Set(COUNTRIES.map(c=>c[2]))].sort((a,b)=>b.length-a.length);
 const list=document.getElementById('ct-list'),addBtn=document.getElementById('ct-add'),st=document.getElementById('st-prof');
 const PLACE={email:'nome@esempio.it',tel:'333 123 4567 oppure 0971 123456',tg:'@utente',li:'https://www.linkedin.com/in/nome-cognome'};
@@ -816,7 +945,7 @@ function makeRow(item={t:'email',v:'',vis:true}){
   list.append(row);updateAdd();
 }
 
-for(const c of ${JSON.stringify(initialContacts)})makeRow(c);
+for(const c of ${jsJson(initialContacts)})makeRow(c);
 addBtn.addEventListener('click',()=>{if(list.children.length<${MAX_CONTACTS})makeRow({t:'email',v:'',vis:true})});
 document.getElementById('prof').onsubmit=async e=>{
   e.preventDefault();st.textContent='';
@@ -838,16 +967,15 @@ function formatWhen(iso) {
   try { return new Date(iso).toLocaleString('it-IT', {timeZone: 'Europe/Rome', dateStyle: 'medium', timeStyle: 'short'}); } catch { return ''; }
 }
 
-function impostazioniPage(me, curSid, googleId) {
+function impostazioniPage(me, curSid, googleId, sessions = []) {
   const adult = isAdult(me);
-  const sessions = Array.isArray(me.sessions) ? me.sessions : [];
   const otherSessions = sessions.filter(s => s.sid && s.sid !== curSid);
   const hasPasskey = Array.isArray(me.keys) && me.keys.length > 0;
   const hasGoogle = Boolean(googleId);
   const hasPw = Boolean(me.pw);
   const canRemoveKey = (me.keys?.length || 0) > 1 || hasPw || hasGoogle;
 
-  const reauthUi = !hasPw ? `<div class="reauth-box" id="reauth-box"><p style="margin:0;color:var(--i)"><strong>Conferma la tua identità prima di aggiungere una password</strong></p><p class="hint">Per sicurezza chiediamo una nuova autenticazione prima di modificare le credenziali.</p><div class="reauth-acts">${hasPasskey ? '<button type="button" class="b ghost sm" id="ra-pk">Conferma con chiave d’accesso</button>' : ''}${hasGoogle ? '<div id="ra-g" class="gbtn" style="margin-top:0"></div>' : ''}</div><p class="st" id="st-ra" role="status"></p></div>` : '';
+  const reauthUi = !hasPw ? `<div class="reauth-box" id="reauth-box"><p style="margin:0;color:var(--i)"><strong>Conferma la tua identità prima di aggiungere una password</strong></p><p class="hint">Per sicurezza chiediamo una nuova autenticazione prima di modificare le credenziali.</p><div class="reauth-acts">${hasPasskey ? '<button type="button" class="b ghost sm" id="ra-pk" data-ra-pk>Conferma con chiave d’accesso</button>' : ''}${hasGoogle ? '<div id="ra-g" class="gbtn" style="margin-top:0"></div>' : ''}</div><p class="st" id="st-ra" role="status"></p></div>` : '';
 
   const pwSection = `<section class="part first"><header><h2>Accesso e password</h2><p>${hasPasskey || hasGoogle ? 'La password è facoltativa se entri con la chiave d’accesso o con Google.' : 'Usa almeno 10 caratteri.'}</p><p class="hint">Se cambi dispositivo o dimentichi la password, dalla pagina <a href="/accedi">Accedi</a> puoi chiedere un nuovo link ai fondatori.</p></header><div><div class="box">${reauthUi}<form id="npw">
 ${hasPw ? '<label for="cpw">Password attuale</label><input id="cpw" type="password" autocomplete="current-password" required>' : ''}
@@ -867,16 +995,20 @@ ${hasPasskey ? `<div class="box"><h3>Chiavi d’accesso</h3><p class="hint" styl
   const exitSection = `<section class="part"><header><h2>Uscita</h2><p>«Esci» chiude solo la sessione su questo dispositivo. «Esci dalla rete» cancella definitivamente il tuo profilo sul sito.</p></header><div><div class="box"><h3>Chiudi la sessione</h3><p>Potrai rientrare in qualsiasi momento da Accedi.</p><form method="post" action="/esci"><button class="b ghost">Esci da questo dispositivo</button></form></div>
 <div class="box danger"><h3>Esci dalla rete</h3><p>Questa azione cancella subito i tuoi dati sul server dell’area riservata e avvisa i fondatori di rimuoverti dai gruppi e cancellare le email entro 30 giorni.</p>
 <details class="help" id="leave-box" style="margin-top:8px"><summary>Voglio uscire dalla rete e cancellare i miei dati</summary>
+<div class="reauth-box" style="margin-top:10px"><p style="margin:0;color:var(--i)"><strong>Conferma prima la tua identità</strong></p><p class="hint">Per sicurezza chiediamo una nuova autenticazione prima di cancellare l’account.</p>
+${hasPw ? '<label for="leave-pw">Password attuale</label><input id="leave-pw" type="password" autocomplete="current-password">' : ''}
+${hasPasskey || hasGoogle ? `<div class="reauth-acts">${hasPasskey ? '<button type="button" class="b ghost sm" data-ra-pk>Conferma con chiave d’accesso</button>' : ''}${hasGoogle ? '<div id="leave-ra-g" class="gbtn" style="margin-top:0"></div>' : ''}</div>` : ''}
+<p class="st" id="st-leave-ra" role="status"></p></div>
 <label class="check"><input type="checkbox" id="leave-ok"><span>Confermo di voler lasciare Alumni Galilei · Potenza e cancellare subito il mio account sul sito.</span></label>
 <button type="button" class="b ghost" id="leave-go" style="margin-top:12px" disabled>Conferma: esci dalla rete</button>
 <p class="st" id="st-leave" role="status"></p></details></div></div></section>`;
 
   const script = `const say=(id,t)=>{const e=document.getElementById(id);if(e)e.textContent=t};
-const raPk=document.getElementById('ra-pk');
-if(raPk){raPk.onclick=async()=>{say('st-ra','');if(!window.PublicKeyCredential){say('st-ra',${JSON.stringify(NOKEY)});return}raPk.setAttribute('aria-busy','true');
+const sayRa=t=>{say('st-ra',t);say('st-leave-ra',t)};
+document.querySelectorAll('[data-ra-pk]').forEach(btn=>btn.onclick=async()=>{sayRa('');if(!window.PublicKeyCredential){sayRa(${jsJson(NOKEY)});return}btn.setAttribute('aria-busy','true');
 try{const o=await post('/api/area/riautentica-sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
-await post('/api/area/riautentica',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature)});say('st-ra','Identità confermata per 5 minuti: ora puoi salvare la password.')}catch(x){say('st-ra','Conferma non riuscita. Riprova.')}raPk.removeAttribute('aria-busy')}}
-${!hasPw && hasGoogle ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('ra-g');if(!el)return;google.accounts.id.initialize({client_id:${JSON.stringify(googleId)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});say('st-ra','Identità confermata per 5 minuti: ora puoi salvare la password.')}catch(x){say('st-ra','Account Google non corrispondente. Usa l’email con cui sei iscritto.')}}});google.accounts.id.renderButton(el,{type:'standard',theme:(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',size:'medium',text:'signin_with',shape:'rectangular',locale:'it'})};` : ''}
+await post('/api/area/riautentica',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature)});sayRa('Identità confermata per 5 minuti.')}catch(x){sayRa('Conferma non riuscita. Riprova.')}btn.removeAttribute('aria-busy')});
+${hasGoogle ? `window.onGoogleLibraryLoad=()=>{const els=['ra-g','leave-ra-g'].map(id=>document.getElementById(id)).filter(Boolean);if(!els.length)return;google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});sayRa('Identità confermata per 5 minuti.')}catch(x){sayRa('Account Google non corrispondente. Usa l’email con cui sei iscritto.')}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline';els.forEach(el=>google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'medium',text:'signin_with',shape:'rectangular',locale:'it'}))};` : ''}
 document.getElementById('npw').onsubmit=async e=>{e.preventDefault();say('st-pw','');const p1=document.getElementById('n1').value,p2=document.getElementById('n2').value,cp=document.getElementById('cpw');
 if(p1.length<10){say('st-pw','Almeno 10 caratteri.');return}if(p1!==p2){say('st-pw','Le due password non coincidono.');return}
 try{await post('/api/area/password',{pw:p1,...(cp?{currentPw:cp.value}:{})});say('st-pw','Password salvata.');e.target.reset()}catch(x){say('st-pw',x.message==='riautentica'?'Conferma prima la tua identità (password attuale, chiave d’accesso o Google).':x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Non salvata. Riprova.')}};
@@ -886,11 +1018,11 @@ if(revAll){revAll.onclick=async()=>{revAll.disabled=true;try{await post('/api/ar
 document.querySelectorAll('[data-del-key]').forEach(b=>b.onclick=async()=>{if(!confirm('Rimuovere questa chiave d’accesso?'))return;b.disabled=true;try{await post('/api/area/chiave/rimuovi',{id:b.dataset.delKey});b.closest('li').remove();say('st-key','Chiave rimossa.')}catch(x){b.disabled=false;say('st-key',x.message==='riautentica'?'Conferma prima la tua identità o inserisci la password attuale.':x.message==='ultima'?'Non puoi rimuovere l’unico metodo di accesso attivo.':'Non riuscita. Riprova.')}});
 const askA=document.getElementById('ask-adult');
 if(askA){askA.onclick=async()=>{askA.setAttribute('aria-busy','true');try{await post('/api/area/maggiorenne',{});askA.disabled=true;say('st-adult','Richiesta inviata ai fondatori. Ti scriviamo appena confermata.')}catch(x){say('st-adult','Non è partita. Riprova tra un minuto.')}askA.removeAttribute('aria-busy')}}
-const lok=document.getElementById('leave-ok'),lgo=document.getElementById('leave-go');
+const lok=document.getElementById('leave-ok'),lgo=document.getElementById('leave-go'),lpw=document.getElementById('leave-pw');
 lok.addEventListener('change',()=>{lgo.disabled=!lok.checked});
-lgo.onclick=async()=>{if(!lok.checked)return;lgo.setAttribute('aria-busy','true');try{await post('/api/area/cancella',{});location.href='/'}catch(x){lgo.removeAttribute('aria-busy');say('st-leave','Non è andata. Scrivici a alumnigalileipz@gmail.com.')}};`;
+lgo.onclick=async()=>{if(!lok.checked)return;say('st-leave','');lgo.setAttribute('aria-busy','true');try{await post('/api/area/cancella',lpw&&lpw.value?{currentPw:lpw.value}:{});location.href='/'}catch(x){lgo.removeAttribute('aria-busy');say('st-leave',x.message==='riautentica'?'Conferma prima la tua identità (password attuale, chiave d’accesso o Google).':x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Non è andata. Scrivici a alumnigalileipz@gmail.com.')}};`;
 
-  return shell('Impostazioni', {nav: accountNav(me, 'impostazioni'), main: `<a class="crumb" href="/area">← Torna all’area</a><h1>Impostazioni</h1>${pwSection}${sessSection}${adultSection}${exitSection}`}, {wide: true, home: '/area', head: !hasPw && hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', script});
+  return shell('Impostazioni', {nav: accountNav(me, 'impostazioni'), main: `<a class="crumb" href="/area">← Torna all’area</a><h1>Impostazioni</h1>${pwSection}${sessSection}${adultSection}${exitSection}`}, {wide: true, home: '/area', head: hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', script, google: hasGoogle});
 }
 
 export const siteOrigin = (env, url) => env.DEV === '1' && env.DEV_ORIGIN ? env.DEV_ORIGIN : url.origin;
@@ -906,43 +1038,49 @@ export async function handle(request, env, ctx, url, deps) {
   }
 
   if (p === '/attiva') {
-    if (!(await rateOk(request, env.LIMITER))) return tooMany();
+    if (!(await rateOk(request, env.LIMITER))) return tooMany({referrer: 'no-referrer'});
     const t = url.searchParams.get('t') || '', id = await env.MESSAGGI.get(`inv:${t}`);
     const m = id && await env.MESSAGGI.get(`m:${id}`, 'json');
-    if (!m) return shell('Link scaduto', {main: '<h1>Link scaduto</h1><p>Questo link non è più valido. Scrivi a <a href="mailto:alumnigalileipz@gmail.com">alumnigalileipz@gmail.com</a> e te ne mandiamo un altro.</p>'}, {door: true});
+    if (!m) return shell('Link scaduto', {main: '<h1>Link scaduto</h1><p>Questo link non è più valido. Scrivi a <a href="mailto:alumnigalileipz@gmail.com">alumnigalileipz@gmail.com</a> e te ne mandiamo un altro.</p>'}, {door: true, referrer: 'no-referrer'});
     return activatePage(m.v.nome, t);
   }
   if (p === '/accedi') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
-    if (await sessionMember(request, env)) return new Response(null, {status: 303, headers: {Location: '/area'}});
-    const res = loginPage(env.GOOGLE_CLIENT_ID);
-    if (env.GOOGLE_CLIENT_ID) res.headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
-    return res;
+    if (await sessionMember(request, env)) return redirect('/area');
+    return loginPage(env.GOOGLE_CLIENT_ID);
   }
   if (p === '/esci') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
+    if (request.method !== 'POST') {
+      return shell('Esci', {main: '<h1>Vuoi uscire?</h1><p>Conferma con il pulsante qui sotto per chiudere la sessione su questo dispositivo.</p><form method="post" action="/esci"><button class="b wide">Esci da questo dispositivo</button></form>'}, {door: true, status: 405, headers: {Allow: 'POST'}});
+    }
+    if (!originOk(request, env)) {
+      return shell('Richiesta non valida', {main: '<h1>Richiesta non valida</h1><p>Riprova usando il pulsante Esci nell’area riservata.</p>'}, {door: true, status: 403});
+    }
     const info = await sessionInfo(request, env);
     if (info) {
       await env.MESSAGGI.delete(`ses:${info.tok}`);
-      if (Array.isArray(info.me.sessions)) {
-        info.me.sessions = info.me.sessions.filter(s => s.k !== info.tok);
+      if (info.ses.sid) await env.MESSAGGI.delete(`ses-of:${info.me.id}:${info.ses.sid}`);
+      if (Array.isArray(info.me.sessions) && info.me.sessions.some(s => s && s.k === info.tok)) {
+        info.me.sessions = info.me.sessions.filter(s => s && s.k !== info.tok);
         await saveMember(env, info.me);
       }
     } else {
       const t = cookieOf(request); if (t) await env.MESSAGGI.delete(`ses:${t}`);
     }
-    const h = new Headers({Location: '/'}); LOGOUT.forEach(c => h.append('Set-Cookie', c));
-    return new Response(null, {status: 303, headers: h});
+    return redirect('/', {'Set-Cookie': LOGOUT});
   }
   if (p === '/fondatori') {
+    if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const me = await sessionMember(request, env);
-    if (!me) return new Response(null, {status: 303, headers: {Location: '/accedi'}});
-    if (me.v.fondatore !== true) return new Response(null, {status: 303, headers: {Location: '/area'}});
+    if (!me) return redirect('/accedi');
+    if (me.v.fondatore !== true) return redirect('/area');
     return shell('Fondatori', {nav: accountNav(me, 'fondatori'), main: F.page(await F.data(env, deps.link), me, env)}, {wide: true, home: '/area', head: `<style>${F.CSS}</style>`, nets: CHIJS, script: F.SCRIPT});
   }
   if (p === '/area') {
+    if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const me = await sessionMember(request, env);
-    if (!me) return new Response(null, {status: 303, headers: {Location: '/accedi'}});
+    if (!me) return redirect('/accedi');
     let cards = [];
     if (isAdult(me)) {  // minors never get the directory
       let cursor;
@@ -952,16 +1090,17 @@ export async function handle(request, env, ctx, url, deps) {
     return areaPage(me, cards, env.WHATSAPP_URL);
   }
   if (p === '/area/profilo') {
+    if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const me = await sessionMember(request, env);
-    if (!me) return new Response(null, {status: 303, headers: {Location: '/accedi'}});
+    if (!me) return redirect('/accedi');
     return profiloPage(me);
   }
   if (p === '/area/impostazioni') {
+    if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const info = await sessionInfo(request, env);
-    if (!info) return new Response(null, {status: 303, headers: {Location: '/accedi'}});
-    const res = impostazioniPage(info.me, info.ses.sid, env.GOOGLE_CLIENT_ID);
-    if (!info.me.pw && env.GOOGLE_CLIENT_ID) res.headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
-    return res;
+    if (!info) return redirect('/accedi');
+    const sessions = await listMemberSessions(env, info.me);
+    return impostazioniPage(info.me, info.ses.sid, env.GOOGLE_CLIENT_ID, sessions);
   }
 
   // JSON APIs
@@ -979,6 +1118,7 @@ export async function handle(request, env, ctx, url, deps) {
     await crypto.subtle.importKey('spki', unb64u(data.spki), {name: 'ECDSA', namedCurve: 'P-256'}, false, ['verify']);
     m.keys = [...m.keys.filter(k => k.id !== data.id), {id: String(data.id).slice(0, 200), spki: data.spki, at: new Date().toISOString()}].slice(-5);
     await saveMember(env, m); await env.MESSAGGI.delete(`inv:${data.t}`);
+    await clearFail(env, m.v?.email);
     return json({ok: true}, 200, {'Set-Cookie': await startSession(env, id, secure, request)});
   }
   if (p === '/api/chiave/password') {
@@ -986,6 +1126,7 @@ export async function handle(request, env, ctx, url, deps) {
     if (!m) return json({ok: false, error: 'scaduto'}, 410);
     if (!passwordOk(data.pw)) return json({ok: false, error: 'password'}, 400);
     m.pw = await hashPassword(data.pw); await saveMember(env, m); await env.MESSAGGI.delete(`inv:${data.t}`);
+    await clearFail(env, m.v?.email);
     return json({ok: true}, 200, {'Set-Cookie': await startSession(env, id, secure, request)});
   }
   if (p === '/api/chiave/entra-password') {
@@ -994,7 +1135,14 @@ export async function handle(request, env, ctx, url, deps) {
     if (fails >= 10) return json({ok: false, error: 'bloccato'}, 429);
     const id = await env.MESSAGGI.get(`me:${email}`), m = id && await env.MESSAGGI.get(`m:${id}`, 'json');
     const ok = typeof data.pw === 'string' && data.pw.length <= 200 && await checkPassword(data.pw, m && m.pw || DUMMY);
-    if (!ok || !m || !m.pw) { await env.MESSAGGI.put(lock, String(fails + 1), {expirationTtl: 900}); return json({ok: false, error: 'credenziali'}, 401); }
+    if (!ok || !m || !m.pw) {
+      const b = deps.kvBudget ? await deps.kvBudget(env, 2) : {ok: true, commit: async () => {}};
+      if (!b.ok) return b.error;
+      await env.MESSAGGI.put(lock, String(fails + 1), {expirationTtl: 900});
+      await b.commit();
+      return json({ok: false, error: 'credenziali'}, 401);
+    }
+    if (fails > 0) await env.MESSAGGI.delete(lock);
     return json({ok: true}, 200, {'Set-Cookie': await startSession(env, id, secure, request)});
   }
   if (p === '/api/chiave/google') {
@@ -1002,6 +1150,7 @@ export async function handle(request, env, ctx, url, deps) {
     let email = null; try { email = await verifyGoogle(data.credential, env.GOOGLE_CLIENT_ID, await (deps.googleKeys || googleKeys)()); } catch {}
     const id = email && await env.MESSAGGI.get(`me:${email}`);
     if (!id || !(await env.MESSAGGI.get(`m:${id}`))) return json({ok: false, error: 'iscritto'}, 401);
+    await clearFail(env, email);
     return json({ok: true}, 200, {'Set-Cookie': await startSession(env, id, secure, request)});
   }
   if (p === '/api/chiave/aiuto') {
@@ -1016,7 +1165,13 @@ export async function handle(request, env, ctx, url, deps) {
     }
     return json({ok: true});
   }
-  if (p === '/api/chiave/sfida') return json({ok: true, c: await newChallenge(env, {kind: 'auth'})});
+  if (p === '/api/chiave/sfida') {
+    const b = deps.kvBudget ? await deps.kvBudget(env, 2) : {ok: true, commit: async () => {}};
+    if (!b.ok) return b.error;
+    const c = await newChallenge(env, {kind: 'auth'});
+    await b.commit();
+    return json({ok: true, c});
+  }
   if (p === '/api/chiave/entra') {
     const ch = await takeChallenge(env, data.c); if (!ch || ch.kind !== 'auth') return json({ok: false, error: 'scaduto'}, 410);
     let id; try { id = new TextDecoder().decode(unb64u(data.uh)); } catch { return json({ok: false, error: 'chiave'}, 401); }
@@ -1025,6 +1180,7 @@ export async function handle(request, env, ctx, url, deps) {
     let ok = false;
     try { ok = await verifyAssertion({spki: unb64u(k.spki), authenticatorData: unb64u(data.ad), clientDataJSON: unb64u(data.cd), signature: unb64u(data.sig), rpId, origin, challenge: data.c}); } catch {}
     if (!ok) return json({ok: false, error: 'chiave'}, 401);
+    await clearFail(env, m.v?.email);
     return json({ok: true}, 200, {'Set-Cookie': await startSession(env, id, secure, request)});
   }
 
@@ -1053,6 +1209,7 @@ export async function handle(request, env, ctx, url, deps) {
       if (fails >= 10) return json({ok: false, error: 'bloccato'}, 429);
       ok = data.currentPw.length <= 200 && await checkPassword(data.currentPw, me.pw);
       if (!ok) await env.MESSAGGI.put(lock, String(fails + 1), {expirationTtl: 900});
+      else if (fails > 0) await env.MESSAGGI.delete(lock);
     }
     if (!ok) return json({ok: false, error: 'riautentica'}, 403);
     ses.reauthAt = Date.now();
@@ -1061,51 +1218,57 @@ export async function handle(request, env, ctx, url, deps) {
   }
 
   const hasFreshReauth = () => Boolean(ses.reauthAt && (Date.now() - ses.reauthAt) < REAUTH_MS);
+  async function requireReauth() {
+    if (hasFreshReauth()) return {ok: true};
+    if (me.pw && typeof data.currentPw === 'string') {
+      const lock = `fail:${me.v.email}`, fails = Number(await env.MESSAGGI.get(lock) || 0);
+      if (fails >= 10) return {ok: false, res: json({ok: false, error: 'bloccato'}, 429)};
+      const ok = data.currentPw.length <= 200 && await checkPassword(data.currentPw, me.pw);
+      if (!ok) {
+        await env.MESSAGGI.put(lock, String(fails + 1), {expirationTtl: 900});
+        return {ok: false, res: json({ok: false, error: 'riautentica'}, 403)};
+      }
+      if (fails > 0) await env.MESSAGGI.delete(lock);
+      return {ok: true};
+    }
+    return {ok: false, res: json({ok: false, error: 'riautentica'}, 403)};
+  }
 
   if (p === '/api/area/password') {
     if (!passwordOk(data.pw)) return json({ok: false, error: 'password'}, 400);
-    let authed = hasFreshReauth();
-    if (!authed && me.pw && typeof data.currentPw === 'string') {
-      const lock = `fail:${me.v.email}`, fails = Number(await env.MESSAGGI.get(lock) || 0);
-      if (fails >= 10) return json({ok: false, error: 'bloccato'}, 429);
-      authed = data.currentPw.length <= 200 && await checkPassword(data.currentPw, me.pw);
-      if (!authed) await env.MESSAGGI.put(lock, String(fails + 1), {expirationTtl: 900});
-    }
-    if (!authed) return json({ok: false, error: 'riautentica'}, 403);
+    const ra = await requireReauth();
+    if (!ra.ok) return ra.res;
     const hadPw = Boolean(me.pw);
     me.pw = await hashPassword(data.pw);
-    if (hadPw && Array.isArray(me.sessions)) {
-      const kept = [];
-      for (const s of me.sessions) {
-        if (s.k === tok) kept.push(s);
-        else if (s.k) await env.MESSAGGI.delete(`ses:${s.k}`);
-      }
-      me.sessions = kept;
-    }
+    if (hadPw) await revokeOtherSessions(env, me, tok, ses.sid);
     await saveMember(env, me);
     if (ses.reauthAt) { ses.reauthAt = 0; await env.MESSAGGI.put(`ses:${tok}`, JSON.stringify(ses), {expirationTtl: SESSION_TTL}); }
     return json({ok: true});
   }
 
   if (p === '/api/area/sessioni/revoca') {
-    const list = Array.isArray(me.sessions) ? me.sessions : [];
     if (data.altre === true) {
-      const kept = [];
-      for (const s of list) {
-        if (s.k === tok) kept.push(s);
-        else if (s.k) await env.MESSAGGI.delete(`ses:${s.k}`);
-      }
-      me.sessions = kept;
-      await saveMember(env, me);
+      if (await revokeOtherSessions(env, me, tok, ses.sid)) await saveMember(env, me);
       return json({ok: true});
     }
     const sid = String(data.sid || '');
-    const target = list.find(s => s.sid === sid);
-    if (!target) return json({ok: false, error: 'sessione'}, 404);
-    await env.MESSAGGI.delete(`ses:${target.k}`);
-    me.sessions = list.filter(s => s.sid !== sid);
-    await saveMember(env, me);
-    if (target.k === tok) return json({ok: true}, 200, {'Set-Cookie': LOGOUT});
+    if (!sid) return json({ok: false, error: 'sessione'}, 404);
+    const idxKey = `ses-of:${me.id}:${sid}`;
+    let targetTok = await env.MESSAGGI.get(idxKey);
+    if (targetTok) {
+      await env.MESSAGGI.delete(`ses:${targetTok}`);
+      await env.MESSAGGI.delete(idxKey);
+    }
+    const list = Array.isArray(me.sessions) ? me.sessions : [];
+    const legacy = list.find(s => s && s.sid === sid);
+    if (legacy) {
+      if (legacy.k && legacy.k !== targetTok) await env.MESSAGGI.delete(`ses:${legacy.k}`);
+      if (!targetTok) targetTok = legacy.k;
+      me.sessions = list.filter(s => s && s.sid !== sid);
+      await saveMember(env, me);
+    }
+    if (!targetTok) return json({ok: false, error: 'sessione'}, 404);
+    if (targetTok === tok) return json({ok: true}, 200, {'Set-Cookie': LOGOUT});
     return json({ok: true});
   }
 
@@ -1117,6 +1280,7 @@ export async function handle(request, env, ctx, url, deps) {
     if (next.length === 0 && !me.pw && !env.GOOGLE_CLIENT_ID) return json({ok: false, error: 'ultima'}, 400);
     me.keys = next;
     await saveMember(env, me);
+    if (ses.reauthAt) { ses.reauthAt = 0; await env.MESSAGGI.put(`ses:${tok}`, JSON.stringify(ses), {expirationTtl: SESSION_TTL}); }
     return json({ok: true});
   }
 
@@ -1130,6 +1294,8 @@ export async function handle(request, env, ctx, url, deps) {
   }
 
   if (p === '/api/area/cancella') {  // leave the network: everyone, minors included
+    const ra = await requireReauth();
+    if (!ra.ok) return ra.res;
     await revoke(env, me.id);
     await env.MESSAGGI.delete(`ses:${tok}`);
     await deps.queue(env, ctx, deps.mails.uscita(me.v, new Date().toISOString()), false);
