@@ -1261,8 +1261,8 @@ await t(async () => {
 
   // Adult with bot configured sees button, updated copy, Apri Telegram template with rel/target, and valid CSP hashes
   const htmlAdult = await checkCsp(await W.default.fetch(req('/area', {method: 'GET', cookie: 'SA'}), baseEnv, ctx));
-  assert.match(htmlAdult, /id="tg-btn"[^>]*><span>Ottieni il tuo invito <span class="brand-tag"><svg[^>]+aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Telegram<\/span><\/span><\/button>/);
-  assert.match(htmlAdult, /id="tg-link"[^>]*rel="noopener noreferrer" target="_blank"><span>Apri <span class="brand-tag"><svg[^>]+aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Telegram<\/span><\/span><\/a>/);
+  assert.match(htmlAdult, /id="tg-btn"[^>]*><svg class="brand-ico ico-tg"[^>]*>[\s\S]*?<\/svg><span>Ottieni il tuo invito Telegram<\/span><\/button>/);
+  assert.match(htmlAdult, /id="tg-link"[^>]*rel="noopener noreferrer" target="_blank"><svg class="brand-ico ico-tg"[^>]*>[\s\S]*?<\/svg><span>Apri Telegram<\/span><\/a>/);
   assert.match(htmlAdult, /Il link vale 24 ore e per una sola persona: non inoltrarlo\./);
   assert.doesNotMatch(htmlAdult, /arriva nel benvenuto/i);
   assert.doesNotMatch(htmlAdult, /\bgratis\b/i);
@@ -1544,7 +1544,7 @@ await t(async () => {
 
   // Telegram contact button on /area carries inline SVG brand mark
   const areaAfter = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S1'}), baseEnv, ctx)).text();
-  assert.match(areaAfter, /href="https:\/\/t\.me\/mario_galilei"[^>]*><span><span class="brand-tag"><svg class="brand-ico ico-tg"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Telegram<\/span>: @mario_galilei<\/span><\/a>/);
+  assert.match(areaAfter, /href="https:\/\/t\.me\/mario_galilei"[^>]*><svg class="brand-ico ico-tg"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>Telegram: @mario_galilei<\/span><\/a>/);
 });
 
 // ---- Round 17 Dash Item 1: Security on /api/esito, /api/accesso, and /accedi?next= ----
