@@ -254,6 +254,27 @@ await t(async () => {
   assert.doesNotMatch(saraCard, /class="act"/);
 });
 
+// ---- Direct contact: use only the recipient's opted-in address; never relay through the founders ----
+await t(async () => {
+  const {kv, map} = mkKv(), sent = [];
+  const e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async msg => sent.push(msg)}};
+  const sender = await A.createMember(e, {...v, email: 'sender@example.com', presentabile: true});
+  const recipient = await A.createMember(e, {...v, nome: 'Test Destinatario', email: 'private-login@example.com', presentabile: true});
+  map.set('ses:S1', sender);
+  map.set('ses:S2', recipient);
+  const updated = await W.default.fetch(req('/api/area/profilo', {cookie: 'S2', body: {visibile: true, contatti: [{t: 'email', v: 'direct-contact@example.com', vis: true}, {t: 'email', v: 'hidden-contact@example.com', vis: false}]}}), e, ctx);
+  assert.equal(updated.status, 200);
+  const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S1'}), e, ctx)).text();
+  const fig = [...html.matchAll(/<li class="fig"[^>]*>[\s\S]*?<\/li>/g)].map(m => m[0]).find(s => s.includes('Test Destinatario'));
+  assert.ok(fig, 'recipient card is visible');
+  assert.match(fig, /href="mailto:direct-contact@example\.com"/);
+  assert.doesNotMatch(fig, /private-login@example\.com|hidden-contact@example\.com|alumnigalileipz@gmail\.com/);
+  const legacy = await W.default.fetch(req('/api/area/presenta', {body: {a: recipient}, cookie: 'S1'}), e, ctx);
+  assert.equal(legacy.status, 410);
+  assert.equal(sent.length, 0);
+  assert.ok(![...map.keys()].some(k => k.startsWith('out:')), 'no mail queued by direct contact');
+});
+
 // ---- Profilo: modular contacts save, city, validation, own-card editor ----
 await t(async () => {
   const {kv, map} = mkKv(), e = {...env, AREA: '1', MESSAGGI: kv, MAIL: {send: async () => {}}};
