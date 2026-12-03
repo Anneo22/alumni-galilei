@@ -453,7 +453,7 @@ await t(async () => {
   const html = await get('/area');
   assert.match(html, /data-q="[^\"]*CV e colloqui[^\"]*Finanza/);
   assert.match(html, /data-tag="cv e colloqui"[^>]*>CV e colloqui<\/button>/);
-  assert.match(html, /<\/button><\/div><p class="help-mode">[^]*?Meglio chiamate di gruppo su temi comuni/);
+  assert.doesNotMatch(html, /<p class="help-mode">|Meglio chiamate di gruppo su temi comuni/);
   assert.doesNotMatch(html, /Una nota precedente/);
   assert.equal((await save({aiutoTags: [], aiutoModo: ''})).status, 200);
   const card = (await S.listVisibleCards(e, id))[0].c;
@@ -483,11 +483,11 @@ await t(async () => {
   assert.equal(A.initialContactRows(stored).find(x => x.l === 'Privato').vis, false);
   assert.equal((await save(seven.map(({vis, ...row}) => row))).status, 200);
   const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SCUSTOM'}), e, ctx)).text();
-  assert.match(html, /href="https:\/\/github\.com\/esempio\?a=1&amp;b=2" rel="nofollow noopener ugc" target="_blank">[^]*?🐙[^]*?GitHub/);
-  assert.match(html, /href="https:\/\/instagram\.com\/alumni\.esempio"[^>]*>[^]*?📸[^]*?Instagram: @alumni\.esempio/);
+  assert.match(html, /href="https:\/\/github\.com\/esempio\?a=1&amp;b=2" rel="nofollow noopener ugc" target="_blank">[^]*?ico-github[^]*?GitHub/);
+  assert.match(html, /href="https:\/\/instagram\.com\/alumni\.esempio"[^>]*>[^]*?ico-instagram[^]*?Instagram: @alumni\.esempio/);
   assert.match(html, /plain-contact[^]*?Forum &amp; rete: @membro/);
-  assert.match(html, /href="https:\/\/esempio\.it\/"[^>]*>[^]*?🌐[^]*?Sito personale/);
-  assert.match(html, /💼<\/span><span>LinkedIn/);
+  assert.match(html, /href="https:\/\/esempio\.it\/"[^>]*>[^]*?ico-globe[^]*?Sito personale/);
+  assert.match(html, /class="brand-ico ico-li"[^]*?<\/svg><span>LinkedIn/);
   assert.doesNotMatch(html, /@nonvisibile|>Privato</);
 });
 
@@ -1377,10 +1377,10 @@ await t(async () => {
   assert.match(areaHtml, /\.flt-row input,\.flt-row select\{min-height:46px;font:500 1rem/);
   assert.doesNotMatch(areaHtml, /\bgratis\b/i);
 
-  // Impostazioni: Zona pericolosa red block with warning SVG, red destructive button, re-auth preserved
+  // Impostazioni: Cancellazione dell’account red block with warning SVG, red destructive button, re-auth preserved
   assert.match(impAdult, /id="zona-pericolosa"/);
   assert.match(impAdult, /class="part danger-zone"/);
-  assert.match(impAdult, /class="warn-ico"[^>]*aria-hidden="true"[\s\S]*?Zona pericolosa/);
+  assert.match(impAdult, /class="warn-ico"[^>]*aria-hidden="true"[\s\S]*?Cancellazione dell’account/);
   assert.match(impAdult, /class="b danger" id="leave-go"/);
   assert.match(impAdult, /id="leave-ok"/);
 
@@ -1401,12 +1401,15 @@ await t(async () => {
   assert.equal((homeFooter.match(/indipendente/g) || []).length, 1);
   assert.doesNotMatch(homeFooter, /La rete indipendente di ex studenti|Il Liceo Galilei non la gestisce/);
   assert.match(homeHtml, /<svg class="ig"[^>]*aria-hidden="true">[\s\S]*?<\/svg>Instagram<\/a>/);
+  assert.match(homeHtml, /touch-action:manipulation/);
+  assert.doesNotMatch(impAdult, /Zona pericolosa/);
+  assert.doesNotMatch(impAdult, /<script src="https:\/\/accounts\.google\.com\/gsi\/client"/);
 
-  // Founders' dashboard on phones: a drag handle per tile (the only touch-action in the page), «Sposta su/giù», no double-tap handler, zoom never disabled
+  // Founders' dashboard on phones: a drag handle per tile (only local touch-action:none), plus page manipulation, «Sposta su/giù», no double-tap handler, zoom never disabled
   assert.match(dashHtml, /<button class="grip" type="button" id="grip-richieste" aria-label="Sposta riquadro: Richieste da decidere" aria-expanded="false" aria-controls="mv-richieste"/);
   assert.match(dashHtml, /<div class="mv" id="mv-richieste" hidden><button type="button" class="b ghost sm" data-mv="-1">↑ Sposta su<\/button><button type="button" class="b ghost sm" data-mv="1">↓ Sposta giù<\/button><\/div>/);
   const dashCss = [...dashHtml.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.deepEqual([...dashCss.matchAll(/([^{}]*)\{[^{}]*touch-action:([a-z-]+)/g)].map(m => m[1].trim() + ':' + m[2]), ['.grip:none']);
+  assert.deepEqual([...dashCss.matchAll(/([^{}]*)\{[^{}]*touch-action:([a-z-]+)/g)].map(m => m[1].trim() + ':' + m[2]), ['.grip:none','html:manipulation']);
   assert.doesNotMatch(dashHtml, /dblclick|touchstart|touchend|visualViewport|user-scalable|maximum-scale/);
   assert.match(dashHtml, /<meta name="viewport" content="width=device-width,initial-scale=1">/);
   assert.match(dashHtml, /setPointerCapture/);

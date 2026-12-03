@@ -72,7 +72,7 @@ t.finished.finally(()=>{delete d.dataset.vtBack;delete d.dataset.vtSwap;names().
   }
 }
 *,*::before,*::after{box-sizing:border-box}
-html{scroll-behavior:auto;scrollbar-color:var(--act) var(--paper)}
+html{scroll-behavior:auto;scrollbar-color:var(--act) var(--paper);touch-action:manipulation}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 1.125rem/1.53 var(--serif)}
 ::selection{background:var(--gold-dark);color:var(--night)}
 :focus-visible{outline:2px solid var(--focus,var(--act));outline-offset:4px}

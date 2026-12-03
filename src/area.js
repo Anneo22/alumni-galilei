@@ -16,13 +16,17 @@ import * as store from './store.js';
 const DAY = 24 * 3600, INVITE_TTL = 30 * DAY, SESSION_TTL = 30 * DAY, CHALLENGE_TTL = 300, REAUTH_MS = 5 * 60 * 1000;
 const MAX_CONTACTS = 7;
 const MAX_CONTACT_LABEL = 24, MAX_CONTACT_VALUE = 200;
-const CONTACT_TYPES = {email: '📧 Email', tel: '☎️ Telefono', tg: '✈️ Username Telegram', li: '💼 LinkedIn', custom: 'Altro recapito'};
+const CONTACT_TYPES = {email: 'Email', tel: 'Telefono', tg: 'Username Telegram', li: 'LinkedIn', custom: 'Altro recapito'};
 const HELP_SUGGESTIONS = [
   'Orientamento universitario', 'Test d’ingresso', 'Medicina', 'Ingegneria', 'Informatica e programmazione',
   'Economia', 'Giurisprudenza', 'Erasmus e studio all’estero', 'Lavoro all’estero', 'CV e colloqui',
   'Stage e tirocini', 'Startup', 'Ricerca e dottorato', 'Concorsi pubblici', 'Forze armate', 'Design',
   'Comunicazione', 'Finanza', 'Insegnamento', 'Sanità', 'Architettura', 'Sport', 'Musica', 'Volontariato',
   'Matematica e fisica', 'Borse di studio', 'Lingue straniere', 'Ambiente e sostenibilità', 'Olimpiadi scientifiche', 'Preparazione alla maturità',
+  'Scelta del corso di laurea', 'Passaggio scuola-università', 'TOLC e test universitari', 'Metodo di studio', 'Tutoraggio tra studenti', 'Vita da fuorisede', 'Alloggi universitari', 'Diritto allo studio', 'Scelta della magistrale',
+  'Tesi di laurea', 'Bandi e opportunità', 'Primo lavoro', 'Ricerca del lavoro', 'Portfolio professionale', 'Networking professionale', 'Carriera accademica', 'Mobilità internazionale', 'Orientamento STEM', 'Ingegneria aerospaziale',
+  'Ingegneria civile', 'Ingegneria biomedica', 'Intelligenza artificiale', 'Analisi dei dati', 'Cybersecurity', 'Sviluppo software', 'Chimica', 'Biologia', 'Farmacia', 'Psicologia', 'Scienze politiche', 'Relazioni internazionali', 'Marketing', 'Imprenditoria',
+  'Professioni sanitarie', 'Diritto e professioni legali', 'Pubblica amministrazione', 'Project management', 'Comunicazione scientifica', 'Fotografia e video', 'Organizzazione di eventi', 'Associazionismo', 'Opportunità in Basilicata', 'Rientro in Basilicata',
 ];
 const enc = new TextEncoder();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -242,13 +246,13 @@ function detectLegacyType(raw) {
 }
 
 const CUSTOM_SERVICES = [
-  {label: /^github$/i, host: 'github.com', icon: '🐙', handle: /^[a-z\d][a-z\d-]{0,38}$/i},
-  {label: /^instagram$/i, host: 'instagram.com', icon: '📸', handle: /^[a-z\d_.]{1,30}$/i},
-  {label: /^tiktok$/i, host: 'tiktok.com', icon: '🎵', prefix: '@', handle: /^[a-z\d_.]{2,24}$/i},
-  {label: /^youtube$/i, host: 'youtube.com', icon: '▶️', prefix: '@', handle: /^[a-z\d_.-]{3,30}$/i},
-  {label: /^facebook$/i, host: 'facebook.com', icon: '👥', handle: /^[a-z\d.]{1,50}$/i},
-  {label: /^linkedin$/i, host: 'linkedin.com', icon: '💼'},
-  {label: /^telegram$/i, host: 't.me', icon: '✈️', handle: /^[a-z\d_]{5,32}$/i},
+  {label: /^github$/i, host: 'github.com', icon: 'github', handle: /^[a-z\d][a-z\d-]{0,38}$/i},
+  {label: /^instagram$/i, host: 'instagram.com', icon: 'instagram', handle: /^[a-z\d_.]{1,30}$/i},
+  {label: /^tiktok$/i, host: 'tiktok.com', icon: 'tiktok', prefix: '@', handle: /^[a-z\d_.]{2,24}$/i},
+  {label: /^youtube$/i, host: 'youtube.com', icon: 'youtube', prefix: '@', handle: /^[a-z\d_.-]{3,30}$/i},
+  {label: /^facebook$/i, host: 'facebook.com', icon: 'facebook', handle: /^[a-z\d.]{1,50}$/i},
+  {label: /^linkedin$/i, host: 'linkedin.com', icon: 'li'},
+  {label: /^telegram$/i, host: 't.me', icon: 'tg', handle: /^[a-z\d_]{5,32}$/i},
 ];
 
 export function customContact(label, value) {
@@ -260,7 +264,7 @@ export function customContact(label, value) {
       const u = new URL(v);
       if (u.protocol !== 'https:' || !u.hostname || u.username || u.password || /[\\\s]/.test(v) || u.href.length > MAX_CONTACT_VALUE) return null;
       const service = CUSTOM_SERVICES.find(s => u.hostname.toLowerCase().replace(/^www\./, '') === s.host);
-      return {l, v: u.href, href: u.href, icon: service?.icon || '🌐'};
+      return {l, v: u.href, href: u.href, icon: service?.icon || 'globe'};
     } catch { return null; }
   }
   if (!/^@?[a-z\d_][a-z\d_.-]*$/i.test(v)) return null;
@@ -268,7 +272,7 @@ export function customContact(label, value) {
   const handle = v.replace(/^@/, '');
   // A handle on an unknown service has no safe destination to infer: show it as text.
   const href = service?.handle?.test(handle) ? `https://${service.host}/${service.prefix || ''}${handle}` : '';
-  return {l, v, href, icon: service?.icon || '👤'};
+  return {l, v, href, icon: service?.icon || 'user'};
 }
 
 // Migrates legacy contatto / linkedin fields into modular contacts without widening visibility.
@@ -524,6 +528,8 @@ async function googleKeys() {
 // ---- pages ----
 const WA_ICO = '<svg class="brand-ico ico-wa" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm5.82 14.01c-.25.69-1.43 1.32-1.99 1.4-.51.08-1.15.11-1.86-.12-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.91-4.27-5.06-4.47-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.25.59.84 2.05.91 2.2.07.15.12.32.02.52-.1.2-.15.32-.3.49-.15.17-.31.39-.44.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.06 1.13 1.01 2.09 1.33 2.39 1.48.3.15.47.12.64-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.97.3.15.49.22.57.34.07.12.07.72-.18 1.41Z"/></svg>';
 const TG_ICO = '<svg class="brand-ico ico-tg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.14 6.02c.08 0 .27.02.39.12a.42.42 0 0 1 .14.27c.01.08.03.25.02.39-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.21-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.12-.05-.18a.2.2 0 0 0-.21-.02c-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.91-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36Z"/></svg>';
+const CONTACT_ICONS = {...{"email":"<svg class=\"brand-ico ico-email\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"m3 7 9 6 9-6\"/></svg>","tel":"<svg class=\"brand-ico ico-tel\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 3H5a2 2 0 0 0-2 2c0 8.84 7.16 16 16 16a2 2 0 0 0 2-2v-3l-5-2-2 2a12 12 0 0 1-6-6l2-2-2-5Z\"/></svg>","custom":"<svg class=\"brand-ico ico-custom\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2\"/></svg>","globe":"<svg class=\"brand-ico ico-globe\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18\"/></svg>","user":"<svg class=\"brand-ico ico-user\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21v-2a8 8 0 0 1 16 0v2\"/></svg>","li":"<svg class=\"brand-ico ico-li\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14ZM8 10H5.5v8H8v-8ZM6.75 5.7a1.45 1.45 0 1 0 0 2.9 1.45 1.45 0 0 0 0-2.9ZM18.5 13.1c0-2.2-1.2-3.4-3-3.4-1.3 0-2 .7-2.5 1.4V10h-2.5v8H13v-4.3c0-1.1.5-1.9 1.5-1.9s1.5.7 1.5 1.9V18h2.5v-4.9Z\"/></svg>","github":"<svg class=\"brand-ico ico-github\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.86c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1.01.07 1.54 1.04 1.54 1.04.9 1.53 2.35 1.09 2.92.83.09-.65.35-1.09.64-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02A9.58 9.58 0 0 1 12 6.93c.85 0 1.71.11 2.51.34 1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.65c0 .27.18.58.69.48A10 10 0 0 0 12 2Z\"/></svg>","instagram":"<svg class=\"brand-ico ico-instagram\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3.2\" y=\"3.2\" width=\"17.6\" height=\"17.6\" rx=\"5\"/><circle cx=\"12\" cy=\"12\" r=\"4.1\"/><circle cx=\"17.3\" cy=\"6.7\" r=\"1\" fill=\"currentColor\" stroke=\"none\"/></svg>","tiktok":"<svg class=\"brand-ico ico-tiktok\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M15.5 2h3c.3 2.5 1.8 4 4 4.4v3a8 8 0 0 1-4-1.4v7.5a6.5 6.5 0 1 1-6.5-6.5h1v3h-1a3.5 3.5 0 1 0 3.5 3.5V2Z\"/></svg>","youtube":"<svg class=\"brand-ico ico-youtube\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M21.6 7.2a2.8 2.8 0 0 0-2-2C17.9 4.7 12 4.7 12 4.7s-5.9 0-7.6.5a2.8 2.8 0 0 0-2 2C2 8.9 2 12 2 12s0 3.1.4 4.8a2.8 2.8 0 0 0 2 2c1.7.5 7.6.5 7.6.5s5.9 0 7.6-.5a2.8 2.8 0 0 0 2-2c.4-1.7.4-4.8.4-4.8s0-3.1-.4-4.8ZM10 15.4V8.6l6 3.4-6 3.4Z\"/></svg>","facebook":"<svg class=\"brand-ico ico-facebook\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M12 2a10 10 0 1 0 1.6 19.9v-7h2.3l.4-2.9h-2.7v-1.8c0-.8.2-1.4 1.4-1.4h1.5V6.2c-.3 0-1.3-.2-2.4-.2-2.4 0-4 1.4-4 4v2H7.4v2.9h2.7v7A10 10 0 0 0 12 2Z\"/></svg>"}, tg: TG_ICO, wa: WA_ICO};
+const contactIcon = key => Object.hasOwn(CONTACT_ICONS, key) ? CONTACT_ICONS[key] : CONTACT_ICONS.custom;
 export const WA_TAG = `<span class="brand-tag">${WA_ICO}WhatsApp</span>`;
 export const TG_TAG = `<span class="brand-tag">${TG_ICO}Telegram</span>`;
 const WARN_ICO = '<svg class="warn-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0ZM12 9v4m0 4h.01"/></svg>';
@@ -639,7 +645,7 @@ svg.warn-ico{display:inline-block;width:1.05em;height:1.05em;flex:none}
 #directory>h2{font:600 1.65rem/1.2 Source,Georgia,serif;margin:0 0 12px}
 .fig .card-help{display:grid;gap:6px;margin-top:6px;padding-top:10px;border-top:1px solid var(--r);min-width:0}.fig .help-mode{font-size:1rem;line-height:1.4}.help-mode .help-caption{margin-right:6px}.fig .help-note{white-space:pre-line;overflow-wrap:anywhere;line-height:1.4}
 .help-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0;list-style:none}.help-chip,.plain-contact{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--r);border-radius:6px;background:var(--p);color:var(--i);font:550 .875rem/1.3 Commissioner,system-ui,sans-serif;overflow-wrap:anywhere}.help-chips li{max-width:100%}button.help-chip{cursor:pointer;text-align:left}button.help-chip:hover,button.help-chip[aria-pressed=true]{border-color:var(--a);background:color-mix(in srgb,var(--a) 10%,var(--c))}.chip-x{font-size:1.2em;line-height:1}
-.flt-tag{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.tag-editor .help-chips:not(:empty){margin-bottom:8px}.tag-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}.tag-editor .hint{margin:6px 0 0}.tag-status:empty{display:none}.tag-suggestions{list-style:none;padding:0;margin:4px 0 0;border:1px solid var(--r);border-radius:6px;background:var(--c);overflow:hidden}.tag-suggestions li+li{border-top:1px solid var(--r)}.tag-suggestions button{display:block;width:100%;min-height:44px;padding:6px 12px;border:0;background:none;color:var(--i);text-align:left;overflow-wrap:anywhere;cursor:pointer;font:550 .9375rem/1.3 Commissioner,system-ui,sans-serif}.tag-suggestions button:is(:hover,:focus-visible){background:color-mix(in srgb,var(--a) 12%,var(--c))}.tag-suggestions button:focus-visible{outline-offset:-3px}
+.flt-tag{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.tag-editor .help-chips:not(:empty){margin-bottom:8px}.tag-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}.tag-editor .hint{margin:6px 0 0}.tag-status:empty{display:none}.tag-suggestions{list-style:none;padding:0;margin:6px 0 0;border:1px solid color-mix(in srgb,var(--a) 55%,var(--r));border-radius:8px;background:color-mix(in srgb,var(--a) 9%,var(--c));max-height:264px;overflow:auto;box-shadow:0 6px 18px rgba(17,25,30,.12)}.tag-suggestions li+li{border-top:1px solid var(--r)}.tag-suggestions button{display:block;width:100%;min-height:44px;padding:6px 12px;border:0;background:none;color:var(--i);text-align:left;overflow-wrap:anywhere;cursor:pointer;font:550 .9375rem/1.3 Commissioner,system-ui,sans-serif}.tag-suggestions button:is(:hover,:focus-visible){background:color-mix(in srgb,var(--a) 12%,var(--c))}.tag-suggestions button:focus-visible{outline-offset:-3px}
 .legacy-help{margin:10px 0;padding:10px 12px;border:1px solid var(--r);border-radius:6px}.legacy-help p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}.help-mode-choices{border:0;padding:0;margin:16px 0 0;min-width:0}.help-mode-choices legend{padding:0;font:600 .9375rem Commissioner,system-ui,sans-serif}.help-mode-choices .check{min-height:44px;padding-top:0;margin:0;align-items:center}.help-mode-choices .check input{margin-top:0}#prof .optional{font-weight:400;color:var(--q)}
 .fig .act{margin-top:auto;padding-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.fig .act .b{min-height:42px;font-size:.875rem;padding:0 12px;max-width:100%;overflow-wrap:anywhere}
 .self-cue{display:inline-flex;align-items:center;min-height:36px;font:600 .875rem Commissioner,system-ui,sans-serif;color:var(--a);text-decoration:underline;text-underline-offset:3px}
@@ -652,7 +658,7 @@ input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 .ct-list{display:grid;gap:12px;margin:12px 0}
 .ct-row{border:1px solid var(--r);border-radius:8px;padding:12px;background:var(--p);display:grid;gap:8px}
 .ct-top{display:grid;grid-template-columns:minmax(150px,186px) minmax(0,1fr);gap:8px;align-items:start}
-.ct-top select{font:500 1rem/1.3 Commissioner,system-ui,sans-serif}.ct-top.ct-custom{grid-template-columns:1fr}.ct-custom-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:8px}.ct-custom-fields label{margin:0 0 4px}.ct-row .b,.ct-row .ct-vis,#ct-add{min-height:44px}.ct-add-note{margin:6px 0 0}
+.ct-type{display:flex;align-items:center;gap:8px;min-width:0}.ct-type-ico{display:grid;place-items:center;flex:none;width:24px;color:var(--i)}.ct-type-ico .brand-ico{width:20px;height:20px;margin:0}.ct-type select{min-width:0;flex:1}.ct-top select{font:500 1rem/1.3 Commissioner,system-ui,sans-serif}.ct-top.ct-custom{grid-template-columns:1fr}.ct-custom-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:8px}.ct-custom-fields label{margin:0 0 4px}.ct-row .b,.ct-row .ct-vis,#ct-add{min-height:44px}.ct-add-note{margin:6px 0 0}
 @media(max-width:620px){.ct-custom-fields{grid-template-columns:1fr}}
 .ct-val{display:flex;gap:6px;align-items:stretch;min-width:0;position:relative}
 .ct-val input{min-width:0;flex:1}
@@ -673,8 +679,8 @@ input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 .rows{list-style:none;padding:0;margin:12px 0 0}.rows li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--r);flex-wrap:wrap}.rows li:first-child{border-top:0}.rows strong{display:block;font:600 .95rem Commissioner,system-ui,sans-serif;color:var(--i)}.rows span{display:block;font:500 .85rem Commissioner,system-ui,sans-serif;color:var(--q)}
 .badge{display:inline-block;padding:2px 7px;border-radius:6px;background:color-mix(in srgb,var(--g) 22%,transparent);color:var(--i);font:600 .75rem Commissioner,system-ui,sans-serif;margin-left:6px}
 .reauth-box{border:1px solid var(--r);border-radius:8px;padding:14px;background:var(--p);margin-bottom:14px}
-.reauth-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.comm-acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.comm-acts .b,.tg-acts .b{padding:10px 18px;text-align:center;max-width:100%}
+.reauth-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}.reauth-acts .gbtn,.ra-controls .gbtn{min-height:44px;margin:0;align-items:center;justify-content:flex-start}.reauth-acts>.b,.ra-controls>.b{min-height:44px}.google-load{min-height:40px!important;font:500 .9rem Commissioner,system-ui,sans-serif;gap:8px}.google-note{margin:8px 0 0;font-size:.8125rem;flex-basis:100%}
+.comm-acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.comm-acts .b,.tg-acts .b{padding:10px 18px;text-align:center;max-width:100%;gap:10px}.comm-acts .brand-ico,.tg-acts .brand-ico{width:1.3em;height:1.3em;margin:0;flex:none}
 #community .b.comm-wa{--comm:#087447}#community .b.comm-tg{--comm:#006ba4}#community .b:is(.comm-wa,.comm-tg){background:var(--comm);color:#fff}#community .b:is(.comm-wa,.comm-tg):hover{background:color-mix(in srgb,var(--comm) 86%,#000)}#community .b:is(.comm-wa,.comm-tg):disabled{opacity:1;cursor:default}
 @media(max-width:620px){#community .comm-acts .b{width:100%;padding-inline:10px}}
 .tg-out{margin-top:18px;padding-top:16px;border-top:1px solid var(--r)}.tg-out .hint{margin-top:10px}
@@ -716,6 +722,7 @@ input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 .door{padding-top:40px}.door .name{gap:14px;font-size:clamp(1.9rem,9.8vw,2.4rem)}.door .name img{width:48px;height:48px}.box{padding:22px 18px}.flt-row{grid-template-columns:1fr}.ct-top{grid-template-columns:1fr}}
 @media(max-width:370px){:root{--gutter:16px}}
 @media(max-width:620px){:root{--gutter:min(16px,4.4vw)}}
+html{touch-action:manipulation}
 @media(hover:none),(pointer:coarse){input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:max(1rem,16px)!important}}
 @media(max-width:355px){.name{gap:6px;font-size:1.18rem}.name img{width:28px;height:28px}.tools{gap:0}.tools .icon{min-width:38px;width:38px;height:40px}.avatar-btn{width:42px;height:42px}.avatar{width:36px;height:36px}}
 ${MORPH}`;
@@ -822,7 +829,7 @@ function areaSearchItems(me, env, cards = []) {
   }
   items.push(
     {t: 'Esci da questo dispositivo', d: 'Impostazioni · Chiudi solo la sessione su questo dispositivo.', q: 'esci logout disconnetti sessione dispositivo impostazioni', h: '/area/impostazioni#esci-sessione'},
-    {t: 'Esci dalla rete', d: 'Impostazioni · Zona pericolosa: cancella definitivamente il tuo account e i tuoi dati sul sito.', q: 'esci dalla rete zona pericolosa cancella elimina account dati uscita impostazioni', h: '/area/impostazioni#zona-pericolosa'},
+    {t: 'Esci dalla rete', d: 'Impostazioni · Cancellazione dell’account: cancella definitivamente il tuo account e i tuoi dati sul sito.', q: 'esci dalla rete cancellazione account cancella elimina account dati uscita impostazioni', h: '/area/impostazioni#zona-pericolosa'},
   );
   if (founder) {
     items.push(
@@ -855,6 +862,13 @@ function accountNav(me, current = '') {
   return `<button class="icon" id="open-search" type="button" aria-haspopup="dialog" aria-label="Cerca nell’area riservata"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.25"/><path d="m15.2 15.2 5.3 5.3"/></svg></button><button class="icon" data-theme-toggle type="button" aria-label="Tema: come il sistema. Passa a: chiaro."><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4.25"/><path d="M12 2.5v2m0 15v2m9.5-9.5h-2m-15 0h-2m16.2-6.7-1.4 1.4M6.7 17.3l-1.4 1.4m13.4 0-1.4-1.4M6.7 6.7 5.3 5.3"/></g><g class="moon"><path d="M20.6 14.65A9 9 0 0 1 9.35 3.4 9 9 0 1 0 20.6 14.65Z"/></g><g class="auto"><circle cx="12" cy="12" r="8"/><path fill="currentColor" stroke="none" d="M12 4a8 8 0 0 0 0 16Z"/></g></svg></button><div class="acct" id="acct"><button type="button" class="avatar-btn" id="acct-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="acct-menu" aria-label="Menu account: ${esc(me.v.nome)}"><span class="avatar" aria-hidden="true">${esc(initials(me.v.nome))}</span></button><div class="acct-menu" id="acct-menu" role="menu" hidden><div class="acct-head"><strong>${esc(me.v.nome)}</strong><span>${esc(roleLabel)}</span></div><a role="menuitem" href="/area"${current === 'area' ? ' aria-current="page"' : ''}>Area riservata</a><a role="menuitem" href="/area/profilo"${current === 'profilo' ? ' aria-current="page"' : ''}>Profilo</a><a role="menuitem" href="/area/impostazioni"${current === 'impostazioni' ? ' aria-current="page"' : ''}>Impostazioni</a>${me.v.fondatore === true ? `<a role="menuitem" href="/fondatori"${current === 'fondatori' ? ' aria-current="page"' : ''}>Dashboard fondatori</a>` : ''}<hr><form method="post" action="/esci"><button role="menuitem" type="submit" class="acct-out">Esci</button></form></div></div>`;
 }
 
+const GOOGLE_LOAD = `
+{const targets=[...document.querySelectorAll('.gbtn')];let loading=false,loaded=false;
+const start=()=>{if(loading||loaded)return;loading=true;targets.forEach(el=>{const b=el.querySelector('button');if(b){b.disabled=true;b.textContent='Caricamento…'}});const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=()=>{loaded=true;loading=false};s.onerror=()=>{loading=false;s.remove();targets.forEach(el=>{const b=el.querySelector('button');if(b){b.disabled=false;b.textContent='Riprova con Google'}})};document.head.append(s)};
+for(const el of targets){const b=document.createElement('button');b.type='button';b.className='b ghost google-load';b.textContent='Accedi con Google';b.addEventListener('click',start);el.replaceChildren(b);const p=document.createElement('p');p.className='hint google-note';p.append('Google viene caricato solo su richiesta e può usare cookie propri. ');const a=document.createElement('a');a.href='/cookie';a.textContent='Cookie';p.append(a);const group=el.closest('.reauth-acts,.ra-controls');(group||el).after(p)}
+}
+`;
+
 const cspHash = async s => `'sha256-${btoa(String.fromCharCode(...(await sha256(enc.encode(s)))))}'`;
 
 async function shell(title, body, {script = '', wide = false, door = false, head = '', home = '/', nets = '', status = 200, google = false, referrer = 'strict-origin-when-cross-origin', headers = {}, search = null} = {}) {
@@ -862,7 +876,8 @@ async function shell(title, body, {script = '', wide = false, door = false, head
   const top = door ? `<header class="door">${logo(56)}</header>` : `<header class="shell"><div class="frame mast">${logo(40)}${body.nav ? `<nav class="tools" aria-label="Area riservata">${body.nav}</nav>` : ''}</div><span id="progress" aria-hidden="true"></span></header>`;
   const headJs = `try{const t=localStorage.getItem('alumni-theme');if(t==='light'||t==='dark'){document.documentElement.dataset.theme=t;document.documentElement.dataset.themeChoice=t}}catch{}\n${TURN}`;
   const searchJs = search ? searchScript(search.items, search.adult) : '';
-  const bodyJs = `${RUN}\n${searchJs}\n${nets ? NETJS + nets : ''}\n${script}`;
+  if (google) head = head.replace('<script src="https://accounts.google.com/gsi/client" async></script>', '');
+  const bodyJs = `${RUN}\n${searchJs}\n${nets ? NETJS + nets : ''}\n${script}\n${google ? GOOGLE_LOAD : ''}`;
   const hashes = `${await cspHash(headJs)} ${await cspHash(bodyJs)}`;
   const csp = google
     ? `default-src 'self'; script-src 'self' ${hashes} https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; font-src 'self'; connect-src 'self' https://accounts.google.com/gsi/; form-action 'self'; frame-src https://accounts.google.com/gsi/; frame-ancestors 'none'; base-uri 'self'; object-src 'none'`
@@ -909,7 +924,7 @@ export function founderConfirmPage({title, summary, extraForm = '', buttonLabel,
 if(pkBtn){pkBtn.onclick=async()=>{stRa.textContent='';if(!window.PublicKeyCredential){stRa.textContent=${jsJson(NOKEY)};return}pkBtn.setAttribute('aria-busy','true');
 try{const o=await post('/api/area/riautentica-sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
 await post('/api/area/riautentica',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature)});stRa.textContent='Identità confermata per 5 minuti.'}catch{stRa.textContent='Conferma non riuscita. Riprova.'}pkBtn.removeAttribute('aria-busy')}}
-${hasGoogle ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('fc-ra-g');if(!el)return;google.accounts.id.initialize({client_id:${jsJson(env.GOOGLE_CLIENT_ID)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});stRa.textContent='Identità confermata per 5 minuti.'}catch{stRa.textContent='Account Google non corrispondente. Usa l’email con cui sei iscritto.'}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline';google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'medium',text:'signin_with',shape:'rectangular',locale:'it'})};` : ''}`;
+${hasGoogle ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('fc-ra-g');if(!el)return;google.accounts.id.initialize({client_id:${jsJson(env.GOOGLE_CLIENT_ID)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});stRa.textContent='Identità confermata per 5 minuti.'}catch{stRa.textContent='Account Google non corrispondente. Usa l’email con cui sei iscritto.'}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline';google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'large',text:'signin_with',shape:'rectangular',locale:'it'})};` : ''}`;
   return shell(title, {main: `<h1>${esc(title)}</h1><div class="box"><p style="color:var(--i)">${summary}</p><form method="post">${extraForm}${reauthBlock}<button class="b wide" style="margin-top:18px" type="submit">${esc(buttonLabel)}</button></form></div><p style="text-align:center;margin-top:16px"><a href="/fondatori">Torna alla Dashboard fondatori</a></p>`},
     {door: true, referrer: 'no-referrer', head: !fresh && hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', google: !fresh && hasGoogle, script});
 }
@@ -957,13 +972,12 @@ function cardContacts(c) {
 
 function contactButton(item) {
   const rel = 'rel="nofollow noopener ugc"';
-  const icon = glyph => `<span aria-hidden="true">${glyph}</span>`;
   const link = (text, external = false) => `<a class="b ghost" href="${esc(item.href)}" ${rel}${external ? ' target="_blank"' : ''}>${text}</a>`;
-  if (item.t === 'email') return link(`<span>Email: ${esc(item.v)}</span>`);
-  if (item.t === 'tel') return link(`<span>${esc(formatPhone(item.v))}</span>`);
-  if (item.t === 'tg') return link(`<span>${TG_TAG}: ${esc(item.v)}</span>`, true);
-  if (item.t === 'li') return link(`${icon('💼')}<span>LinkedIn</span>`, true);
-  const label = `${icon(item.icon)}<span>${esc(item.l)}${/^https:\/\//.test(item.v) ? '' : `: ${esc(item.v)}`}</span>`;
+  if (item.t === 'email') return link(`${contactIcon('email')}<span>Email: ${esc(item.v)}</span>`);
+  if (item.t === 'tel') return link(`${contactIcon('tel')}<span>${esc(formatPhone(item.v))}</span>`);
+  if (item.t === 'tg') return link(`${TG_ICO}<span>Telegram: ${esc(item.v)}</span>`, true);
+  if (item.t === 'li') return link(`${contactIcon('li')}<span>LinkedIn</span>`, true);
+  const label = `${contactIcon(item.icon)}<span>${esc(item.l)}${/^https:\/\//.test(item.v) ? '' : `: ${esc(item.v)}`}</span>`;
   return item.href ? link(label, true) : `<span class="plain-contact">${label}</span>`;
 }
 
@@ -988,8 +1002,7 @@ function cardSearchText(c) {
 function cardHelp(c) {
   const tags = c.tags?.length ? `<div class="help-chips" role="group" aria-label="Tag per filtrare la directory">${c.tags.map(t => `<button type="button" class="help-chip" data-tag="${esc(store.helpTagKey(t))}" aria-pressed="false" aria-label="Filtra per ${esc(t)}">${esc(t)}</button>`).join('')}</div>` : '';
   const note = c.aiu ? `<p class="help-note">${esc(c.aiu)}</p>` : '';
-  const modo = store.helpModeKey(c.modo);
-  return tags || note || modo ? `<div class="card-help">${tags || note ? `<span class="help-caption">Può aiutare</span>${tags}${note}` : ''}${modo ? `<p class="help-mode"><span class="help-caption">Preferisce</span> ${esc(store.HELP_MODES[modo])}</p>` : ''}</div>` : '';
+  return tags || note ? `<div class="card-help"><span class="help-caption">Può aiutare</span>${tags}${note}</div>` : '';
 }
 
 function areaPage(me, cards, env) {
@@ -1025,8 +1038,8 @@ function areaPage(me, cards, env) {
         : `Il gruppo ${TG_TAG} è riservato ai maggiorenni: puoi ottenere qui il tuo invito personale. Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare.`)
     : `La community ${WA_TAG} della rete è aperta a tutti gli iscritti dai 14 anni. Nel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono; prima di entrare leggi il <a href="/regole">regolamento</a>.`;
   const commBody = adult
-    ? `<div class="comm-acts" id="comm-acts">${wa ? `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank"><span>Entra nella community ${WA_TAG}</span></a>` : ''}${showTg ? `<button type="button" class="b comm-tg" id="tg-btn"><span>Ottieni il tuo invito ${TG_TAG}</span></button>` : ''}</div>${showTg ? `<div class="tg-out" id="tg-out" aria-live="polite" hidden><div class="tg-acts"><a class="b" id="tg-link" href="https://t.me/" rel="noopener noreferrer" target="_blank"><span>Apri ${TG_TAG}</span></a><button type="button" class="b ghost" id="tg-copy">Copia</button></div><code class="tg-url" id="tg-url" tabindex="0"></code><p class="st" id="st-tg-copy" role="status"></p><p class="hint">Il link vale 24 ore e per una sola persona: non inoltrarlo.</p></div><p class="st" id="st-tg" role="status"></p>` : ''}`
-    : `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank"><span>Entra nella community ${WA_TAG}</span></a>`;
+    ? `<div class="comm-acts" id="comm-acts">${wa ? `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">${WA_ICO}<span>Entra nella community WhatsApp</span></a>` : ''}${showTg ? `<button type="button" class="b comm-tg" id="tg-btn">${TG_ICO}<span>Ottieni il tuo invito Telegram</span></button>` : ''}</div>${showTg ? `<div class="tg-out" id="tg-out" aria-live="polite" hidden><div class="tg-acts"><a class="b" id="tg-link" href="https://t.me/" rel="noopener noreferrer" target="_blank">${TG_ICO}<span>Apri Telegram</span></a><button type="button" class="b ghost" id="tg-copy">Copia</button></div><code class="tg-url" id="tg-url" tabindex="0"></code><p class="st" id="st-tg-copy" role="status"></p><p class="hint">Il link vale 24 ore e per una sola persona: non inoltrarlo.</p></div><p class="st" id="st-tg" role="status"></p>` : ''}`
+    : `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">${WA_ICO}<span>Entra nella community WhatsApp</span></a>`;
   const commSection = (wa || showTg) ? `<section class="part" id="community"><header><h2>Community</h2><p>Lo spazio condiviso della rete.</p></header><div><div class="box"><p>${commText}</p>${commBody}</div></div></section>` : '';
 
   const main = adult ? `${HATCH}${hello(`<p>Scopri gli iscritti maggiorenni che hanno scelto di condividere la propria scheda e scrivi direttamente a chi ha reso disponibile un recapito.${!me.visibile ? ' La tua scheda è nascosta: puoi gestirla da <a href="/area/profilo">Profilo</a>.' : ''}</p>`)}
@@ -1129,7 +1142,6 @@ function profiloPage(me, env, cards = []) {
 <p class="st tag-status" id="p-tag-status" role="status"></p>
 ${help.note ? `<div class="legacy-help" id="p-legacy-help"><strong class="help-caption">Nota precedente</strong><p>${esc(help.note)}</p><p class="hint">Resta sulla scheda finché non aggiungi un tag o rimuovi la nota.</p><button class="b ghost sm" type="button" id="p-legacy-remove">Rimuovi nota</button></div>` : ''}
 </div>
-<fieldset class="help-mode-choices"><legend class="field-label">Come preferisci aiutare <span class="optional">(facoltativo)</span></legend>${[['', 'Nessuna preferenza'], ...Object.entries(store.HELP_MODES)].map(([key, label]) => `<label class="check"><input type="radio" name="aiuto-modo" value="${esc(key)}"${help.modo === key ? ' checked' : ''}><span>${esc(label)}</span></label>`).join('')}</fieldset>
 <div id="recapiti" style="margin-top:20px;padding-top:16px;border-top:1px solid var(--r)">
 <h3 style="margin-bottom:4px">Recapiti sulla tua scheda</h3>
 <p class="hint" style="margin-top:0">Facoltativi. Togli la spunta a un recapito per tenerlo privato.</p>
@@ -1173,7 +1185,7 @@ function addTag(raw){
 function suggestTags(){
   tagSuggestions.replaceChildren();
   const q=tagSearch(tagInput.value);
-  const hits=tags.length>=tagMax?[]:suggestions.filter(t=>tagSearch(t).includes(q)&&!tags.some(v=>tagKey(v)===tagKey(t))).slice(0,5);
+  const hits=tags.length>=tagMax?[]:suggestions.filter(t=>tagSearch(t).includes(q)&&!tags.some(v=>tagKey(v)===tagKey(t))).slice(0,8);
   for(const t of hits){
     const li=document.createElement('li'),b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=()=>addTag(t);
     li.append(b);tagSuggestions.append(li);
@@ -1212,6 +1224,7 @@ function makeRow(item){
   const top=document.createElement('div');top.className='ct-top';
   const sel=document.createElement('select');sel.setAttribute('aria-label','Tipo di recapito');
   for(const[k,lbl]of Object.entries(${jsJson(CONTACT_TYPES)})){const o=document.createElement('option');o.value=k;o.textContent=lbl;if(k===item.t)o.selected=true;sel.append(o)}
+  const typeWrap=document.createElement('div');typeWrap.className='ct-type';const typeIcon=document.createElement('span');typeIcon.className='ct-type-ico';typeIcon.setAttribute('aria-hidden','true');typeWrap.append(typeIcon,sel);
   const valWrap=document.createElement('div');valWrap.className='ct-val';
   let dial='+39',local=item.v||'';
   if(item.t==='tel'&&local){const sp=splitPhone(local);dial=sp.dial;local=sp.local}
@@ -1227,6 +1240,7 @@ function makeRow(item){
   nameCol.append(labelCaption,labelInp);valueCol.append(valueCaption,inp);fields.append(nameCol,valueCol);
   const syncType=()=>{
     const t=sel.value,custom=t==='custom';
+    const icons=${jsJson(CONTACT_ICONS)};typeIcon.innerHTML=icons[t]||icons.custom;
     dialBtn.hidden=t!=='tel';
     top.classList.toggle('ct-custom',custom);fields.hidden=!custom;valWrap.hidden=custom;
     if(custom){valueCol.append(inp);inp.removeAttribute('aria-label')}else{valWrap.append(inp);inp.setAttribute('aria-label','Valore recapito')}
@@ -1271,7 +1285,7 @@ function makeRow(item){
   });
   sel.addEventListener('change',syncType);
   valWrap.append(dialBtn,inp);
-  top.append(sel,valWrap,fields);
+  top.append(typeWrap,valWrap,fields);
   const bot=document.createElement('div');bot.className='ct-bot';
   const visLbl=document.createElement('label');visLbl.className='ct-vis';
   const visChk=document.createElement('input');visChk.type='checkbox';visChk.checked=item.vis!==false;
@@ -1296,7 +1310,7 @@ document.getElementById('prof').onsubmit=async e=>{
   const b=e.submitter||e.target.querySelector('button[type=submit]');
   b.disabled=true;b.setAttribute('aria-busy','true');
   try{
-    await post('/api/area/profilo',{settore:document.getElementById('p-set').value,citta:document.getElementById('p-cit').value,universita:document.getElementById('p-uni').value,...(tagsEdited?{aiutoTags:tags}:{}),aiutoModo:e.target.querySelector('[name=aiuto-modo]:checked').value,contatti,visibile:document.getElementById('p-vis').checked});
+    await post('/api/area/profilo',{settore:document.getElementById('p-set').value,citta:document.getElementById('p-cit').value,universita:document.getElementById('p-uni').value,...(tagsEdited?{aiutoTags:tags}:{}),contatti,visibile:document.getElementById('p-vis').checked});
     st.textContent='Salvato.';
   }catch(x){
     const msg={linkedin:'Il link LinkedIn deve iniziare con https://www.linkedin.com/in/',email:'Inserisci un indirizzo email valido.',tel:'Numero di telefono non valido: controlla prefisso e cifre.',tg:'Lo username Telegram deve avere 5–32 caratteri (lettere, cifre o _).',contatto:'Uno dei recapiti non è valido: controlla tipo e formato.',custom:'Per il recapito personalizzato inserisci un nome breve e un link HTTPS o uno username.',contatti_troppi:'Puoi salvare fino a ${MAX_CONTACTS} recapiti.',aiuto_tag:'Nei tag usa solo argomenti, senza link, email, numeri di telefono o HTML.',aiuto_tag_lungo:'Usa al massimo ${store.MAX_HELP_TAG_LEN} caratteri per tag.',aiuto_tag_troppi:'Puoi aggiungere fino a ${store.MAX_HELP_TAGS} tag.',troppe:'Troppi tentativi: riprova tra un minuto.'};
@@ -1339,7 +1353,7 @@ ${hasPasskey ? `<div class="box" id="passkey"><h3>Chiavi d’accesso</h3><p clas
   const adultSection = !adult ? `<section class="part" id="maggiore-eta"><header><h2>Passaggio alla maggiore età</h2><p>L’accesso alla directory e al gruppo ${TG_TAG} dipende dall’età verificata, non dallo stato scolastico.</p></header><div><div class="box"><p>Hai compiuto 18 anni? Invia una richiesta ai fondatori: dopo la verifica potrai vedere le schede degli iscritti maggiorenni, ricevere l’invito a ${TG_TAG} e scegliere nel Profilo se mostrare la tua scheda.</p><button type="button" class="b" id="ask-adult">Ho compiuto 18 anni: chiedi l’attivazione</button><p class="st" id="st-adult" role="status"></p></div></div></section>` : '';
 
   const exitSection = `<section class="part" id="esci-sessione"><header><h2>Uscita</h2><p>Chiudi solo la sessione attiva su questo dispositivo.</p></header><div><div class="box"><h3>Chiudi la sessione</h3><p>Potrai rientrare in qualsiasi momento da Accedi.</p><form method="post" action="/esci"><button class="b ghost">Esci da questo dispositivo</button></form></div></div></section>
-<section class="part danger-zone" id="zona-pericolosa"><header><h2 class="danger-h">${WARN_ICO}<span>Zona pericolosa</span></h2><p>Questa azione è definitiva e cancella subito il tuo account sul sito.</p></header><div><div class="box danger"><h3>Esci dalla rete</h3><p>Questa azione cancella subito i tuoi dati sul server dell’area riservata e avvisa i fondatori di rimuoverti dai gruppi e cancellare le email entro 30 giorni.</p>
+<section class="part danger-zone" id="zona-pericolosa"><header><h2 class="danger-h">${WARN_ICO}<span>Cancellazione dell’account</span></h2><p>Questa azione è definitiva e cancella subito il tuo account sul sito.</p></header><div><div class="box danger"><h3>Esci dalla rete</h3><p>Questa azione cancella subito i tuoi dati sul server dell’area riservata e avvisa i fondatori di rimuoverti dai gruppi e cancellare le email entro 30 giorni.</p>
 <details class="help" id="leave-box" style="margin-top:8px"><summary>Voglio uscire dalla rete e cancellare i miei dati</summary>
 <div class="reauth-box" style="margin-top:10px"><p style="margin:0;color:var(--i)"><strong>Conferma prima la tua identità</strong></p><p class="hint">Per sicurezza chiediamo una nuova autenticazione prima di cancellare l’account.</p>
 ${hasPw ? '<label for="leave-pw">Password attuale</label><input id="leave-pw" type="password" autocomplete="current-password">' : ''}
@@ -1354,7 +1368,7 @@ const sayRa=t=>{say('st-ra',t);say('st-leave-ra',t)};
 document.querySelectorAll('[data-ra-pk]').forEach(btn=>btn.onclick=async()=>{sayRa('');if(!window.PublicKeyCredential){sayRa(${jsJson(NOKEY)});return}btn.setAttribute('aria-busy','true');
 try{const o=await post('/api/area/riautentica-sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
 await post('/api/area/riautentica',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature)});sayRa('Identità confermata per 5 minuti.')}catch(x){sayRa('Conferma non riuscita. Riprova.')}btn.removeAttribute('aria-busy')});
-${hasGoogle ? `window.onGoogleLibraryLoad=()=>{const els=['ra-g','leave-ra-g'].map(id=>document.getElementById(id)).filter(Boolean);if(!els.length)return;google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});sayRa('Identità confermata per 5 minuti.')}catch(x){sayRa('Account Google non corrispondente. Usa l’email con cui sei iscritto.')}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline';els.forEach(el=>google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'medium',text:'signin_with',shape:'rectangular',locale:'it'}))};` : ''}
+${hasGoogle ? `window.onGoogleLibraryLoad=()=>{const els=['ra-g','leave-ra-g'].map(id=>document.getElementById(id)).filter(Boolean);if(!els.length)return;google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});sayRa('Identità confermata per 5 minuti.')}catch(x){sayRa('Account Google non corrispondente. Usa l’email con cui sei iscritto.')}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline';els.forEach(el=>google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'large',text:'signin_with',shape:'rectangular',locale:'it'}))};` : ''}
 document.getElementById('npw').onsubmit=async e=>{e.preventDefault();say('st-pw','');const p1=document.getElementById('n1').value,p2=document.getElementById('n2').value,cp=document.getElementById('cpw');
 if(p1.length<10){say('st-pw','Almeno 10 caratteri.');return}if(p1!==p2){say('st-pw','Le due password non coincidono.');return}
 try{await post('/api/area/password',{pw:p1,...(cp?{currentPw:cp.value}:{})});say('st-pw','Password salvata.');e.target.reset()}catch(x){say('st-pw',x.message==='riautentica'?'Conferma prima la tua identità (password attuale, chiave d’accesso o Google).':x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Non salvata. Riprova.')}};
