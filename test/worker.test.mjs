@@ -8,6 +8,7 @@ writeFileSync(tmp, readFileSync(new URL('../src/worker.js', import.meta.url), 'u
 let W; try { W = await import(tmp.href); } finally { rmSync(tmp); }
 const A = await import(new URL('../src/area.js', import.meta.url).href);
 const F = await import(new URL('../src/fondatori.js', import.meta.url).href);
+const MO = await import(new URL('../src/mail-out.js', import.meta.url).href);
 const S = await import(new URL('../src/store.js', import.meta.url).href);
 const M = await import(new URL('../tools/migrate-kv-to-d1.mjs', import.meta.url).href);
 const {validate, validateSegnalazione, validateCollabora, mails, mime, link, profileRows, welcome, refusal, gmail, mailto} = W;
@@ -2025,5 +2026,303 @@ await t(async () => {
   assert.equal(await S.getMemberIdByEmail(e, 'primary@example.com'), m);
   await S.deleteMember(e, m);
   assert.equal(await S.getMemberIdByEmail(e, 'alias.address@example.com'), null);
+});
+
+// ---- Outbound email from info@ (Resend): success, headers, escaped optional HTML, failure rollback ----
+await t(async () => {
+  const {db} = mkD1();
+  const e = {...env, DB: db, RESEND_API_KEY: 're_test_key_123'};
+  const calls = [];
+  const fetcher = async (url, opts) => {
+    calls.push({url, method: opts.method, headers: opts.headers, body: JSON.parse(opts.body)});
+    return {ok: true, status: 200, json: async () => ({id: `msg_${calls.length}`})};
+  };
+
+  // Plain text send (default Reply-To, From, Idempotency-Key, no html field)
+  const r1 = await MO.sendFromInfo(e, {
+    to: '  Dest@Example.IT ',
+    subject: 'Benvenuto\r\nnella rete',
+    text: 'Ciao Mario,\n\nbenvenuto!',
+    idempotencyKey: 'idem-welcome-001',
+  }, {fetcher});
+  assert.equal(r1.ok, true);
+  assert.equal(r1.id, 'msg_1');
+  assert.equal(r1.count, 1);
+  assert.equal(r1.cap, 90);
+  assert.equal(r1.fake, false);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://api.resend.com/emails');
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].headers.Authorization, 'Bearer re_test_key_123');
+  assert.equal(calls[0].headers['Idempotency-Key'], 'idem-welcome-001');
+  assert.equal(calls[0].body.from, 'Alumni Galilei · Potenza <info@alumnigalileipz.org>');
+  assert.deepEqual(calls[0].body.to, ['dest@example.it']);
+  assert.equal(calls[0].body.reply_to, 'info@alumnigalileipz.org');
+  assert.equal(calls[0].body.subject, 'Benvenuto nella rete');
+  assert.equal(calls[0].body.text, 'Ciao Mario,\n\nbenvenuto!');
+  assert.equal(calls[0].body.html, undefined);
+
+  // Optional HTML is escaped and custom replyTo is supported; auto-generated Idempotency-Key
+  const r2 = await MO.sendFromInfo(e, {
+    to: 'dest@example.it',
+    subject: 'Oggetto',
+    text: 'Testo semplice',
+    html: 'Ciao <script>alert(1)</script>\nSeconda riga',
+    replyTo: 'altro@alumnigalileipz.org',
+  }, {fetcher});
+  assert.equal(r2.ok, true);
+  assert.equal(r2.count, 2);
+  assert.ok(calls[1].headers['Idempotency-Key'].length >= 16);
+  assert.equal(calls[1].body.reply_to, 'altro@alumnigalileipz.org');
+  assert.doesNotMatch(calls[1].body.html, /<script>/i);
+  assert.match(calls[1].body.html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(calls[1].body.html, /<br>Seconda riga/);
+
+  // HTTP 500 failure rolls back D1 daily counter
+  const failFetch = async () => ({ok: false, status: 500, json: async () => ({message: 'boom'})});
+  const rFail = await MO.sendFromInfo(e, {to: 'dest@example.it', subject: 'S', text: 'T'}, {fetcher: failFetch});
+  assert.equal(rFail.ok, false);
+  assert.equal(rFail.status, 502);
+  assert.equal(await S.getMailCount(e), 2);
+
+  // Network exception rolls back D1 daily counter
+  const throwFetch = async () => { throw new Error('network down'); };
+  const rThrow = await MO.sendFromInfo(e, {to: 'dest@example.it', subject: 'S', text: 'T'}, {fetcher: throwFetch});
+  assert.equal(rThrow.ok, false);
+  assert.equal(rThrow.status, 502);
+  assert.equal(await S.getMailCount(e), 2);
+
+  // Missing RESEND_API_KEY returns 503 and does not call network or increment counter
+  const rNoKey = await MO.sendFromInfo({...env, DB: db}, {to: 'dest@example.it', subject: 'S', text: 'T'}, {
+    fetcher: async () => { throw new Error('must not call network'); },
+  });
+  assert.equal(rNoKey.ok, false);
+  assert.equal(rNoKey.status, 503);
+  assert.equal(await S.getMailCount(e), 2);
+});
+
+// ---- Outbound email daily cap (90/day UTC), next-day reset, and purgeExpired cleanup ----
+await t(async () => {
+  const {db, raw} = mkD1();
+  const e = {...env, DB: db, RESEND_API_KEY: 're_live_cap'};
+  const todayStr = now.toISOString().slice(0, 10);
+  raw.prepare('INSERT INTO mail_counts (day, count) VALUES (?, ?)').run(todayStr, 89);
+
+  let netCalls = 0;
+  const fetcher = async () => { netCalls++; return {ok: true, status: 200, json: async () => ({id: `cap_${netCalls}`})}; };
+
+  // 90th send succeeds
+  const r90 = await MO.sendFromInfo(e, {to: 'a@x.it', subject: '90', text: 'novanta'}, {fetcher, nowMs: now.getTime()});
+  assert.equal(r90.ok, true);
+  assert.equal(r90.count, 90);
+  assert.equal(netCalls, 1);
+
+  // 91st send refused with exact Italian message and zero network call
+  const r91 = await MO.sendFromInfo(e, {to: 'a@x.it', subject: '91', text: 'novantuno'}, {fetcher, nowMs: now.getTime()});
+  assert.equal(r91.ok, false);
+  assert.equal(r91.status, 429);
+  assert.equal(r91.error, 'limite-mail');
+  assert.equal(r91.message, 'Limite giornaliero di invio raggiunto: riprova domani o usa Gmail.');
+  assert.equal(netCalls, 1);
+
+  // Next UTC day starts fresh at 1
+  const tomorrowMs = now.getTime() + 24 * 3600 * 1000;
+  const rNext = await MO.sendFromInfo(e, {to: 'a@x.it', subject: 'domani', text: 'nuovo giorno'}, {fetcher, nowMs: tomorrowMs});
+  assert.equal(rNext.ok, true);
+  assert.equal(rNext.count, 1);
+  assert.equal(netCalls, 2);
+
+  // purgeExpired drops old mail_counts (>14 days) and expired mail_tokens, keeps current ones
+  const oldDay = new Date(now.getTime() - 20 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+  raw.prepare('INSERT INTO mail_counts (day, count) VALUES (?, ?)').run(oldDay, 5);
+  await S.createMailToken(e, 'OLD_TOK', {recipient: 'old@x.it', kind: 'no'}, 60, now.getTime() - 7200 * 1000);
+  await S.createMailToken(e, 'LIVE_TOK', {recipient: 'live@x.it', kind: 'ok'}, 3600, now.getTime());
+  await S.purgeExpired(e, now.getTime());
+  assert.equal(raw.prepare('SELECT count FROM mail_counts WHERE day = ?').get(oldDay), undefined);
+  assert.equal(raw.prepare('SELECT count FROM mail_counts WHERE day = ?').get(todayStr).count, 90);
+  assert.equal(await S.getMailToken(e, 'OLD_TOK', now.getTime()), null);
+  assert.equal((await S.getMailToken(e, 'LIVE_TOK', now.getTime())).recipient, 'live@x.it');
+});
+
+// ---- Outbound email DEV fake (RESEND_API_KEY === 'dev-fake'): never calls network, returns fake id, counts in D1 ----
+await t(async () => {
+  const {db} = mkD1();
+  const e = {...env, DB: db, RESEND_API_KEY: 'dev-fake'};
+  const noNet = async () => { throw new Error('DEV fake must not call network'); };
+  const r = await MO.sendFromInfo(e, {to: 'dev@x.it', subject: 'Prova', text: 'Messaggio di prova'}, {fetcher: noNet});
+  assert.equal(r.ok, true);
+  assert.equal(r.fake, true);
+  assert.match(r.id, /^dev-/);
+  assert.equal(r.count, 1);
+  assert.equal(await S.getMailCount(e), 1);
+});
+
+// ---- Never log message bodies (on success, failure, cap, or API call) ----
+await t(async () => {
+  const {db} = mkD1(), {kv} = mkKv();
+  const e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}, RESEND_API_KEY: 're_nolog'};
+  const founderId = await A.createMember(e, {...v, nome: 'Paolo Fondatore', email: 'pf@x.it', fondatore: true});
+  const memberId = await A.createMember(e, {...v, nome: 'Giulia Dest', email: 'giulia.d@x.it'});
+  await seedSession(e, 'SF', founderId, {reauthAt: Date.now()});
+
+  const sentinel = 'CORPO-PRIVATO-MAI-IN-LOG-998877';
+  const logged = [];
+  const orig = {};
+  for (const m of ['log', 'info', 'warn', 'error', 'debug']) {
+    orig[m] = console[m];
+    console[m] = (...args) => logged.push(args.map(String).join(' '));
+  }
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => ({ok: true, status: 200, json: async () => ({id: 'id_ok'})});
+    await MO.sendFromInfo(e, {to: 'giulia.d@x.it', subject: 'Test', text: sentinel});
+    await W.default.fetch(req('/api/fondatori/mail', {cookie: 'SF', body: {memberId, subject: 'Privato', text: sentinel}}), e, ctx);
+    globalThis.fetch = async () => ({ok: false, status: 500, json: async () => ({error: 'fail'})});
+    await MO.sendFromInfo(e, {to: 'giulia.d@x.it', subject: 'Test', text: sentinel});
+    await W.default.fetch(req('/api/fondatori/mail', {cookie: 'SF', body: {memberId, subject: 'Privato', text: sentinel}}), e, ctx);
+  } finally {
+    globalThis.fetch = origFetch;
+    for (const m of Object.keys(orig)) console[m] = orig[m];
+  }
+  assert.equal(logged.some(line => line.includes(sentinel)), false, 'message body must never appear in logs');
+  assert.equal(logged.length, 0);
+});
+
+// ---- /api/fondatori/mail: founder-only, recipient fixed server-side, request approve/refuse, member compose, Nuovo link & UI ----
+await t(async () => {
+  const {db, raw} = mkD1(), {kv} = mkKv();
+  const baseEnv = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}, RESEND_API_KEY: 're_api_real'};
+  const founderId = await A.createMember(baseEnv, {...v, nome: 'Paolo Fondatore', email: 'pf@x.it', fondatore: true});
+  const adultId = await A.createMember(baseEnv, {...v, nome: 'Giulia Lorusso', email: 'giulia@x.it', presentabile: true});
+  const minorId = await A.createMember(baseEnv, {...stMinor, nome: 'Luca Verdi', email: 'luca@x.it'});
+  await seedSession(baseEnv, 'SF', founderId, {reauthAt: Date.now()});
+  await seedSession(baseEnv, 'SA', adultId, {reauthAt: Date.now()});
+  await seedSession(baseEnv, 'SM', minorId, {reauthAt: Date.now()});
+
+  const sentToResend = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (u, o) => {
+    const body = o && o.body ? JSON.parse(o.body) : {};
+    sentToResend.push({u, headers: o?.headers || {}, body});
+    return {ok: true, status: 200, json: async () => ({id: `res_${sentToResend.length}`})};
+  };
+  try {
+    // Founder-only, Origin, rate-limit, no-store
+    const rAnon = await W.default.fetch(req('/api/fondatori/mail', {body: {memberId: adultId, subject: 'Ciao', text: 'Testo'}}), baseEnv, ctx);
+    assert.equal(rAnon.status, 401);
+    assert.equal(rAnon.headers.get('Cache-Control'), 'no-store');
+    assert.equal((await W.default.fetch(req('/api/fondatori/mail', {cookie: 'SA', body: {memberId: adultId, subject: 'Ciao', text: 'Testo'}}), baseEnv, ctx)).status, 403);
+    assert.equal((await W.default.fetch(req('/api/fondatori/mail', {cookie: 'SM', body: {memberId: adultId, subject: 'Ciao', text: 'Testo'}}), baseEnv, ctx)).status, 403);
+    assert.equal((await W.default.fetch(req('/api/fondatori/mail', {cookie: 'SF', headers: {Origin: 'https://evil.example'}, body: {memberId: adultId, subject: 'Ciao', text: 'Testo'}}), baseEnv, ctx)).status, 403);
+    assert.equal((await W.default.fetch(req('/api/fondatori/mail', {cookie: 'SF', body: {memberId: adultId, subject: 'Ciao', text: 'Testo'}}), {...baseEnv, AREA_LIMITER: mkLim(0)}, ctx)).status, 429);
+
+    // Recipient fixed server-side: founder CANNOT send to an arbitrary address
+    assert.equal((await W.default.fetch(req('/api/fondatori/mail', {cookie: 'SF', body: {to: 'arbitrary@evil.example', subject: 'Spam', text: 'No'}}), baseEnv, ctx)).status, 400);
+    assert.equal((await W.default.fetch(req('/api/fondatori/mail', {cookie: 'SF', body: {memberId: adultId, to: 'arbitrary@evil.example', subject: 'Spam', text: 'No'}}), baseEnv, ctx)).status, 400);
+    assert.equal((await W.default.fetch(req('/api/fondatori/mail', {cookie: 'SF', body: {subject: 'Senza', text: 'Destinatario'}}), baseEnv, ctx)).status, 400);
+    assert.equal(sentToResend.length, 0);
+
+    // Approve request -> returns mailToken + welcome message; tampered `to` rejected; valid send goes strictly to applicant email & consumes token
+    await S.createPending(baseEnv, {id: 'PM_OK', at: sampleTs, v: {...v, nome: 'Chiara Richiedente', email: 'chiara.app@x.it'}});
+    const rOk = await W.default.fetch(req('/api/fondatori/esito', {cookie: 'SF', body: {id: 'PM_OK', a: 'ok', eta: 'adulto'}}), baseEnv, ctx);
+    assert.equal(rOk.status, 200);
+    const jOk = await rOk.json();
+    assert.ok(jOk.mailToken);
+    assert.equal(jOk.message.subject, 'Benvenuto nella rete del Galilei');
+    assert.match(jOk.message.body, /Ciao Chiara,/);
+    assert.match(jOk.gmail, /^https:\/\/mail\.google\.com\/mail\//);
+
+    // Tampering `to` on request mailToken is rejected and sends nothing
+    const rTamper = await W.default.fetch(req('/api/fondatori/mail', {
+      cookie: 'SF',
+      body: {mailToken: jOk.mailToken, to: 'attacker@evil.example', subject: 'Hijack', text: 'Bad'},
+    }), baseEnv, ctx);
+    assert.equal(rTamper.status, 400);
+    assert.equal(sentToResend.length, 0);
+
+    // Sending welcome from info@ with edited subject/body goes ONLY to stored applicant email
+    const rSendOk = await W.default.fetch(req('/api/fondatori/mail', {
+      cookie: 'SF',
+      body: {mailToken: jOk.mailToken, subject: 'Benvenuta Chiara!', text: jOk.message.body + '\nA presto!'},
+    }), baseEnv, ctx);
+    assert.equal(rSendOk.status, 200);
+    const jSendOk = await rSendOk.json();
+    assert.equal(jSendOk.count, 1);
+    assert.equal(jSendOk.cap, 90);
+    assert.deepEqual(sentToResend[0].body.to, ['chiara.app@x.it']);
+    assert.equal(sentToResend[0].body.subject, 'Benvenuta Chiara!');
+    // Token is consumed after successful send
+    assert.equal((await W.default.fetch(req('/api/fondatori/mail', {
+      cookie: 'SF',
+      body: {mailToken: jOk.mailToken, subject: 'Doppio', text: 'Replay'},
+    }), baseEnv, ctx)).status, 410);
+
+    // Refuse request -> pending deleted, mailToken allows sending refusal strictly to applicant email and wipes token immediately on send
+    await S.createPending(baseEnv, {id: 'PM_NO', at: sampleTs, v: {...v, nome: 'Nadia Rifiutata', email: 'nadia.no@x.it'}});
+    const rNo = await W.default.fetch(req('/api/fondatori/esito', {cookie: 'SF', body: {id: 'PM_NO', a: 'no'}}), baseEnv, ctx);
+    assert.equal(rNo.status, 200);
+    const jNo = await rNo.json();
+    assert.ok(jNo.mailToken);
+    assert.match(jNo.message.body, /cancellato i dati/);
+    const rSendNo = await W.default.fetch(req('/api/fondatori/mail', {
+      cookie: 'SF',
+      body: {mailToken: jNo.mailToken, subject: jNo.message.subject, text: jNo.message.body},
+    }), baseEnv, ctx);
+    assert.equal(rSendNo.status, 200);
+    assert.deepEqual(sentToResend[1].body.to, ['nadia.no@x.it']);
+    assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM mail_tokens').get().n, 0);
+
+    // Member tile: «Scrivi da info@» sends strictly to member's sign-up email
+    const rWrite = await W.default.fetch(req('/api/fondatori/mail', {
+      cookie: 'SF',
+      body: {memberId: adultId, subject: 'Ciao Giulia', text: 'Un saluto dalla rete.'},
+    }), baseEnv, ctx);
+    assert.equal(rWrite.status, 200);
+    assert.deepEqual(sentToResend[2].body.to, ['giulia@x.it']);
+
+    // Member tile: «Nuovo link» returns inviteUrl + prepared message and can be sent via /api/fondatori/mail
+    const rNuovo = await W.default.fetch(req('/api/fondatori/accesso', {cookie: 'SF', body: {id: adultId, a: 'nuovo'}}), baseEnv, ctx);
+    assert.equal(rNuovo.status, 200);
+    const jNuovo = await rNuovo.json();
+    assert.match(jNuovo.inviteUrl, /^https:\/\/alumnigalileipz\.org\/attiva\?t=/);
+    assert.ok(jNuovo.message.body.includes(jNuovo.inviteUrl));
+    const rSendLink = await W.default.fetch(req('/api/fondatori/mail', {
+      cookie: 'SF',
+      body: {memberId: adultId, subject: jNuovo.message.subject, text: jNuovo.message.body},
+    }), baseEnv, ctx);
+    assert.equal(rSendLink.status, 200);
+    assert.equal((await rSendLink.json()).count, 4);
+    assert.deepEqual(sentToResend[3].body.to, ['giulia@x.it']);
+    assert.ok(sentToResend[3].body.text.includes(jNuovo.inviteUrl));
+
+    // Dashboard HTML renders «Email da info@» counter (4 / 90), «Scrivi da info@» per member, valid CSP hashes, zero gratis
+    const rDash = await W.default.fetch(req('/fondatori', {method: 'GET', cookie: 'SF'}), baseEnv, ctx);
+    assert.equal(rDash.status, 200);
+    const csp = rDash.headers.get('Content-Security-Policy') || '';
+    const scriptDir = (csp.match(/script-src[^;]+/) || [''])[0];
+    assert.doesNotMatch(scriptDir, /'unsafe-inline'/);
+    const dashHtml = await rDash.text();
+    for (const m of dashHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+      const h = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(m[1]))).toString('base64');
+      assert.ok(scriptDir.includes(`'sha256-${h}'`), 'fondatori CSP hash mismatch after mail UI');
+    }
+    assert.doesNotMatch(dashHtml, /\bgratis\b/i);
+    assert.match(dashHtml, /id="todo-mail-info"[^>]*data-count="4"/);
+    assert.match(dashHtml, /id="todo-n-mail-info">4 \/ 90</);
+    assert.match(dashHtml, /id="posta-mail-info">4 \/ 90</);
+    assert.match(dashHtml, new RegExp(`id="member-mail-${adultId}"[^>]*>Scrivi da info@</button>`));
+
+    // Public contact pages use info@alumnigalileipz.org and privacy.html documents Resend (EU + SCC + DPF)
+    const expHtml = await (await W.default.fetch(req('/attiva?t=nonvalido', {method: 'GET'}), baseEnv, ctx)).text();
+    assert.match(expHtml, /mailto:info@alumnigalileipz\.org/);
+    assert.doesNotMatch(expHtml, /alumnigalileipz@gmail\.com/);
+    const privHtml = readFileSync(new URL('../public/privacy.html', import.meta.url), 'utf8');
+    assert.match(privHtml, /Resend \(Plus Five Five, Inc\., USA; server nella regione UE, Irlanda\)/);
+    assert.match(privHtml, /clausole contrattuali standard/);
+    assert.match(privHtml, /mailto:info@alumnigalileipz\.org/);
+    assert.doesNotMatch(privHtml, /alumnigalileipz@gmail\.com/);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
 console.log(`${n} checks pass`);

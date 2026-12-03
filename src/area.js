@@ -10,6 +10,7 @@
 // and lets in only an approved member with that same verified email.
 
 import * as F from './fondatori.js';
+import * as mailOut from './mail-out.js';
 import * as store from './store.js';
 
 const DAY = 24 * 3600, INVITE_TTL = 30 * DAY, SESSION_TTL = 30 * DAY, CHALLENGE_TTL = 300, REAUTH_MS = 5 * 60 * 1000;
@@ -1165,7 +1166,7 @@ const askA=document.getElementById('ask-adult');
 if(askA){askA.onclick=async()=>{askA.setAttribute('aria-busy','true');try{await post('/api/area/maggiorenne',{});askA.disabled=true;say('st-adult','Richiesta inviata ai fondatori. Ti scriviamo appena confermata.')}catch(x){say('st-adult','Non è partita. Riprova tra un minuto.')}askA.removeAttribute('aria-busy')}}
 const lok=document.getElementById('leave-ok'),lgo=document.getElementById('leave-go'),lpw=document.getElementById('leave-pw');
 lok.addEventListener('change',()=>{lgo.disabled=!lok.checked});
-lgo.onclick=async()=>{if(!lok.checked)return;say('st-leave','');lgo.setAttribute('aria-busy','true');try{await post('/api/area/cancella',lpw&&lpw.value?{currentPw:lpw.value}:{});location.href='/'}catch(x){lgo.removeAttribute('aria-busy');say('st-leave',x.message==='riautentica'?'Conferma prima la tua identità (password attuale, chiave d’accesso o Google).':x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Non è andata. Scrivici a alumnigalileipz@gmail.com.')}};`;
+lgo.onclick=async()=>{if(!lok.checked)return;say('st-leave','');lgo.setAttribute('aria-busy','true');try{await post('/api/area/cancella',lpw&&lpw.value?{currentPw:lpw.value}:{});location.href='/'}catch(x){lgo.removeAttribute('aria-busy');say('st-leave',x.message==='riautentica'?'Conferma prima la tua identità (password attuale, chiave d’accesso o Google).':x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Non è andata. Scrivici a info@alumnigalileipz.org.')}};`;
 
   return shell('Impostazioni', {nav: accountNav(me, 'impostazioni'), main: `<a class="crumb" href="/area">← Torna all’area</a><h1>Impostazioni</h1>${pwSection}${sessSection}${adultSection}${exitSection}`}, {wide: true, home: '/area', head: hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', script, google: hasGoogle, search: {items: areaSearchItems(me, env, cards), adult}});
 }
@@ -1186,7 +1187,7 @@ export async function handle(request, env, ctx, url, deps) {
     if (!(await rateOk(request, env.LIMITER))) return tooMany({referrer: 'no-referrer'});
     const t = url.searchParams.get('t') || '', id = await store.peekInvite(env, t);
     const m = id && await store.getMember(env, id);
-    if (!m) return shell('Link scaduto', {main: '<h1>Link scaduto</h1><p>Questo link non è più valido. Scrivi a <a href="mailto:alumnigalileipz@gmail.com">alumnigalileipz@gmail.com</a> e te ne mandiamo un altro.</p>'}, {door: true, referrer: 'no-referrer'});
+    if (!m) return shell('Link scaduto', {main: '<h1>Link scaduto</h1><p>Questo link non è più valido. Scrivi a <a href="mailto:info@alumnigalileipz.org">info@alumnigalileipz.org</a> e te ne mandiamo un altro.</p>'}, {door: true, referrer: 'no-referrer'});
     return activatePage(m.v.nome, t);
   }
   if (p === '/accedi') {
@@ -1453,8 +1454,22 @@ export async function handle(request, env, ctx, url, deps) {
       if (!b.ok) return b.error;
       const res = await deps.decideRequest(env, url, {id, a, eta});
       if (!res.ok) return json({ok: false, error: res.error}, res.status || 400);
+      const mailToken = token();
+      await store.createMailToken(env, mailToken, {recipient: res.v.email, kind: res.action}, 3600);
       await b.commit();
-      return json({ok: true, action: res.action, id: res.id, memberId: res.memberId, nome: res.v.nome, email: res.v.email, adult: res.adult, gmail: res.gmail, mailto: res.mailto});
+      return json({
+        ok: true,
+        action: res.action,
+        id: res.id,
+        memberId: res.memberId,
+        nome: res.v.nome,
+        email: res.v.email,
+        adult: res.adult,
+        mailToken,
+        message: {subject: res.message.subject, body: res.message.body},
+        gmail: res.gmail,
+        mailto: res.mailto,
+      });
     }
 
     if (p === '/api/fondatori/accesso') {
@@ -1470,7 +1485,56 @@ export async function handle(request, env, ctx, url, deps) {
       const res = await deps.performMemberAction(env, url, {id, a});
       if (!res.ok) return json({ok: false, error: res.error}, res.status || 400);
       await b.commit();
-      return json({ok: true, action: res.action, id: res.id, nome: res.nome, email: res.email, ...(res.gmail ? {gmail: res.gmail, mailto: res.mailto} : {})});
+      return json({
+        ok: true,
+        action: res.action,
+        id: res.id,
+        nome: res.nome,
+        email: res.email,
+        ...(res.inviteUrl ? {inviteUrl: res.inviteUrl} : {}),
+        ...(res.message ? {message: {subject: res.message.subject, body: res.message.body}} : {}),
+        ...(res.gmail ? {gmail: res.gmail, mailto: res.mailto} : {}),
+      });
+    }
+
+    if (p === '/api/fondatori/mail') {
+      if (data.to !== undefined) {
+        return json({ok: false, error: 'destinatario', message: 'Il destinatario è fissato dal server.'}, 400);
+      }
+      const mailToken = String(data.mailToken || '').trim();
+      const memberId = String(data.memberId || '').trim();
+      if ((!mailToken && !memberId) || (mailToken && memberId)) {
+        return json({ok: false, error: 'destinatario', message: 'Destinatario mancante.'}, 400);
+      }
+      let recipient = '';
+      if (mailToken) {
+        const tokRec = await store.getMailToken(env, mailToken);
+        if (!tokRec) {
+          return json({ok: false, error: 'scaduto', message: 'Sessione di invio scaduta. Usa Gmail per inviare questo messaggio.'}, 410);
+        }
+        recipient = tokRec.recipient;
+      } else {
+        const target = await store.getMember(env, memberId);
+        if (!target) {
+          return json({ok: false, error: 'mancante', message: 'Questo iscritto non risulta più presente.'}, 404);
+        }
+        recipient = target.v.email;
+      }
+      const subject = String(data.subject ?? '').trim();
+      const text = String(data.text ?? '').trim();
+      const idempotencyKey = typeof data.idempotencyKey === 'string' ? data.idempotencyKey : undefined;
+      const sendFn = deps.sendFromInfo || mailOut.sendFromInfo;
+      const res = await sendFn(env, {to: recipient, subject, text, idempotencyKey});
+      if (!res.ok) {
+        return json({
+          ok: false,
+          error: res.error,
+          message: res.message,
+          ...(res.count != null ? {count: res.count, cap: res.cap} : {}),
+        }, res.status || 502);
+      }
+      if (mailToken) await store.deleteMailToken(env, mailToken);
+      return json({ok: true, id: res.id, count: res.count, cap: res.cap});
     }
 
     if (p === '/api/fondatori/telegram/reset') {

@@ -12,6 +12,7 @@
 // for signed-in members. Area routes and passkeys: src/area.js. Persistence: src/store.js (D1 + non-personal KV quota counters).
 import {EmailMessage} from 'cloudflare:email';
 import * as area from './area.js';
+import * as mailOut from './mail-out.js';
 import * as store from './store.js';
 
 const {SITE, originOk} = area;
@@ -455,7 +456,7 @@ export async function performMemberAction(env, url, {id, a}) {
     subject: 'Il tuo nuovo link per l’area riservata',
     body: `Ciao ${first(m.v.nome)},\n\necco il nuovo link per entrare: ${inv}\nVale una volta sola, per 30 giorni.${FIRMA}`,
   };
-  return {ok: true, action: a, id, nome: m.v.nome, email: m.v.email, message: msg, gmail: gmail(msg, env.TO), mailto: mailto(msg)};
+  return {ok: true, action: a, id, nome: m.v.nome, email: m.v.email, inviteUrl: inv, message: msg, gmail: gmail(msg, env.TO), mailto: mailto(msg)};
 }
 
 async function readFormData(request) {
@@ -633,7 +634,7 @@ export default {
     if (p === '/api/telegram/webhook') return telegramWebhook(request, env);
     if (env.AREA === '1') {
       if (p === '/api/dev/seed' && env.DEV === '1') { await area.seed(env); return json({ok: true}); }
-      const r = await area.handle(request, env, ctx, url, {readJson, queue, mails, LINKEDIN, link, kvBudget, telegramInvite, telegramInviteWithLabel, tgApi, TG_WEBHOOK_URL, decideRequest, performMemberAction});
+      const r = await area.handle(request, env, ctx, url, {readJson, queue, mails, LINKEDIN, link, kvBudget, telegramInvite, telegramInviteWithLabel, tgApi, TG_WEBHOOK_URL, decideRequest, performMemberAction, sendFromInfo: mailOut.sendFromInfo});
       if (r) return r;
     }
     if (p === '/api/segnalazione') return segnalazione(request, env, ctx);

@@ -37,7 +37,7 @@ const a=window.navigation&&navigation.activation,legal=u=>['privacy','cookie','r
 t.finished.finally(()=>{delete d.dataset.vtBack;delete d.dataset.vtSwap;names().forEach(n=>n.style.viewTransitionName='');done()})})})()</script></head><body><main>
 <a class="top" href="/"><img src="mark.svg" alt=""><span>Alumni Galilei · Potenza</span></a>
 <h1>Segnalazioni</h1>
-<p>Se ricevi messaggi indesiderati, vedi violare le regole o hai bisogno di aiuto per un problema nella rete, scrivici con il modulo qui sotto, anche senza dire chi sei, oppure a <a href="mailto:alumnigalileipz@gmail.com">alumnigalileipz@gmail.com</a>. Non pubblicare nei gruppi i dati della persona coinvolta.</p>
+<p>Se ricevi messaggi indesiderati, vedi violare le regole o hai bisogno di aiuto per un problema nella rete, scrivici con il modulo qui sotto, anche senza dire chi sei, oppure a <a href="mailto:info@alumnigalileipz.org">info@alumnigalileipz.org</a>. Non pubblicare nei gruppi i dati della persona coinvolta.</p>
 <p>Leggiamo ogni segnalazione in due e la trattiamo con discrezione: la vedono solo i due fondatori. Rispondiamo di solito entro 7 giorni, se ci hai lasciato un contatto. Possiamo rimuovere contenuti e allontanare persone dai gruppi; se la segnalazione riguarda un minorenne o un possibile reato, ne informiamo, quando serve, i genitori, la scuola o le autorità. Conserviamo solo quello che serve, per 12 mesi dalla chiusura.</p>
 <p>Se sei in pericolo non aspettare la nostra risposta: chiama il <a href="tel:112">112</a>. Se sei minorenne e vuoi parlare con qualcuno, puoi chiamare il <a href="tel:114">114</a> Emergenza Infanzia o il Telefono Azzurro al <a href="tel:19696">19696</a>, attivi giorno e notte.</p>
 <form class="report" id="report" novalidate>
@@ -68,10 +68,10 @@ f.addEventListener('submit', async e => {
     st.textContent = contatto ? 'Grazie. L’abbiamo ricevuta e ti rispondiamo entro 7 giorni.' : 'Grazie. L’abbiamo ricevuta.';
   } catch (x) {
     btn.disabled = false; btn.textContent = 'Invia la segnalazione';
-    st.textContent = x.message === '429' ? 'Troppi invii in poco tempo. Riprova tra un minuto.' : 'Non è partita. Controlla la connessione e riprova, oppure scrivi a alumnigalileipz@gmail.com.';
+    st.textContent = x.message === '429' ? 'Troppi invii in poco tempo. Riprova tra un minuto.' : 'Non è partita. Controlla la connessione e riprova, oppure scrivi a info@alumnigalileipz.org.';
   }
   st.hidden = false; st.focus();
 });
 </script>
-<nav aria-label="Informazioni legali"><a href="privacy">Privacy</a><a href="cookie">Cookie</a><a href="regole">Regole della community</a><a href="segnalazioni">Segnalazioni</a><a href="mailto:alumnigalileipz@gmail.com">Contatti</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0">🔓 Codice aperto</a><a href="/">Torna al sito</a></nav>
+<nav aria-label="Informazioni legali"><a href="privacy">Privacy</a><a href="cookie">Cookie</a><a href="regole">Regole della community</a><a href="segnalazioni">Segnalazioni</a><a href="mailto:info@alumnigalileipz.org">Contatti</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0">🔓 Codice aperto</a><a href="/">Torna al sito</a></nav>
 </main></body></html>

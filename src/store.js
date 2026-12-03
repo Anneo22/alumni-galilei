@@ -626,10 +626,60 @@ export async function setConfig(env, key, value) {
   await env.DB.prepare('INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)').bind(key, str).run();
 }
 
+// ---- Outbound email daily UTC counter & short-lived decision send tokens ----
+const utcDay = (nowMs = Date.now()) => new Date(nowMs).toISOString().slice(0, 10);
+
+export async function getMailCount(env, nowMs = Date.now()) {
+  if (!env?.DB) return 0;
+  const row = await env.DB.prepare('SELECT count FROM mail_counts WHERE day = ?').bind(utcDay(nowMs)).first();
+  return row ? Number(row.count) : 0;
+}
+
+export async function reserveMailSlot(env, cap = 90, nowMs = Date.now()) {
+  const day = utcDay(nowMs);
+  const [, incRes] = await env.DB.batch([
+    env.DB.prepare('INSERT OR IGNORE INTO mail_counts (day, count) VALUES (?, 0)').bind(day),
+    env.DB.prepare('UPDATE mail_counts SET count = count + 1 WHERE day = ? AND count < ? RETURNING count').bind(day, cap),
+  ]);
+  const row = incRes.results?.[0];
+  if (!row) return {ok: false, count: await getMailCount(env, nowMs), day};
+  return {ok: true, count: Number(row.count), day};
+}
+
+export async function releaseMailSlot(env, day) {
+  if (!env?.DB || !day) return;
+  await env.DB.prepare('UPDATE mail_counts SET count = CASE WHEN count > 0 THEN count - 1 ELSE 0 END WHERE day = ?').bind(day).run();
+}
+
+export async function createMailToken(env, token, {recipient, kind = 'esito'}, ttl = 3600, nowMs = Date.now()) {
+  const tokenHash = await sha256Hex(token);
+  const expires = nowSec(nowMs) + ttl;
+  const email = String(recipient || '').trim().toLowerCase();
+  await env.DB.prepare(
+    'INSERT INTO mail_tokens (token_hash, recipient, kind, expires) VALUES (?, ?, ?, ?)'
+  ).bind(tokenHash, email, String(kind || 'esito'), expires).run();
+  return tokenHash;
+}
+
+export async function getMailToken(env, token, nowMs = Date.now()) {
+  if (!token) return null;
+  const tokenHash = await sha256Hex(token);
+  const row = await env.DB.prepare(
+    'SELECT recipient, kind FROM mail_tokens WHERE token_hash = ? AND expires > ?'
+  ).bind(tokenHash, nowSec(nowMs)).first();
+  return row ? {recipient: row.recipient, kind: row.kind} : null;
+}
+
+export async function deleteMailToken(env, token) {
+  if (!token) return;
+  await env.DB.prepare('DELETE FROM mail_tokens WHERE token_hash = ?').bind(await sha256Hex(token)).run();
+}
+
 // ---- Scheduled expired-row cleanup ----
 export async function purgeExpired(env, nowMs = Date.now()) {
   const now = nowSec(nowMs);
   const tgCutoff = now - 30 * DAY;
+  const mailDayCutoff = utcDay(nowMs - 14 * DAY * 1000);
   await env.DB.batch([
     env.DB.prepare('DELETE FROM sessions WHERE expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM invites WHERE expires <= ?').bind(now),
@@ -638,6 +688,8 @@ export async function purgeExpired(env, nowMs = Date.now()) {
     env.DB.prepare('DELETE FROM pending WHERE expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM outbox WHERE expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM throttles WHERE expires <= ?').bind(now),
+    env.DB.prepare('DELETE FROM mail_tokens WHERE expires <= ?').bind(now),
+    env.DB.prepare('DELETE FROM mail_counts WHERE day < ?').bind(mailDayCutoff),
     env.DB.prepare('DELETE FROM telegram WHERE joined_at IS NULL AND issued_at IS NOT NULL AND issued_at <= ?').bind(tgCutoff),
     env.DB.prepare(
       `UPDATE telegram SET link = NULL

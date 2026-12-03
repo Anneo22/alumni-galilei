@@ -3,6 +3,7 @@
 // and keep their order on this device. All state-changing actions run inline against /api/fondatori/* with founder session
 // checks and fresh re-authentication where required.
 
+import {INFO_ADDR, MAIL_DAILY_CAP} from './mail-out.js';
 import * as store from './store.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -96,7 +97,7 @@ export function annotateSecrets(list, now = new Date()) {
 }
 
 export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalileipz.org/api/telegram/webhook', wa = null} = {}) {
-  const [pending, members, outbox, magThrottles, aiutoThrottles, activeTgLinks, secretsRaw] = await Promise.all([
+  const [pending, members, outbox, magThrottles, aiutoThrottles, activeTgLinks, secretsRaw, mailSentToday] = await Promise.all([
     store.listPending(env),
     store.listMembers(env),
     store.countOutbox(env),
@@ -104,6 +105,7 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
     store.listThrottlesByPrefix(env, 'aiuto:'),
     store.listActiveTelegramLinks(env),
     store.getConfigJson(env, 'cfg:segreti'),
+    store.getMailCount(env),
   ]);
   const byId = new Map(members.map(m => [m.id, m]));
 
@@ -156,6 +158,8 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
     pendingRecovery,
     members,
     outbox,
+    mailSentToday,
+    mailDailyCap: MAIL_DAILY_CAP,
     telegram,
     whatsapp,
     secrets,
@@ -177,7 +181,7 @@ function requestDetails(v) {
   return parts.join(' · ');
 }
 
-export function page({pending, pendingAdult, pendingRecovery, members, outbox, telegram, whatsapp, secrets}, me, env, {WA_TAG = 'WhatsApp', TG_TAG = 'Telegram', freshReauth = false} = {}) {
+export function page({pending, pendingAdult, pendingRecovery, members, outbox, mailSentToday = 0, mailDailyCap = MAIL_DAILY_CAP, telegram, whatsapp, secrets}, me, env, {WA_TAG = 'WhatsApp', TG_TAG = 'Telegram', freshReauth = false} = {}) {
   const ex = members.filter(m => m.v.ruolo === 'ex'), st = members.filter(m => m.v.ruolo === 'studente');
   const attivi = members.filter(m => (m.keys && m.keys.length) || m.pw).length, visibili = members.filter(m => m.visibile).length;
   const overdueSecrets = secrets.filter(s => s.overdue).length;
@@ -189,6 +193,7 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, t
     `<a class="todo-item${pending.length ? ' hot' : ''}" id="todo-richieste" href="#tile-richieste" data-count="${pending.length}"><b id="todo-n-richieste">${pending.length}</b><span>Richieste in attesa</span></a>` +
     `<a class="todo-item${pendingAdult.length ? ' hot' : ''}" id="todo-maggiorenni" href="#tile-richieste" data-count="${pendingAdult.length}"><b id="todo-n-maggiorenni">${pendingAdult.length}</b><span>Richieste 18+ in attesa</span></a>` +
     `<a class="todo-item${outbox ? ' hot' : ''}" id="todo-outbox" href="#tile-posta" data-count="${outbox}"><b id="todo-n-outbox">${outbox}</b><span>Email non consegnate</span></a>` +
+    `<a class="todo-item${mailSentToday >= mailDailyCap ? ' hot' : ''}" id="todo-mail-info" href="#tile-posta" data-count="${mailSentToday}"><b id="todo-n-mail-info">${mailSentToday} / ${mailDailyCap}</b><span>Email da info@</span></a>` +
     `<a class="todo-item${overdueSecrets ? ' hot' : ''}" id="todo-segreti" href="#tile-segreti" data-count="${overdueSecrets}"><b id="todo-n-segreti">${overdueSecrets}</b><span>Segreti scaduti</span></a>` +
     `<a class="todo-item${tgNeedsWebhook ? ' hot' : ''}" id="todo-telegram" href="#tile-telegram" data-count="${tgNeedsWebhook ? 1 : 0}"><b id="todo-n-telegram">${telegram.webhookConnected ? 'Attivo' : 'Non collegato'}</b><span>Webhook Telegram</span></a>` +
     `</section>`;
@@ -243,11 +248,12 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, t
     ].filter(Boolean).join(' · ');
     const acts = [
       !adult ? `<button type="button" class="b ghost" id="member-maggiorenne-${esc(m.id)}" data-member-act="maggiorenne" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Conferma maggiore età per ${esc(m.v.nome)}">Conferma 18+</button>` : '',
+      `<button type="button" class="b ghost" id="member-mail-${esc(m.id)}" data-member-mail="${esc(m.id)}" data-member-name="${esc(m.v.nome)}" data-member-email="${esc(m.v.email)}" aria-label="Scrivi da info@ a ${esc(m.v.nome)}">Scrivi da info@</button>`,
       `<button type="button" class="b ghost" id="member-nuovo-${esc(m.id)}" data-member-act="nuovo" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Crea nuovo link d’accesso per ${esc(m.v.nome)}">Nuovo link</button>`,
       adult && m.tgJoined ? `<button type="button" class="b ghost" id="member-tg-reset-${esc(m.id)}" data-tg-reset="${esc(m.id)}" aria-label="Consenti nuovo invito Telegram per ${esc(m.v.nome)}">Reset invito Telegram</button>` : '',
       m.id !== me.id ? `<button type="button" class="b ghost" id="member-revoca-${esc(m.id)}" data-revoca-ask="${esc(m.id)}" aria-label="Togli l’accesso a ${esc(m.v.nome)}">Togli l’accesso</button><span class="rev-confirm" id="rev-confirm-${esc(m.id)}" hidden><button type="button" class="b danger sm" id="member-revoca-ok-${esc(m.id)}" data-member-act="revoca" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Conferma rimozione accesso per ${esc(m.v.nome)}">Conferma rimozione</button><button type="button" class="b ghost sm" id="member-revoca-cancel-${esc(m.id)}" data-revoca-cancel="${esc(m.id)}" aria-label="Annulla rimozione per ${esc(m.v.nome)}">Annulla</button></span>` : '',
     ].filter(Boolean).join('');
-    return `<li class="r r-col" id="member-row-${esc(m.id)}" data-q="${esc(qText)}"><div class="r-main"><strong>${esc(m.v.nome)}${m.v.fondatore ? ' <em>fondatore</em>' : ''}</strong><span>${esc(sub)}</span></div><div class="acts">${acts}</div><p class="st" id="st-member-${esc(m.id)}" role="status"></p><div class="draft-out" id="draft-member-${esc(m.id)}" hidden></div></li>`;
+    return `<li class="r r-col" id="member-row-${esc(m.id)}" data-q="${esc(qText)}"><div class="r-main"><strong>${esc(m.v.nome)}${m.v.fondatore ? ' <em>fondatore</em>' : ''}</strong><span>${esc(sub)}</span></div><div class="acts">${acts}</div><p class="st" id="st-member-${esc(m.id)}" role="status"></p><div class="draft-out" id="mail-member-${esc(m.id)}" hidden></div><div class="draft-out" id="draft-member-${esc(m.id)}" hidden></div></li>`;
   }).join('');
 
   // 4. Telegram tile
@@ -323,11 +329,11 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, t
       '<p>Gmail dell’associazione, GitHub, Cloudflare, Instagram, BotFather, Google Cloud e 1Password.</p>',
       extRows),
     tile('posta', 'Email in uscita', outbox,
-      outbox ? `<p>${outbox} email non ancora consegnate alla casella: il server riprova ogni 15 minuti per 7 giorni.</p>` : '<p>Tutte le email del sito sono arrivate alla casella.</p>',
-      '<p class="q">Le email del sito (richieste, Collabora, segnalazioni, passaggi ai 18 anni, accessi dimenticati) vanno solo alla casella dell’associazione. Se un numero qui resta alto per ore, il recapito si è bloccato.</p>', outbox ? ' hot' : ''),
+      `${outbox ? `<p>${outbox} email non ancora consegnate alla casella: il server riprova ogni 15 minuti per 7 giorni.</p>` : '<p>Tutte le email del sito sono arrivate alla casella.</p>'}<p class="q" style="margin-top:6px!important">Email da info@ oggi: <strong id="posta-mail-info">${mailSentToday} / ${mailDailyCap}</strong>.</p>`,
+      `<p class="q">Le email automatiche del sito (richieste, Collabora, segnalazioni, passaggi ai 18 anni, accessi dimenticati) vanno solo alla casella dell’associazione. Le email inviate dalla dashboard partono da <code>${INFO_ADDR}</code> (massimo ${mailDailyCap} al giorno UTC); Gmail resta sempre disponibile come alternativa.</p>`, outbox ? ' hot' : ''),
     tile('promemoria', 'Come si fa', '',
       '<p>Approvare, rimandare un link d’accesso, togliere qualcuno: i passaggi in breve.</p>',
-      `<ol class="steps"><li><b>Approvare.</b> Apri «Richieste da decidere», scegli l’età verificata e premi «Approva»: poi invia da Gmail il benvenuto pronto.</li><li><b>Link d’accesso perso.</b> Da «Iscritti» premi «Nuovo link» e invia il messaggio pronto da Gmail.</li><li><b>Togliere qualcuno.</b> Da «Iscritti» premi «Togli l’accesso» (richiede conferma identità); poi toglilo a mano da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni e regole.</b> Le segnalazioni arrivano in casella: leggetele in due, prima risposta entro 7 giorni. <a href="/regole">Regole della community</a>.</li></ol>`),
+      `<ol class="steps"><li><b>Approvare.</b> Apri «Richieste da decidere», scegli l’età verificata e premi «Approva»: controlla il benvenuto pronto e invialo da info@ (oppure da Gmail).</li><li><b>Link d’accesso perso.</b> Da «Iscritti» premi «Nuovo link» e poi «Invia per email» accanto al link (oppure copialo o usa Gmail).</li><li><b>Togliere qualcuno.</b> Da «Iscritti» premi «Togli l’accesso» (richiede conferma identità); poi toglilo a mano da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni e regole.</b> Le segnalazioni arrivano in casella: leggetele in due, prima risposta entro 7 giorni. <a href="/regole">Regole della community</a>.</li></ol>`),
   ];
   return `<section class="hello"><div><h1>Dashboard fondatori</h1><p>Ciao ${esc(me.v.nome.split(/\s+/)[0])}, ecco il quadro della rete. Trascina un riquadro per spostarlo, aprilo per gestire tutto da qui.</p></div><svg class="net" id="net-chi" viewBox="0 0 360 170" aria-hidden="true"></svg></section>${todoStrip}${reauthPanel}<ul class="tiles" id="tiles">${tiles.join('')}</ul><p class="live" aria-live="polite"></p>`;
 }
@@ -361,7 +367,13 @@ export const CSS = `.todo-strip{display:grid;grid-template-columns:repeat(auto-f
 .rad{display:inline-flex;align-items:center;gap:8px;min-height:40px;margin:0;font:500 .9rem/1.3 Commissioner,system-ui,sans-serif;color:var(--i);cursor:pointer}.rad input{width:18px;height:18px;min-height:18px;margin:0;accent-color:var(--a);flex:none}
 .acts{display:flex;gap:8px;flex-shrink:0;flex-wrap:wrap;align-items:center}.acts .b{min-height:44px;font-size:.875rem;padding:0 12px}.acts .b.sm{min-height:40px}
 .rev-confirm{display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center}
-.draft-out{margin-top:6px;padding:10px 12px;border-radius:8px;background:var(--p);border:1px solid var(--r);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.draft-out{margin-top:8px;padding:12px 14px;border-radius:10px;background:var(--p);border:1px solid var(--r);display:flex;flex-direction:column;gap:10px;align-items:stretch}
+.r .mail-ed-to{margin:0;font:500 .875rem/1.4 Commissioner,system-ui,sans-serif;color:var(--q);overflow-wrap:anywhere}.r .mail-ed-to strong{display:inline;font-size:.875rem;color:var(--i)}
+.mail-ed-field{display:flex;flex-direction:column;gap:4px}.mail-ed-field label{margin:0;font:600 .85rem/1.3 Commissioner,system-ui,sans-serif;color:var(--i)}
+.mail-ed-field input,.mail-ed-field textarea{background:var(--c);border:1px solid var(--r);font-size:1rem;line-height:1.45}.mail-ed-field textarea{resize:vertical;min-height:190px}
+.mail-ed-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.mail-ed-acts .b{min-height:44px;font-size:.875rem;padding:0 14px}
+.mail-ed-st{margin:0!important;font-size:.875rem!important}
+.link-row{display:flex;flex-direction:column;gap:8px}.link-row .tg-url{margin-top:0;background:var(--c)}
 .subsec{margin-top:18px;padding-top:14px;border-top:1px solid var(--r)}.subsec h3{font:600 1rem/1.3 Source,Georgia,serif;margin:0 0 8px}
 .m-search{margin-bottom:12px}.m-search input{min-height:44px}.m-search .hint{margin-top:8px}
 .dash-form{margin-top:14px;padding-top:14px;border-top:1px solid var(--r)}.dash-form label{margin:10px 0 4px;font-size:.875rem}
@@ -486,12 +498,135 @@ flip(()=>box.insertBefore(t,d>0?all[j].nextSibling:all[j]));save();g.focus();liv
 // ---- Helpers ----
 const say=(el,txt)=>{if(typeof el==='string')el=document.getElementById(el);if(el)el.textContent=txt};
 const promptReauth=stEl=>{say(stEl,'Conferma prima la tua identità nella barra «Conferma identità» in alto e riprova.');const bar=document.getElementById('founder-reauth');if(bar)bar.scrollIntoView({behavior:'smooth',block:'nearest'})};
-const showDraft=(boxEl,gmailHref,mailtoHref,label,idPrefix)=>{
+const mkIdem=()=>(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():('m-'+Date.now()+'-'+Math.random().toString(36).slice(2,10));
+const updateMailCount=(count,cap)=>{
+  if(count==null)return;
+  const lim=cap||${MAIL_DAILY_CAP};
+  const b=document.getElementById('todo-n-mail-info'),it=document.getElementById('todo-mail-info'),p=document.getElementById('posta-mail-info');
+  if(b)b.textContent=count+' / '+lim;
+  if(it){it.dataset.count=String(count);it.classList.toggle('hot',count>=lim)}
+  if(p)p.textContent=count+' / '+lim;
+};
+const patchGmailHref=(base,subject,body)=>{
+  if(!base)return'';
+  try{const u=new URL(base);u.searchParams.set('su',subject);u.searchParams.set('body',body);return u.toString()}catch{return base}
+};
+const patchMailtoHref=(to,subject,body)=>'mailto:'+encodeURIComponent(to).replace(/%40/g,'@')+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
+const showMailEditor=(boxEl,{to,subject='',body='',mailToken='',memberId='',gmailHref='',mailtoHref='',gmailLabel='Apri in Gmail',idPrefix='mail',closable=false})=>{
   if(!boxEl)return;
   boxEl.replaceChildren();
-  const a=document.createElement('a');a.className='b sm';a.id=idPrefix+'-gmail';a.href=gmailHref;a.target='_blank';a.rel='noopener noreferrer';a.textContent=label;
-  const m=document.createElement('a');m.className='b ghost sm';m.id=idPrefix+'-mailto';m.href=mailtoHref;m.textContent='Altra app email';
-  boxEl.append(a,m);boxEl.hidden=false;
+  const toLine=document.createElement('p');toLine.className='mail-ed-to';
+  const toLbl=document.createElement('strong');toLbl.textContent='Da ${INFO_ADDR} → A: ';
+  toLine.append(toLbl,document.createTextNode(to));
+  const fSub=document.createElement('div');fSub.className='mail-ed-field';
+  const lSub=document.createElement('label');lSub.htmlFor=idPrefix+'-sub';lSub.textContent='Oggetto';
+  const iSub=document.createElement('input');iSub.type='text';iSub.id=idPrefix+'-sub';iSub.maxLength=200;iSub.value=subject;iSub.placeholder='Oggetto del messaggio';
+  fSub.append(lSub,iSub);
+  const fBody=document.createElement('div');fBody.className='mail-ed-field';
+  const lBody=document.createElement('label');lBody.htmlFor=idPrefix+'-body';lBody.textContent='Messaggio';
+  const tBody=document.createElement('textarea');tBody.id=idPrefix+'-body';tBody.rows=7;tBody.maxLength=6000;tBody.value=body;tBody.placeholder='Scrivi il testo dell’email…';
+  fBody.append(lBody,tBody);
+  const acts=document.createElement('div');acts.className='mail-ed-acts';
+  const sendBtn=document.createElement('button');sendBtn.type='button';sendBtn.className='b';sendBtn.id=idPrefix+'-send';sendBtn.textContent='Invia da info@';
+  acts.append(sendBtn);
+  let gmA=null,mtA=null;
+  if(gmailHref){
+    gmA=document.createElement('a');gmA.className='b ghost';gmA.id=idPrefix+'-gmail';gmA.href=gmailHref;gmA.target='_blank';gmA.rel='noopener noreferrer';gmA.textContent=gmailLabel;
+    acts.append(gmA);
+  }
+  if(mailtoHref){
+    mtA=document.createElement('a');mtA.className='b ghost';mtA.id=idPrefix+'-mailto';mtA.href=mailtoHref;mtA.textContent='Altra app email';
+    acts.append(mtA);
+  }
+  if(closable){
+    const closeBtn=document.createElement('button');closeBtn.type='button';closeBtn.className='b ghost';closeBtn.id=idPrefix+'-close';closeBtn.textContent='Chiudi';
+    closeBtn.onclick=()=>{boxEl.hidden=true};
+    acts.append(closeBtn);
+  }
+  const st=document.createElement('p');st.className='st mail-ed-st';st.id=idPrefix+'-st';st.setAttribute('role','status');
+  let idem=mkIdem();
+  const syncFallback=()=>{
+    idem=mkIdem();
+    if(gmA)gmA.href=patchGmailHref(gmailHref,iSub.value,tBody.value);
+    if(mtA)mtA.href=patchMailtoHref(to,iSub.value,tBody.value);
+  };
+  iSub.addEventListener('input',syncFallback);
+  tBody.addEventListener('input',syncFallback);
+  sendBtn.onclick=async()=>{
+    const subVal=iSub.value.trim(),txtVal=tBody.value.trim();
+    if(!subVal){say(st,'Inserisci l’oggetto prima di inviare.');iSub.focus();return}
+    if(!txtVal){say(st,'Inserisci il testo del messaggio prima di inviare.');tBody.focus();return}
+    sendBtn.disabled=true;sendBtn.setAttribute('aria-busy','true');say(st,'Invio da info@ in corso…');
+    try{
+      const payload={subject:subVal,text:txtVal,idempotencyKey:idem,...(mailToken?{mailToken}:{memberId})};
+      const r=await post('/api/fondatori/mail',payload);
+      updateMailCount(r.count,r.cap);
+      say(st,'Email inviata da ${INFO_ADDR} a '+to+'.');
+      if(mailToken){
+        iSub.readOnly=true;tBody.readOnly=true;sendBtn.textContent='Inviata da info@';
+      }else{
+        sendBtn.disabled=false;idem=mkIdem();
+      }
+    }catch(x){
+      sendBtn.disabled=false;
+      if(x.j&&x.j.count!=null)updateMailCount(x.j.count,x.j.cap);
+      say(st,(x.j&&x.j.message)||'Invio non riuscito. Riprova o usa Gmail.');
+    }
+    sendBtn.removeAttribute('aria-busy');
+  };
+  boxEl.append(toLine,fSub,fBody,acts,st);
+  boxEl.hidden=false;
+};
+const showNewLinkDraft=(boxEl,r,idPrefix)=>{
+  if(!boxEl)return;
+  boxEl.replaceChildren();
+  const wrap=document.createElement('div');wrap.className='link-row';
+  const toLine=document.createElement('p');toLine.className='mail-ed-to';
+  const toLbl=document.createElement('strong');toLbl.textContent='Nuovo link d’accesso per ';
+  toLine.append(toLbl,document.createTextNode(r.nome+' ('+r.email+')'));
+  wrap.append(toLine);
+  if(r.inviteUrl){
+    const code=document.createElement('code');code.className='tg-url';code.id=idPrefix+'-link';code.tabIndex=0;code.textContent=r.inviteUrl;
+    wrap.append(code);
+  }
+  const acts=document.createElement('div');acts.className='mail-ed-acts';
+  const sendBtn=document.createElement('button');sendBtn.type='button';sendBtn.className='b';sendBtn.id=idPrefix+'-send-link';sendBtn.textContent='Invia per email';
+  acts.append(sendBtn);
+  const st=document.createElement('p');st.className='st mail-ed-st';st.id=idPrefix+'-st';st.setAttribute('role','status');
+  if(r.inviteUrl){
+    const cpBtn=document.createElement('button');cpBtn.type='button';cpBtn.className='b ghost';cpBtn.id=idPrefix+'-copy';cpBtn.textContent='Copia link';
+    cpBtn.onclick=async()=>{
+      try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(r.inviteUrl);say(st,'Link copiato.')}else throw 0}
+      catch{say(st,'Seleziona il link qui sopra per copiarlo.')}
+    };
+    acts.append(cpBtn);
+  }
+  if(r.gmail){
+    const gmA=document.createElement('a');gmA.className='b ghost';gmA.id=idPrefix+'-gmail';gmA.href=r.gmail;gmA.target='_blank';gmA.rel='noopener noreferrer';gmA.textContent='Scrivi in Gmail';
+    acts.append(gmA);
+  }
+  if(r.mailto){
+    const mtA=document.createElement('a');mtA.className='b ghost';mtA.id=idPrefix+'-mailto';mtA.href=r.mailto;mtA.textContent='Altra app email';
+    acts.append(mtA);
+  }
+  const idem=mkIdem();
+  sendBtn.onclick=async()=>{
+    sendBtn.disabled=true;sendBtn.setAttribute('aria-busy','true');say(st,'Invio da info@ in corso…');
+    try{
+      const res=await post('/api/fondatori/mail',{memberId:r.id,subject:r.message.subject,text:r.message.body,idempotencyKey:idem});
+      updateMailCount(res.count,res.cap);
+      say(st,'Link inviato da ${INFO_ADDR} a '+r.email+'.');
+      sendBtn.textContent='Inviato per email';
+    }catch(x){
+      sendBtn.disabled=false;
+      if(x.j&&x.j.count!=null)updateMailCount(x.j.count,x.j.cap);
+      say(st,(x.j&&x.j.message)||'Invio non riuscito. Riprova o usa Gmail.');
+    }
+    sendBtn.removeAttribute('aria-busy');
+  };
+  wrap.append(acts,st);
+  boxEl.append(wrap);
+  boxEl.hidden=false;
 };
 const decTodo=(numId,itemId)=>{const b=document.getElementById(numId),it=document.getElementById(itemId);if(!b||!it)return;const v=Math.max(0,Number(b.textContent||0)-1);b.textContent=String(v);it.dataset.count=String(v);if(v===0)it.classList.remove('hot')};
 
@@ -519,8 +654,8 @@ box.addEventListener('click',async e=>{
     try{
       const r=await post('/api/fondatori/esito',{id,a,eta});
       if(row)row.querySelectorAll('button,input').forEach(x=>x.disabled=true);
-      say(stEl,a==='ok'?'Approvata: '+r.nome+' ('+(r.adult?'18+':'minorenne')+'). Invia il benvenuto pronto qui sotto.':'Rifiutata: '+r.nome+'. La richiesta è stata cancellata; invia la risposta pronta qui sotto.');
-      showDraft(draftEl,r.gmail,r.mailto,a==='ok'?'Scrivi il benvenuto in Gmail':'Scrivi la risposta in Gmail','req-'+id);
+      say(stEl,a==='ok'?'Approvata: '+r.nome+' ('+(r.adult?'18+':'minorenne')+'). Controlla e invia il benvenuto da info@ (o da Gmail).':'Rifiutata: '+r.nome+'. La richiesta è stata cancellata; controlla e invia la risposta da info@ (o da Gmail).');
+      showMailEditor(draftEl,{to:r.email,subject:r.message?r.message.subject:'',body:r.message?r.message.body:'',mailToken:r.mailToken,gmailHref:r.gmail,mailtoHref:r.mailto,gmailLabel:a==='ok'?'Apri in Gmail':'Apri risposta in Gmail',idPrefix:'req-'+id});
       decTodo('todo-n-richieste','todo-richieste');
       const cnt=document.getElementById('cnt-richieste');if(cnt)cnt.textContent=String(Math.max(0,Number(cnt.textContent||0)-1));
     }catch(x){
@@ -541,6 +676,18 @@ box.addEventListener('click',async e=>{
   const canRev=e.target.closest('[data-revoca-cancel]');
   if(canRev){const id=canRev.dataset.revocaCancel,cf=document.getElementById('rev-confirm-'+id),ask=document.getElementById('member-revoca-'+id);if(cf)cf.hidden=true;if(ask)ask.hidden=false;return}
 
+  // Per-member «Scrivi da info@» composer toggle
+  const mailBtn=e.target.closest('[data-member-mail]');
+  if(mailBtn){
+    const id=mailBtn.dataset.memberMail,email=mailBtn.dataset.memberEmail||'',mailEl=document.getElementById('mail-member-'+id);
+    if(mailEl){
+      if(!mailEl.hidden){mailEl.hidden=true;return}
+      showMailEditor(mailEl,{to:email,subject:'',body:'',memberId:id,idPrefix:'write-'+id,closable:true});
+      const subInp=document.getElementById('write-'+id+'-sub');if(subInp)subInp.focus();
+    }
+    return;
+  }
+
   // Per-member actions (nuovo, maggiorenne, revoca) from Iscritti or Richieste
   const mBtn=e.target.closest('[data-member-act]');
   if(mBtn){
@@ -550,12 +697,12 @@ box.addEventListener('click',async e=>{
     try{
       const r=await post('/api/fondatori/accesso',{id,a});
       if(a==='nuovo'){
-        say(stEl,'Nuovo link d’accesso pronto per '+r.nome+'. Invialo da Gmail.');
-        showDraft(draftEl,r.gmail,r.mailto,'Scrivi il link in Gmail',scope+'-'+id);
+        say(stEl,'Nuovo link d’accesso pronto per '+r.nome+'. Invialo per email da info@ o copialo qui sotto.');
+        showNewLinkDraft(draftEl,r,scope+'-'+id);
         mBtn.disabled=false;
       }else if(a==='maggiorenne'){
-        say(stEl,'Maggiore età (18+) confermata per '+r.nome+'. Invia il messaggio di conferma da Gmail.');
-        showDraft(draftEl,r.gmail,r.mailto,'Scrivi la conferma in Gmail',scope+'-'+id);
+        say(stEl,'Maggiore età (18+) confermata per '+r.nome+'. Controlla e invia la conferma da info@ (o da Gmail).');
+        showMailEditor(draftEl,{to:r.email,subject:r.message?r.message.subject:'',body:r.message?r.message.body:'',memberId:id,gmailHref:r.gmail,mailtoHref:r.mailto,gmailLabel:'Apri in Gmail',idPrefix:scope+'-'+id});
         const m18=document.getElementById('member-maggiorenne-'+id);if(m18)m18.remove();
         const r18=document.getElementById('mag-confirm-'+id);if(r18)r18.disabled=true;
         decTodo('todo-n-maggiorenni','todo-maggiorenni');

@@ -17,8 +17,9 @@ def inline(t):
     t = html.escape(t, quote=False)
     t = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', t)
     t = re.sub(r'(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])', r'<i>\1</i>', t)
-    t = re.sub(r'(?<![\w/@])(alumnigalileipz@gmail\.com)', r'<a href="mailto:\1">\1</a>', t)
+    t = re.sub(r'(?<![\w/@])(info@alumnigalileipz\.org|alumnigalileipz@gmail\.com)', r'<a href="mailto:\1">\1</a>', t)
     t = re.sub(r'\((https://www\.garanteprivacy\.it/)\)', r'(<a href="\1">garanteprivacy.it</a>)', t)
+    t = re.sub(r'\((https://resend\.com/legal/dpa)\)', r'(<a href="\1">resend.com/legal/dpa</a>)', t)
     t = re.sub(r'\b(112|114|19696)\b', r'<a href="tel:\1">\1</a>', t)
     return t
 
@@ -63,7 +64,7 @@ f.addEventListener('submit', async e => {
     st.textContent = contatto ? 'Grazie. L’abbiamo ricevuta e ti rispondiamo entro 7 giorni.' : 'Grazie. L’abbiamo ricevuta.';
   } catch (x) {
     btn.disabled = false; btn.textContent = 'Invia la segnalazione';
-    st.textContent = x.message === '429' ? 'Troppi invii in poco tempo. Riprova tra un minuto.' : 'Non è partita. Controlla la connessione e riprova, oppure scrivi a alumnigalileipz@gmail.com.';
+    st.textContent = x.message === '429' ? 'Troppi invii in poco tempo. Riprova tra un minuto.' : 'Non è partita. Controlla la connessione e riprova, oppure scrivi a info@alumnigalileipz.org.';
   }
   st.hidden = false; st.focus();
 });
@@ -116,7 +117,7 @@ t.finished.finally(()=>{{delete d.dataset.vtBack;delete d.dataset.vtSwap;names()
 <a class="top" href="/"><img src="mark.svg" alt=""><span>Alumni Galilei · Potenza</span></a>
 <h1>{title}</h1>
 {content}
-<nav aria-label="Informazioni legali"><a href="privacy">Privacy</a><a href="cookie">Cookie</a><a href="regole">Regole della community</a><a href="segnalazioni">Segnalazioni</a><a href="mailto:alumnigalileipz@gmail.com">Contatti</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0">🔓 Codice aperto</a><a href="/">Torna al sito</a></nav>
+<nav aria-label="Informazioni legali"><a href="privacy">Privacy</a><a href="cookie">Cookie</a><a href="regole">Regole della community</a><a href="segnalazioni">Segnalazioni</a><a href="mailto:info@alumnigalileipz.org">Contatti</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0">🔓 Codice aperto</a><a href="/">Torna al sito</a></nav>
 </main></body></html>
 '''
 for name, (title, content) in pages.items():
