@@ -1032,11 +1032,11 @@ function areaPage(me, cards, env) {
   const hello = text => `<section class="hello"><div><h1>Ciao ${esc(first(v.nome))}</h1>${text}</div><svg class="net" id="net-you" viewBox="0 0 360 170" aria-hidden="true">${STARS.you}</svg></section>`;
   const commText = adult
     ? (wa && showTg
-      ? `${WA_TAG} è aperto dai 14 anni. Per il gruppo ${TG_TAG}, riservato ai maggiorenni, puoi chiedere un invito personale. Non serve mostrare recapiti sulla scheda.`
+      ? `WhatsApp è aperto dai 14 anni. Per il gruppo Telegram, riservato ai maggiorenni, puoi chiedere un invito personale. Non serve mostrare recapiti sulla scheda.`
       : wa
-        ? `La community ${WA_TAG} è aperta a tutta la rete dai 14 anni. Puoi partecipare senza mostrare recapiti sulla scheda.`
-        : `Il gruppo ${TG_TAG} è riservato ai maggiorenni: puoi ottenere qui il tuo invito personale. Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare.`)
-    : `La community ${WA_TAG} della rete è aperta a tutti gli iscritti dai 14 anni. Nel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono; prima di entrare leggi il <a href="/regole">regolamento</a>.`;
+        ? `La community WhatsApp è aperta a tutta la rete dai 14 anni. Puoi partecipare senza mostrare recapiti sulla scheda.`
+        : `Il gruppo Telegram è riservato ai maggiorenni: puoi ottenere qui il tuo invito personale. Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare.`)
+    : `La community WhatsApp della rete è aperta a tutti gli iscritti dai 14 anni. Nel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono; prima di entrare leggi il <a href="/regole">regolamento</a>.`;
   const commBody = adult
     ? `<div class="comm-acts" id="comm-acts">${wa ? `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">${WA_ICO}<span>Entra nella community WhatsApp</span></a>` : ''}${showTg ? `<button type="button" class="b comm-tg" id="tg-btn">${TG_ICO}<span>Ottieni il tuo invito Telegram</span></button>` : ''}</div>${showTg ? `<div class="tg-out" id="tg-out" aria-live="polite" hidden><div class="tg-acts"><a class="b" id="tg-link" href="https://t.me/" rel="noopener noreferrer" target="_blank">${TG_ICO}<span>Apri Telegram</span></a><button type="button" class="b ghost" id="tg-copy">Copia</button></div><code class="tg-url" id="tg-url" tabindex="0"></code><p class="st" id="st-tg-copy" role="status"></p><p class="hint">Il link vale 24 ore e per una sola persona: non inoltrarlo.</p></div><p class="st" id="st-tg" role="status"></p>` : ''}`
     : `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">${WA_ICO}<span>Entra nella community WhatsApp</span></a>`;
