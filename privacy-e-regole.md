@@ -63,7 +63,7 @@ Le pagine pubbliche del sito non usano cookie, né nostri né di altri, e il sit
 
 Solo quando entri nell'area riservata il sito salva due cookie tecnici: «ag_s» (HttpOnly), che ti tiene connesso, e «ag_in», che non contiene dati personali e serve solo a mostrare «La tua area» al posto di «Accedi» sulle pagine pubbliche. Durano al massimo 30 giorni, si cancellano quando premi «Esci» e sono strettamente necessari per il servizio che chiedi, quindi non richiedono consenso. Il servizio di accesso Google non viene caricato automaticamente: nelle pagine di accesso e di conferma dell'identità, viene caricato solo quando scegli «Accedi con Google». Google può usare cookie propri secondo la sua informativa; se non lo scegli, puoi usare la chiave d'accesso o la password.
 
-Nella memoria del tuo browser il sito salva una sola voce, «alumni-theme», e solo se scegli tu il tema chiaro o scuro con l'apposito pulsante. Ricorda la tua scelta, resta sul tuo dispositivo finché non la cancelli e non viene mai inviata a noi. È uno strumento tecnico, che non richiede consenso.
+Nelle pagine pubbliche il sito salva nella memoria del tuo browser una sola voce, «alumni-theme», e solo se scegli tu il tema chiaro o scuro con l'apposito pulsante. Nell'area riservata si aggiunge «ag-tu», che ricorda solo se hai già visto l'animazione iniziale e sparisce quando chiudi la scheda; nella Dashboard fondatori il browser ricorda l'ordine dei riquadri. Nessuna di queste voci contiene dati personali, restano sul tuo dispositivo e non vengono mai inviate a noi. Sono strumenti tecnici, che non richiedono consenso.
 
 I caratteri tipografici e tutte le immagini sono ospitati sul sito stesso: le pagine pubbliche non contattano altri servizi. I link a Instagram, WhatsApp e Telegram portano a servizi esterni, con i loro cookie e le loro informative.
 
@@ -93,7 +93,7 @@ Se sei in pericolo non aspettare la nostra risposta: chiama il 112. Se sei minor
 
 ## 6. Footer e modulo
 
-Footer (uguale su sito, pagine legali e area riservata): «Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo.» Link: Privacy | Cookie | Regolamento | Segnalazioni | Contatti | Instagram | 🔓 Codice aperto.
+Footer (uguale su sito, pagine legali e area riservata): «Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo.» Link: Privacy | Cookie | Regolamento | Segnalazioni | Contatti | Instagram | Codice aperto.
 
 Modulo: «Ho letto l'informativa privacy» (presa visione, non consenso); «Ho letto e accetto il regolamento»; per gli studenti «Ho almeno 14 anni» e opzione facoltativa «Ho già compiuto 18 anni»; per gli ex studenti opzione facoltativa «Ho meno di 18 anni». Casella facoltativa, distinta e non preselezionata, per gli aggiornamenti. Per gli iscritti maggiorenni, profilo facoltativo (di cosa ti occupi, città/area attuale, università, in cosa puoi dare una mano, LinkedIn) e scelta separata se mostrare la scheda nell'area riservata; i recapiti di contatto (email, telefono, Telegram, LinkedIn) si gestiscono poi dal Profilo.
 

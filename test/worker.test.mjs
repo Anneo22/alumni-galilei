@@ -1389,12 +1389,15 @@ await t(async () => {
   const accediHtml = await checkCsp(await W.default.fetch(req('/accedi', {method: 'GET'}), baseEnv, ctx));
   const homeHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   const legalLinks = h => [...((h.match(/<nav class="legal"[\s\S]*?<\/nav>/) || [''])[0]).matchAll(/>([^<>]+)<\/a>/g)].map(m => m[1].trim());
-  assert.deepEqual(legalLinks(homeHtml), ['Privacy', 'Cookie', 'Regolamento', 'Segnalazioni', 'Contatti', 'Instagram', '🔓 Codice aperto']);
+  assert.deepEqual(legalLinks(homeHtml), ['Privacy', 'Cookie', 'Regolamento', 'Segnalazioni', 'Contatti', 'Instagram', 'Codice aperto']);
+  // «Codice aperto» carries a line icon drawn like the Instagram one, not an emoji
+  assert.match(homeHtml, /<svg class="ig"[^>]*aria-hidden="true"><path [^>]*stroke="currentColor" stroke-width="1\.8"[^>]*\/><\/svg>Codice aperto<\/a>/);
   for (const h of [areaHtml, impAdult, impFounder, dashHtml, accediHtml]) {
     assert.match(h, /<\/main><footer class="foot">/);
     assert.deepEqual(legalLinks(h), legalLinks(homeHtml));
     assert.match(h, /Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo\./);
     assert.match(h, /<svg class="ig"[^>]*aria-hidden="true">[\s\S]*?<\/svg>Instagram<\/a>/);
+    assert.match(h, /<svg class="ig"[^>]*aria-hidden="true"><path [^>]*\/><\/svg>Codice aperto<\/a>/);
     assert.match(h, /body\{[^}]*display:flex;flex-direction:column;min-height:100vh;min-height:100dvh\}body>main\{flex:1 0 auto\}/);
   }
   // Homepage footer: one line about the association, no repetition, Instagram icon beside the word
@@ -1621,10 +1624,12 @@ await t(async () => {
   const saraId = await S.getMemberIdByEmail(e, 'sara.n@x.it');
   assert.equal(A.isAdult(await S.getMember(e, saraId)), true);
 
-  // Approve as minor (eta=minore) requires founder session, NOT fresh reauth, and strips adult fields
+  // Approve as minor (eta=minore) also needs fresh reauth (council C: every approval), and strips adult fields
   await S.createPending(e, {id: 'P2', at: sampleTs, v: {...v, nome: 'Marco Giovane', email: 'marco.g@x.it', settore: 'Fisica', presentabile: true}});
   const esMin = new URL(await link(e, '/api/esito', {id: 'P2', a: 'ok'}));
-  assert.equal((await postForm(esMin, 'eta=minore', 'SF_STALE')).status, 200);
+  assert.equal((await postForm(esMin, 'eta=minore', 'SF_STALE')).status, 403);
+  assert.ok(await S.getPending(e, 'P2'));
+  assert.equal((await postForm(esMin, 'eta=minore&currentPw=fondatore+segreta+1', 'SF_STALE')).status, 200);
   const marcoId = await S.getMemberIdByEmail(e, 'marco.g@x.it');
   const marcoM = await S.getMember(e, marcoId);
   assert.equal(A.isAdult(marcoM), false);
@@ -1741,7 +1746,9 @@ await t(async () => {
     assert.equal(await S.getPending(baseEnv, 'PIN1'), null);
 
     await S.createPending(baseEnv, {id: 'PIN2', at: sampleTs, v: {...stMinor, nome: 'Davide Minore', email: 'davide.m@x.it'}});
-    const rMin = await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN2', a: 'ok', eta: 'minore'}, cookie: 'SF_STALE'}), baseEnv, ctx);
+    const rMinStale = await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN2', a: 'ok', eta: 'minore'}, cookie: 'SF_STALE'}), baseEnv, ctx);
+    assert.equal(rMinStale.status, 403);
+    const rMin = await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN2', a: 'ok', eta: 'minore'}, cookie: 'SF'}), baseEnv, ctx);
     assert.equal(rMin.status, 200);
     assert.equal((await rMin.json()).adult, false);
 
@@ -2554,4 +2561,119 @@ await t(async () => {
     globalThis.fetch = origFetch;
   }
 });
+// ---- Help tags: the suggestion list, one picker for the homepage sign-up and Profilo, one validator ----
+await t(() => {
+  const list = A.HELP_SUGGESTIONS;
+  assert.ok(list.length >= 40 && list.length <= 50, `${list.length} suggestions`);
+  assert.equal(new Set(list.map(S.helpTagKey)).size, list.length, 'duplicate suggestion');
+  for (const tag of list) {
+    assert.ok(tag.length <= 32, `too long: ${tag}`);
+    assert.ok(S.validateHelpTag(tag).ok, `invalid: ${tag}`);
+    assert.doesNotMatch(tag, /'/, `straight apostrophe: ${tag}`);
+    assert.doesNotMatch(tag, /\p{Extended_Pictographic}/u, `emoji: ${tag}`);
+  }
+  for (const must of ['Trasferirsi all’estero', 'Trovare casa da fuorisede', 'Primo stipendio e contratto', 'Scegliere tra due università', 'Cambiare lavoro', 'Aprire partita IVA', 'Vivere a Milano', 'Vivere a Roma', 'Vivere a Torino', 'Vivere a Bologna', 'Tornare in Basilicata', 'Test di Medicina', 'Imparare a programmare da zero']) {
+    assert.ok(list.includes(must), `missing: ${must}`);
+  }
+  // most common needs first: the picker shows eight before anything is typed
+  assert.deepEqual(list.slice(0, 3), ['Scegliere l’università', 'Test di Medicina', 'Trovare casa da fuorisede']);
+});
+
+await t(async () => {
+  // The sign-up accepts tags and a preference with the validator Profilo uses, and drops them for minors
+  const tags = [' Test di Medicina ', 'Vivere a Roma', 'vivere a roma', 'Un tag mio'];
+  const s1 = validate({...ok, aiutoTags: tags, aiutoModo: 'chat'}, now);
+  assert.deepEqual(s1.aiutoTags, ['Test di Medicina', 'Vivere a Roma', 'Un tag mio']);
+  assert.equal(s1.aiutoModo, 'chat');
+  assert.equal(validate({...ok, aiutoTags: []}, now).aiutoTags, undefined);
+  for (const minor of [{...ok, maggiorenne: false}, {...ok, ruolo: 'studente', anno: studentStartYear, almeno14: true}]) {
+    const m = validate({...minor, aiutoTags: ['Vivere a Roma'], aiutoModo: 'chat'}, now);
+    assert.equal(m.aiutoTags, undefined); assert.equal(m.aiutoModo, undefined);
+  }
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', DB: db, MESSAGGI: kv};
+  const id = await A.createMember(e, {...v, email: 'same.validator@x.it'});
+  await seedSession(e, 'SVAL', id);
+  for (const body of [{aiutoTags: ['https://x.it']}, {aiutoTags: ['x'.repeat(33)]}, {aiutoTags: Array.from({length: 11}, (_, i) => `Tema ${i}`)},
+    {aiutoTags: 'Musica'}, {aiutoTags: ['a@b.it']}, {aiutoModo: 'constructor'}, {aiutoModo: 3}]) {
+    const prof = await (await W.default.fetch(req('/api/area/profilo', {cookie: 'SVAL', body}), e, ctx)).json();
+    assert.deepEqual(validate({...ok, ...body}, now), [prof.error], JSON.stringify(body));
+    const r = await W.default.fetch(req('/api/iscrizione', {body: {...ok, ...body}}), {...e, MAIL: {send: async () => {}}}, ctx);
+    assert.equal(r.status, 400); assert.deepEqual((await r.json()).campi, [prof.error]);
+  }
+  // Request -> founders' details -> approval: the member's profile already holds the sign-up tags
+  const sent = [], e2 = {...env, AREA: '1', DB: mkD1().db, MESSAGGI: mkKv().kv, MAIL: {send: async msg => sent.push(msg)}};
+  assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {...ok, email: 'tags@x.it', aiutoTags: ['Test di Medicina', 'Vivere a Roma'], presentabile: true}}), e2, ctx)).status, 200);
+  const pend = (await S.listPending(e2))[0];
+  assert.deepEqual(pend.v.aiutoTags, ['Test di Medicina', 'Vivere a Roma']);
+  assert.ok(profileRows(pend.v).some(([k, x]) => k === 'Può aiutare su' && x === 'Test di Medicina · Vivere a Roma'));
+  const res = await W.decideRequest(e2, new URL('https://alumnigalileipz.org/api/esito'), {id: pend.id, a: 'ok', eta: 'adulto'});
+  assert.deepEqual((await S.getMember(e2, res.memberId)).v.aiutoTags, ['Test di Medicina', 'Vivere a Roma']);
+  await seedSession(e2, 'STG', res.memberId);
+  const prof = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'STG'}), e2, ctx)).text();
+  assert.ok(prof.includes(`agTagPicker('p',${A.jsJson(['Test di Medicina', 'Vivere a Roma'])},editTags)`));
+  // ...and a request the founders verify as a minor keeps none of it
+  assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {...ok, email: 'young@x.it', aiutoTags: ['Vivere a Roma']}}), e2, ctx)).status, 200);
+  const pm = (await S.listPending(e2)).find(x => x.v.email === 'young@x.it');
+  const rm = await W.decideRequest(e2, new URL('https://alumnigalileipz.org/api/esito'), {id: pm.id, a: 'ok', eta: 'minore'});
+  assert.equal((await S.getMember(e2, rm.memberId)).v.aiutoTags, undefined);
+});
+
+await t(async () => {
+  // One source: /tag-aiuto.js carries the same picker text Profilo inlines, with the same suggestions and limits
+  const r = await W.default.fetch(req('/tag-aiuto.js', {method: 'GET'}), {...env}, ctx);
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('Content-Type'), /^text\/javascript/);
+  assert.equal(r.headers.get('X-Content-Type-Options'), 'nosniff');
+  const js = await r.text();
+  assert.ok(js.includes(A.TAG_PICKER_JS));
+  assert.ok(A.TAG_PICKER_JS.includes(A.jsJson(A.HELP_SUGGESTIONS)));
+  assert.ok(js.includes(A.jsJson(A.tagEditorHtml('f'))));
+  assert.equal((await W.default.fetch(req('/tag-aiuto.js', {body: {}}), {...env}, ctx)).status, 405);
+  new Function(js);  // it parses
+  const toml = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
+  assert.match(toml, /run_worker_first = \[[^\]]*"\/tag-aiuto\.js"/);
+  const {db} = mkD1(), e = {...env, AREA: '1', DB: db, MESSAGGI: mkKv().kv};
+  const id = await A.createMember(e, {...v, email: 'picker@x.it'});
+  await seedSession(e, 'SPK', id);
+  const prof = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'SPK'}), e, ctx)).text();
+  assert.ok(prof.includes(A.TAG_PICKER_JS));
+  assert.ok(prof.includes(A.tagEditorHtml('p')));
+  // The homepage: no free-text help box, the slot and the shared script, the same labels and placeholders
+  const home = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(home, /id="f-aiuto"|<textarea/);
+  assert.match(home, /<div class="field" id="f-aiuto-slot"><\/div>/);
+  assert.match(home, /<script src="\/tag-aiuto\.js"><\/script>\n<script>/);
+  assert.match(home, /agTags\.mount\(helpSlot\)/);
+  assert.match(home, /data\.aiutoTags = help\.tags\.slice\(\)/);
+  for (const tag of A.HELP_SUGGESTIONS.slice(0, 5)) assert.ok(!home.includes(tag), `suggestion copied into index.html: ${tag}`);
+  for (const [f, homeId] of A.PROFILE_FIELDS.map((f, i) => [f, ['f-settore', 'f-citta', 'f-uni'][i]])) {
+    const m = home.match(new RegExp(`<label for="${homeId}">([^<]+) <span class="opt">\\(facoltativo\\)</span></label><input id="${homeId}" maxlength="(\\d+)" placeholder="([^"]+)"`));
+    assert.ok(m, homeId);
+    assert.deepEqual([m[1], +m[2], m[3]], [f.label, f.max, f.ph]);
+    assert.ok(prof.includes(`<label for="p-${f.id}">${f.label} <span class="optional">(facoltativo)</span></label>`));
+    if (f.hint) assert.ok(home.includes(f.hint) && prof.includes(f.hint));
+  }
+});
+
+// ---- No emoji in running text: site, legal pages, emails, dashboard, Telegram and WhatsApp copy ----
+await t(() => {
+  const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{20E3}]/u;
+  const root = new URL('../../', import.meta.url);
+  const files = ['sito/src/area.js', 'sito/src/worker.js', 'sito/src/fondatori.js', 'sito/src/mail-out.js', 'sito/src/store.js', 'sito/legal/build.py',
+    ...readdirSync(new URL('sito/public/', root)).filter(f => f.endsWith('.html')).map(f => 'sito/public/' + f),
+    'privacy-e-regole.md', 'telegram/README.md', 'instagram/testi.md', 'decisioni.md'];
+  // Allowlist: only the phone-prefix picker, a control (country flags and the globe for a custom prefix)
+  const ALLOW = [/\nconst COUNTRIES = \[[\s\S]*?\n\];/, "(c?c[1]:'🌐')", '<span>🌐 Usa prefisso</span>'];
+  for (const f of files) {
+    let text = readFileSync(new URL(f, root), 'utf8');
+    for (const a of ALLOW) text = text.replace(a, '');
+    const lines = text.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => EMOJI.test(l));
+    assert.deepEqual(lines.map(([i, l]) => `${f}:${i}: ${l.match(new RegExp(EMOJI.source, 'gu')).join('')}`), [], `emoji in ${f}`);
+  }
+  // and in what the Worker renders: welcome, refusal and request emails
+  for (const m of [welcome(v, {WHATSAPP_URL: 'https://chat.whatsapp.com/AbCdEf123456', TELEGRAM_URL: ''}, 'https://alumnigalileipz.org/attiva?t=x'), refusal(v)]) {
+    assert.doesNotMatch(m.subject + m.body, EMOJI);
+  }
+});
+
 console.log(`${n} checks pass`);

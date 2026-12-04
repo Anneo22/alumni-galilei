@@ -197,7 +197,24 @@ details[open] summary .vertical{display:none}
 .profile{border:1px solid var(--rule);border-radius:6px;padding:14px 14px 4px;margin:6px 0 4px;display:grid;gap:10px}
 .profile[hidden]{display:none}
 .profile legend{font:600 .95rem/1.3 var(--ui);padding:0 6px}
-.form label .opt,.profile legend .opt{font-weight:500;color:var(--quiet)}
+.form label .opt,.form label .optional,.profile legend .opt{font-weight:500;color:var(--quiet)}
+/* «In cosa puoi dare una mano»: markup and behaviour come from /tag-aiuto.js, the same picker as Profilo */
+.field .hint{padding:0;margin:6px 0 0;font:500 .8125rem/1.4 var(--ui);color:var(--quiet)}
+.tag-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.tag-picker .b{min-height:46px;padding:0 14px;border:1px solid color-mix(in srgb,var(--quiet) 65%,var(--rule));border-radius:6px;background:none;color:var(--ink);font:600 .875rem var(--ui);cursor:pointer}
+.tag-picker .b:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.tag-picker .b:disabled{opacity:.6;cursor:default}
+.help-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0;list-style:none}.help-chips:not(:empty){margin-bottom:8px}.help-chips li{max-width:100%}
+.help-chip{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--paper);color:var(--ink);font:550 .875rem/1.3 var(--ui);overflow-wrap:anywhere;cursor:pointer;text-align:left}
+.help-chip:hover{border-color:var(--act);background:color-mix(in srgb,var(--act) 10%,var(--surface))}
+.chip-x{font-size:1.2em;line-height:1}
+.tag-suggestions{list-style:none;padding:0;margin:6px 0 0;border:1px solid color-mix(in srgb,var(--act) 55%,var(--rule));border-radius:8px;background:color-mix(in srgb,var(--act) 9%,var(--surface));max-height:264px;overflow:auto;box-shadow:0 6px 18px rgba(17,25,30,.12)}
+.tag-suggestions[hidden]{display:none}
+.tag-suggestions li+li{border-top:1px solid var(--rule)}
+.tag-suggestions button{display:block;width:100%;min-height:44px;padding:6px 12px;border:0;background:none;color:var(--ink);text-align:left;overflow-wrap:anywhere;cursor:pointer;font:550 .9375rem/1.3 var(--ui)}
+.tag-suggestions button:is(:hover,:focus-visible){background:color-mix(in srgb,var(--act) 12%,var(--surface))}
+.tag-suggestions button:focus-visible{outline-offset:-3px}
+.tag-status{margin:6px 0 0;font:500 .875rem/1.4 var(--ui);color:var(--ink)}.tag-status:empty{display:none}
 .trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 .field input[aria-invalid=true]{border:2px solid var(--act);padding-inline:9px}
 .check{display:grid;grid-template-columns:18px 1fr;align-items:start;gap:11px;font:500 .9rem/1.4 var(--ui);min-height:44px;padding-block:8px 0;cursor:pointer}
@@ -470,9 +487,9 @@ body > .pvhub-bar { margin: 0 !important; width: auto !important; }
         <fieldset class="profile" id="w-profilo"><legend>Raccontaci di te <span class="opt">(facoltativo)</span></legend>
           <p class="note">Puoi indicare studi o lavoro, settore, città attuale, università, interessi e in cosa puoi dare una mano. Tutti i campi sono facoltativi; eventuali recapiti si scelgono dopo nel Profilo.</p>
           <div class="field"><label for="f-settore">Di cosa ti occupi <span class="opt">(facoltativo)</span></label><input id="f-settore" maxlength="120" placeholder="Es. Ingegneria aerospaziale, medicina, ricerca, design" aria-describedby="e-settore"><p class="err" id="e-settore"></p></div>
-          <div class="field"><label for="f-citta">Città o area attuale <span class="opt">(facoltativo)</span></label><input id="f-citta" maxlength="60" placeholder="Es. Roma, Milano, Londra" aria-describedby="e-citta"><p class="err" id="e-citta"></p></div>
+          <div class="field"><label for="f-citta">Città o area attuale <span class="opt">(facoltativo)</span></label><input id="f-citta" maxlength="60" placeholder="Es. Roma, Milano, Londra" aria-describedby="h-citta e-citta"><p class="hint" id="h-citta">Solo città o zona, mai l’indirizzo esatto.</p><p class="err" id="e-citta"></p></div>
           <div class="field"><label for="f-uni">Università che frequenti o hai frequentato <span class="opt">(facoltativo)</span></label><input id="f-uni" maxlength="100" placeholder="Es. Sapienza Università di Roma, Politecnico di Torino" aria-describedby="e-uni"><p class="err" id="e-uni"></p></div>
-          <div class="field"><label for="f-aiuto">In cosa puoi dare una mano <span class="opt">(facoltativo)</span></label><textarea id="f-aiuto" maxlength="600" rows="3" placeholder="Es. Scelta dell’università, primi colloqui, esperienza all’estero, interessi" aria-describedby="e-aiuto"></textarea><p class="err" id="e-aiuto"></p></div>
+          <div class="field" id="f-aiuto-slot"></div>
           <div class="field"><label for="f-linkedin">Profilo LinkedIn <span class="opt">(facoltativo)</span></label><input id="f-linkedin" type="url" inputmode="url" maxlength="200" placeholder="https://www.linkedin.com/in/…" aria-describedby="e-linkedin"><p class="err" id="e-linkedin"></p></div>
           <label class="check"><input type="checkbox" id="f-presenta"><span>Mostra la mia scheda agli altri iscritti maggiorenni nell’area riservata. Eventuali recapiti (incluso LinkedIn) si attivano dopo dal Profilo.</span></label>
         </fieldset>
@@ -493,7 +510,7 @@ body > .pvhub-bar { margin: 0 !important; width: auto !important; }
 <footer class="base sky-scene">
   <div class="frame">
     <div><p class="brand"><svg viewBox="0 0 96 96" aria-hidden="true"><defs><pattern id="agh2" width="2.29" height="2.29" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)"><path d="M0 0V2.29" stroke="#E3B54A" stroke-width="0.72"/></pattern></defs><circle cx="48" cy="48" r="47" fill="#1C5D78"/><g stroke="#E3B54A" stroke-linecap="round"><line x1="54.27" y1="17.86" x2="80.17" y2="50.34" stroke-width="0.75" opacity="0.6"/><line x1="75.84" y1="32.51" x2="66.51" y2="73.35" stroke-width="0.75" opacity="0.6"/><line x1="77.11" y1="60.28" x2="36.73" y2="79.72" stroke-width="0.75" opacity="0.6"/><line x1="59.27" y1="79.72" x2="18.89" y2="60.28" stroke-width="0.75" opacity="0.6"/><line x1="29.49" y1="73.35" x2="20.16" y2="32.51" stroke-width="0.75" opacity="0.6"/><line x1="15.83" y1="50.34" x2="41.73" y2="17.86" stroke-width="0.75" opacity="0.6"/><line x1="24.58" y1="24.31" x2="71.42" y2="24.31" stroke-width="0.75" opacity="0.6"/><line x1="55.92" y1="13.82" x2="72.51" y2="21.80" stroke-width="1.0" opacity="0.9"/><line x1="79.59" y1="32.53" x2="83.02" y2="47.59" stroke-width="1.0" opacity="0.9"/><line x1="78.78" y1="64.32" x2="69.37" y2="76.11" stroke-width="1.0" opacity="0.9"/><line x1="58.22" y1="82.24" x2="37.78" y2="82.24" stroke-width="1.0" opacity="0.9"/><line x1="26.63" y1="76.11" x2="17.22" y2="64.32" stroke-width="1.0" opacity="0.9"/><line x1="12.98" y1="47.59" x2="16.41" y2="32.53" stroke-width="1.0" opacity="0.9"/><line x1="23.49" y1="21.80" x2="40.08" y2="13.82" stroke-width="1.0" opacity="0.9"/></g><path d="M35.8325 36.653999999999996 45.6285 58.726H41.0405L34.3755 41.614000000000004ZM29.1675 56.649Q28.919500000000003 57.269 29.0745 57.703Q29.2295 58.137 29.6015 58.3695Q29.9735 58.602 30.3455 58.602H30.6245V58.912H24.114500000000003V58.602Q24.114500000000003 58.602 24.254000000000005 58.602Q24.393500000000003 58.602 24.393500000000003 58.602Q25.1065 58.602 25.866 58.152499999999996Q26.625500000000002 57.702999999999996 27.1215 56.649ZM35.8325 36.653999999999996 35.987500000000004 39.909 28.268500000000003 58.818999999999996H26.160500000000003L34.158500000000004 40.436Q34.2205 40.312 34.422 39.8315Q34.6235 39.351 34.887 38.731Q35.1505 38.111000000000004 35.3365 37.5375Q35.5225 36.964 35.5535 36.653999999999996ZM39.459500000000006 51.162V52.339999999999996H30.128500000000003V51.162ZM40.234500000000004 56.649H44.6985Q45.194500000000005 57.702999999999996 45.95400000000001 58.152499999999996Q46.7135 58.602 47.426500000000004 58.602Q47.426500000000004 58.602 47.5505 58.602Q47.6745 58.602 47.6745 58.602V58.912H38.7775V58.602H39.0565Q39.6455 58.602 40.1105 58.0905Q40.575500000000005 57.579 40.234500000000004 56.649Z M69.87049999999999 50.232V55.347Q69.1575 56.277 67.77799999999999 57.207Q66.3985 58.137 64.4455 58.7415Q62.4925 59.346 60.0125 59.346Q56.6025 59.315 53.9985 57.9355Q51.3945 56.556 49.953 54.0295Q48.5115 51.503 48.5115 48.031Q48.5115 44.620999999999995 49.9375 42.07899999999999Q51.3635 39.537 53.9985 38.1575Q56.6335 36.778 60.1365 36.778Q61.841499999999996 36.778 63.376 37.025999999999996Q64.9105 37.274 66.197 37.6925Q67.48349999999999 38.111000000000004 68.3825 38.607L68.6305 43.598H68.3515Q67.7935 41.583 66.693 40.3585Q65.5925 39.134 64.0735 38.545Q62.554500000000004 37.956 60.7875 37.956Q58.2145 37.956 56.400999999999996 39.2115Q54.5875 40.467 53.6265 42.7455Q52.6655 45.024 52.6655 48.155Q52.6655 51.193 53.58 53.4405Q54.4945 55.688 56.215 56.9125Q57.935500000000005 58.137 60.2915 58.168Q61.5315 58.168 62.6475 57.827Q63.7635 57.486 64.678 56.8195Q65.5925 56.153 66.1195 55.223L66.1505 50.232Q66.1505 48.837 64.5695 48.837H64.0735V48.527H71.88550000000001V48.837H71.4205Q69.80850000000001 48.837 69.87049999999999 50.232Z" fill="#F6F3EC"/><g transform="translate(48.00 9.40) scale(0.4)"><circle cx="0" cy="-8.2" r="5.4" fill="#E3B54A"/><path d="M-12 14A12 12 0 0 1 12 14Z" fill="url(#agh2)" stroke="#E3B54A" stroke-width="2.70"/></g><g transform="translate(77.71 23.71) scale(0.4)"><circle cx="0" cy="-8.2" r="5.4" fill="#E3B54A"/><path d="M-12 14A12 12 0 0 1 12 14Z" fill="url(#agh2)" stroke="#E3B54A" stroke-width="2.70"/></g><g transform="translate(85.05 55.86) scale(0.4)"><circle cx="0" cy="-8.2" r="5.4" fill="#E3B54A"/><path d="M-12 14A12 12 0 0 1 12 14Z" fill="url(#agh2)" stroke="#E3B54A" stroke-width="2.70"/></g><g transform="translate(64.49 81.64) scale(0.4)"><circle cx="0" cy="-8.2" r="5.4" fill="#E3B54A"/><path d="M-12 14A12 12 0 0 1 12 14Z" fill="url(#agh2)" stroke="#E3B54A" stroke-width="2.70"/></g><g transform="translate(31.51 81.64) scale(0.4)"><circle cx="0" cy="-8.2" r="5.4" fill="#E3B54A"/><path d="M-12 14A12 12 0 0 1 12 14Z" fill="url(#agh2)" stroke="#E3B54A" stroke-width="2.70"/></g><g transform="translate(10.95 55.86) scale(0.4)"><circle cx="0" cy="-8.2" r="5.4" fill="#E3B54A"/><path d="M-12 14A12 12 0 0 1 12 14Z" fill="url(#agh2)" stroke="#E3B54A" stroke-width="2.70"/></g><g transform="translate(18.29 23.71) scale(0.4)"><circle cx="0" cy="-8.2" r="5.4" fill="#E3B54A"/><path d="M-12 14A12 12 0 0 1 12 14Z" fill="url(#agh2)" stroke="#E3B54A" stroke-width="2.70"/></g></svg><span>Alumni Galilei · Potenza</span></p><p>Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo.</p></div>
-    <nav class="legal" aria-label="Informazioni legali"><a href="privacy">Privacy</a><a href="cookie">Cookie</a><a href="regole">Regolamento</a><a href="segnalazioni">Segnalazioni</a><a href="mailto:info@alumnigalileipz.org">Contatti</a><a href="https://www.instagram.com/alumnigalileipz/" rel="noopener"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17.3" cy="6.7" r="1.15" fill="currentColor"/></svg>Instagram</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0">🔓 Codice aperto</a></nav>
+    <nav class="legal" aria-label="Informazioni legali"><a href="privacy">Privacy</a><a href="cookie">Cookie</a><a href="regole">Regolamento</a><a href="segnalazioni">Segnalazioni</a><a href="mailto:info@alumnigalileipz.org">Contatti</a><a href="https://www.instagram.com/alumnigalileipz/" rel="noopener"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17.3" cy="6.7" r="1.15" fill="currentColor"/></svg>Instagram</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><path d="m8.5 7-5 5 5 5m7-10 5 5-5 5m-2-12.5-3 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Codice aperto</a></nav>
   </div>
 </footer>
 <dialog class="search" id="search" aria-label="Cerca nel sito">
@@ -505,6 +522,7 @@ body > .pvhub-bar { margin: 0 !important; width: auto !important; }
   <div class="results" id="results" role="listbox" aria-label="Risultati"></div>
   <p id="search-note" aria-live="polite" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap"></p>
 </dialog>
+<script src="/tag-aiuto.js"></script>
 <script>
 // Signed in (ag_in, set beside the session cookie): «Accedi» becomes «La tua area».
 if (/(^|; )ag_in=1/.test(document.cookie)) document.querySelectorAll('.tool-login').forEach(a => { a.textContent = 'La tua area'; a.href = '/area'; });
@@ -936,6 +954,9 @@ const ENDPOINT = '/api/iscrizione';
   });
 
   const form = $('#form'), status = $('#status');
+  // «In cosa puoi dare una mano»: the same tag picker as Profilo, served by the site as /tag-aiuto.js.
+  const helpSlot = $('#f-aiuto-slot'), help = window.agTags && helpSlot ? window.agTags.mount(helpSlot) : null;
+  if (!help && helpSlot) helpSlot.hidden = true;
   const role = () => $('input[name=ruolo]:checked').value;
   const isAdultChoice = () => role() === 'studente' ? $('#f-18').checked : !$('#f-under18').checked;
   const checks = {
@@ -988,20 +1009,26 @@ const ENDPOINT = '/api/iscrizione';
     status.classList.remove('fail');
     status.hidden = true;
     if (errors.length) {errors[0].focus(); return;}
+    if (help && isAdultChoice() && help.pending() && !help.addTyped()) { help.input.focus(); return; }
     {
       const r = role(), adult = isAdultChoice();
       const data = {ruolo: r, maggiorenne: adult, nome: $('#f-nome').value.trim(), anno: $('#f-anno').value.trim(), email: $('#f-mail').value.trim()};
       data.sezione = $('#f-sez').value.trim().toUpperCase(); data.informativa = true; data.regole = true; data.aggiornamenti = $('#f-news').checked;
       if (r === 'studente') data.almeno14 = true;
-      if (adult) { data.settore = $('#f-settore').value.trim(); data.citta = $('#f-citta').value.trim(); data.universita = $('#f-uni').value.trim(); data.aiuto = $('#f-aiuto').value.trim(); data.linkedin = $('#f-linkedin').value.trim(); data.presentabile = $('#f-presenta').checked; }
+      if (adult) { data.settore = $('#f-settore').value.trim(); data.citta = $('#f-citta').value.trim(); data.universita = $('#f-uni').value.trim(); if (help) data.aiutoTags = help.tags.slice(); data.linkedin = $('#f-linkedin').value.trim(); data.presentabile = $('#f-presenta').checked; }
       data.sito_web = $('#f-sito').value;
       submit.setAttribute('aria-busy', 'true'); submitLabel.textContent = 'Invio in corso… ';
       try {
         const res = await fetch(ENDPOINT, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
-        if (!res.ok) throw new Error(res.status === 429 ? 'troppe' : res.status === 503 ? 'limite' : res.status);
+        if (!res.ok) {
+          const j = res.status === 400 ? await res.json().catch(() => ({})) : {};
+          const tagErr = (j.campi || []).find(c => help && Object.hasOwn(window.agTags.errors, c));
+          throw new Error(tagErr || (res.status === 429 ? 'troppe' : res.status === 503 ? 'limite' : res.status));
+        }
       } catch (err) {
         submit.removeAttribute('aria-busy'); submitLabel.textContent = 'Invia la richiesta ';
         status.classList.add('fail'); status.hidden = false;
+        if (help && Object.hasOwn(window.agTags.errors, err.message)) { status.textContent = window.agTags.errors[err.message]; help.say(status.textContent); help.input.focus(); return; }
         status.textContent = err.message === 'troppe' ? 'Troppe richieste in poco tempo. Riprova tra un minuto.' : err.message === 'limite' ? 'Oggi abbiamo ricevuto troppe richieste. Riprova domani o scrivici a info@alumnigalileipz.org.' : 'La richiesta non è partita. Controlla la connessione e riprova.';
         return;
       }

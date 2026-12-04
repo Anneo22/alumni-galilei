@@ -193,7 +193,7 @@ async function contracts(dbEnv) {
     for (const value of [hiddenEmail,...hiddenContacts.slice(2)]) need(other.body.includes(value),'private contact missing from its owner');
   });
   for (const [action,role] of [['no','pending'],['ok','approve']]) await check(`Decision mail (${action}): recipient comes from the application`,async()=>{
-    const d = JSON.parse((await post(pathOf('esito'),'founder',{a:action,eta:'minore',id:ids[role]})).body);
+    const d = JSON.parse((await post(pathOf('esito'),'founder',{a:action,eta:'minore',id:ids[role],currentPw:password})).body);
     need(d.email===emails[role] && !!d.mailToken,'wrong decision recipient');
     const recipient = await store.getMailToken(dbEnv,d.mailToken);
     need(recipient?.recipient === emails[role] && recipient.kind === action,'mail token not bound to the applicant and decision');

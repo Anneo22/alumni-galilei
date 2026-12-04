@@ -179,6 +179,7 @@ function requestDetails(v) {
   if (v.settore) parts.push(`Attività: ${v.settore}`);
   if (v.citta) parts.push(`Città: ${v.citta}`);
   if (v.universita) parts.push(`Università: ${v.universita}`);
+  if (v.aiutoTags?.length) parts.push(`Può aiutare su: ${v.aiutoTags.join(', ')}`);
   if (v.aiuto) parts.push(`Può aiutare: ${v.aiuto}`);
   if (v.linkedin) parts.push(`LinkedIn: ${v.linkedin}`);
   if (isAdultV(v)) parts.push(`Scheda visibile richiesta: ${v.presentabile ? 'sì' : 'no'}`);

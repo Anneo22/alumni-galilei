@@ -25,3 +25,13 @@ npm exec --yes --package=wrangler@4.170.0 -- sh -c 'NODE_PATH="$(dirname "$(dirn
 ```
 
 The suite starts its own HTTPS Wrangler server, migrates a temporary local D1 database and logs in `example.com` fixtures. It does not read the site's `.dev.vars`, touch existing members, or accept a target URL. Most checks run with **DEV off** so an authenticated request from a missing or foreign Origin is genuinely refused. A second local run enables the built-in fake Telegram provider. Mail delivery is simulated; no real mail or Telegram group is used. Each row reports PASS/FAIL; failures return a nonzero exit code. The temporary server and fixtures are removed on exit.
+
+## End-to-end journey
+
+One sign-up followed all the way, at 390 px in Chromium and WebKit, against local `wrangler dev` with the DEV fakes (never the live site: the script refuses any URL that is not `http://localhost:PORT`). From `sito/`, with `.dev.vars` holding throwaway `SIGN_KEY` and `EMAIL_HMAC_KEY` plus `TELEGRAM_BOT_TOKEN=dev-fake`, `TELEGRAM_CHAT_ID=-100`, `RESEND_API_KEY=dev-fake`, and `DEV_ORIGIN` set to the local URL:
+
+    npx wrangler d1 migrations apply DB --local -y
+    npx wrangler dev --port 8805 --var DEV:1 --var AREA:1 &
+    PW=/percorso/di/playwright-core node checks/journey.cjs http://localhost:8805 chromium,webkit [cartella-schermate]
+
+It seeds a founder (with a password, for the identity check) and a visible adult into the local D1 with unique `example.com` emails, then for each engine: the founder sets a WhatsApp community URL; an adult signs up on the homepage choosing two suggested tags and one of their own; the founder approves in the dashboard (identity confirmed by password), the welcome is prepared and sent with the fake Resend key; its access link sets a password and signs the member in; Profilo already shows the sign-up tags; Community points to the configured WhatsApp URL and gives a fake personal Telegram invite; the other adult sees the new card with its tags. Then a minor signs up and is approved: WhatsApp visible, no Telegram button and `/api/area/telegram` answers 403, no directory, and no card in the adult directory. Console errors and CSP violations fail the step. It prints one row per step and exits nonzero on any failure. Each browser context sends its own `CF-Connecting-IP`, so the 5-a-minute limit applies per simulated person.

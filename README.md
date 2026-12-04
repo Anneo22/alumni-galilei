@@ -1,4 +1,27 @@
-# The site: alumnigalileipz.org
+<p align="center">
+  <a href="https://alumnigalileipz.org">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="public/logo-reverse.svg">
+      <img src="public/logo.svg" alt="Alumni Galilei" width="320">
+    </picture>
+  </a>
+</p>
+
+<p align="center"><strong>The network of former and current students of the Liceo Scientifico G. Galilei in Potenza, Italy.</strong><br>
+Live at <a href="https://alumnigalileipz.org">alumnigalileipz.org</a></p>
+
+## What it does
+
+- **Sign-up checked by people.** Alumni, and students from 14, ask to join from the homepage; the two founders check every request and record the verified age.
+- **A reserved area.** Members sign in with a passkey, a password or Google. Verified adults browse the cards of those who chose to be visible and write directly to whoever shows a contact.
+- **Help tags.** Each adult can say what they can help with, from «Test di Medicina» to «Trovare casa da fuorisede», and others find them by tag.
+- **Groups by age.** A WhatsApp community for every member from 14; a Telegram group with personal one-use invites for verified adults only.
+- **A dashboard for the founders.** Requests, members, mail from info@, Telegram and WhatsApp on one page that works on a phone.
+- **Privacy by default.** No cookies or trackers on the public pages, personal data in the EU, minors never in the directory.
+
+<p align="center"><img src="docs/area.png" alt="The reserved area on a phone: a greeting, and a drawing of the network with an empty seat marked «tu»" width="300"></p>
+
+## How it is built
 
 The website of Alumni Galilei · Potenza, the network of former and current students of the Liceo Scientifico G. Galilei in Potenza, Italy: sign-up checked by the founders, a reserved area with passkey, password or Google sign-in, and a dashboard for the founders. One Cloudflare Worker (`alumni-galilei`) serves the pages and handles the forms. Plain HTML, CSS and JavaScript: no framework, no runtime dependencies. The pages and their copy are in Italian.
 
@@ -8,16 +31,17 @@ Code licensed under [Apache 2.0](LICENSE). The name «Alumni Galilei», the logo
 |---|---|
 | `public/` | The static site: `index.html` (header, network of people, diploma, «Chi siamo» with the constellation, questions, sign-up form), the Privacy, Cookie, Regolamento and Segnalazioni pages, the 404 page, logo, fonts, `robots.txt`, `sitemap.xml`, `_headers` (security headers), `og.png` (social preview). The footer is the same here, on the legal pages and in the reserved area. |
 | `src/worker.js` | Entry point and public forms. A sign-up waits on the server until the founders decide (at most 60 days) and reaches the association inbox with Approva / Rifiuta links; on the decision page the founders confirm the verified age and prepare the welcome (with the group links right for that age) or a kind refusal, which they send themselves. Collabora, reports and 18+ requests become emails to the inbox. Site emails go **only** to the association inbox (a verified Email Routing destination, so no sending cost), never to the people who write; each waits in a D1 outbox until it leaves and the cron retries every 15 minutes. Also the Telegram webhook (`/api/telegram/webhook`). |
-| `src/area.js` | The reserved area (on: `AREA = "1"`) and the page shell with header and footer. Approving a request creates the member and a one-use invite link (30 days); from it the person sets up a passkey or a password, then signs in at `/accedi` (also with Google when `GOOGLE_CLIENT_ID` is set, matched on the sign-up email). Access depends on verified age, not on school role. Inside `/area`: the directory of adult members who chose to be visible (filters: graduation year, section, city, text), direct contact only through details people chose to show, the community and Collabora. `/area/profilo` edits one's card and contact details (email, E.164 phone, Telegram, LinkedIn); `/area/impostazioni` covers password, sessions, the 18+ request, sign out and leaving the network. |
+| `src/area.js` | The reserved area (on: `AREA = "1"`) and the page shell with header and footer. Approving a request creates the member and a one-use invite link (30 days); from it the person sets up a passkey or a password, then signs in at `/accedi` (also with Google when `GOOGLE_CLIENT_ID` is set, matched on the sign-up email). Access depends on verified age, not on school role. Inside `/area`: the directory of adult members who chose to be visible (filters: graduation year, section, city, text), direct contact only through details people chose to show, the community and Collabora. `/area/profilo` edits one's card, help tags and contact details (email, E.164 phone, Telegram, LinkedIn); `/area/impostazioni` covers password, sessions, the 18+ request, sign out and leaving the network. |
 | `src/fondatori.js` | The founders' dashboard at `/fondatori`: a «Da fare» strip, then tiles for requests, members, Telegram, WhatsApp, the secrets index, links, outgoing mail and a how-to. Tiles open in place and can be reordered by their handle (mouse, finger or arrow keys) or with «Sposta su» / «Sposta giù»; the order is kept on the device. Actions that change access ask for a fresh identity check. |
 | `src/mail-out.js` | Mail sent from info@alumnigalileipz.org through Resend (EU region), only from the dashboard: at most 100 a day and 3,000 a month (UTC), counted atomically in D1. Bodies, subjects and recipients are never logged. |
 | `src/store.js` | Storage. Every personal and security record is in D1 (EU jurisdiction); KV holds only a non-personal daily write counter. |
 | `migrations/` | D1 schema, applied in order: `npx wrangler d1 migrations apply DB --remote` (or `--local`). |
 | `legal/build.py` | Builds the four legal pages from [`privacy-e-regole.md`](privacy-e-regole.md): the texts are changed there, then `python3 legal/build.py`. It refuses to run while a `[gap]` is left. |
 | `logo/` | Logo master: `python3 assets.py` inside `logo/` regenerates `mark.svg`, `favicon.svg`, `logo.svg`, `logo-reverse.svg`, copied unchanged into `public/`. |
+| `docs/` | The screenshot at the top of this page. |
 | `tools/` | `render-images.cjs` regenerates `public/og.png` and `public/apple-touch-icon.png` from the logo; `migrate-kv-to-d1.mjs` moved the old KV records to D1. |
 | `test/worker.test.mjs` | `node test/worker.test.mjs`: validation, age and role checks, contact details, sessions and re-authentication, email texts and MIME, rate limits and quotas, the mail caps, the dashboard and the shared footer. |
-| `checks/` | Browser checks (see `checks/README.md`) against `wrangler dev` or the live site; `mobile.cjs` must pass in Chromium and WebKit before every publish. `sh checks/logo-drift.sh` checks that the logo in `public/` matches the master. |
+| `checks/` | Browser checks (see `checks/README.md`) against `wrangler dev` or the live site; `mobile.cjs` must pass in Chromium and WebKit before every publish; `journey.cjs` follows one sign-up end to end on local `wrangler dev` (homepage, approval, welcome, access link, profile, groups, directory). `sh checks/logo-drift.sh` checks that the logo in `public/` matches the master. |
 
 ## Publishing
 
@@ -41,7 +65,7 @@ Put throwaway values in `.dev.vars` (never committed): `SIGN_KEY`, `EMAIL_HMAC_K
 
 ## Abuse protection and quotas
 
-Static pages are served straight from Cloudflare's assets without running the Worker. Every public form and every sign-in or activation attempt (`/api/iscrizione`, `/api/segnalazione`, `/api/collabora`, `/attiva`, `/api/chiave/*`) is limited to 5 requests a minute per IP address (`LIMITER`); members' and founders' actions (`/api/area/*`, `/accedi`, `/esci`, `/api/esito`, `/api/accesso`, `/api/fondatori/*`) have a separate limit of 30 a minute (`AREA_LIMITER`); past the limit the server answers `429`. To keep the free KV quota of 1,000 writes a day, non-essential anonymous writes (new sign-ups, reports, access-recovery requests) update one daily counter (`quota:YYYY-MM-DD`) only when accepted, and stop with `503` beyond 600 writes, leaving the rest to members.
+Static pages are served straight from Cloudflare's assets without running the Worker (except `/tag-aiuto.js`, the help-tag picker the homepage shares with the profile). Every public form and every sign-in or activation attempt (`/api/iscrizione`, `/api/segnalazione`, `/api/collabora`, `/attiva`, `/api/chiave/*`) is limited to 5 requests a minute per IP address (`LIMITER`); members' and founders' actions (`/api/area/*`, `/accedi`, `/esci`, `/api/esito`, `/api/accesso`, `/api/fondatori/*`) have a separate limit of 30 a minute (`AREA_LIMITER`); past the limit the server answers `429`. To keep the free KV quota of 1,000 writes a day, non-essential anonymous writes (new sign-ups, reports, access-recovery requests) update one daily counter (`quota:YYYY-MM-DD`) only when accepted, and stop with `503` beyond 600 writes, leaving the rest to members.
 
 ## Contributors
 

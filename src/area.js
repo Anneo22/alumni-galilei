@@ -17,16 +17,21 @@ const DAY = 24 * 3600, INVITE_TTL = 30 * DAY, SESSION_TTL = 30 * DAY, CHALLENGE_
 const MAX_CONTACTS = 7;
 const MAX_CONTACT_LABEL = 24, MAX_CONTACT_VALUE = 200;
 const CONTACT_TYPES = {email: 'Email', tel: 'Telefono', tg: 'Username Telegram', li: 'LinkedIn', custom: 'Altro recapito'};
-const HELP_SUGGESTIONS = [
-  'Orientamento universitario', 'Test d’ingresso', 'Medicina', 'Ingegneria', 'Informatica e programmazione',
-  'Economia', 'Giurisprudenza', 'Erasmus e studio all’estero', 'Lavoro all’estero', 'CV e colloqui',
-  'Stage e tirocini', 'Startup', 'Ricerca e dottorato', 'Concorsi pubblici', 'Forze armate', 'Design',
-  'Comunicazione', 'Finanza', 'Insegnamento', 'Sanità', 'Architettura', 'Sport', 'Musica', 'Volontariato',
-  'Matematica e fisica', 'Borse di studio', 'Lingue straniere', 'Ambiente e sostenibilità', 'Olimpiadi scientifiche', 'Preparazione alla maturità',
-  'Scelta del corso di laurea', 'Passaggio scuola-università', 'TOLC e test universitari', 'Metodo di studio', 'Tutoraggio tra studenti', 'Vita da fuorisede', 'Alloggi universitari', 'Diritto allo studio', 'Scelta della magistrale',
-  'Tesi di laurea', 'Bandi e opportunità', 'Primo lavoro', 'Ricerca del lavoro', 'Portfolio professionale', 'Networking professionale', 'Carriera accademica', 'Mobilità internazionale', 'Orientamento STEM', 'Ingegneria aerospaziale',
-  'Ingegneria civile', 'Ingegneria biomedica', 'Intelligenza artificiale', 'Analisi dei dati', 'Cybersecurity', 'Sviluppo software', 'Chimica', 'Biologia', 'Farmacia', 'Psicologia', 'Scienze politiche', 'Relazioni internazionali', 'Marketing', 'Imprenditoria',
-  'Professioni sanitarie', 'Diritto e professioni legali', 'Pubblica amministrazione', 'Project management', 'Comunicazione scientifica', 'Fotografia e video', 'Organizzazione di eventi', 'Associazionismo', 'Opportunità in Basilicata', 'Rientro in Basilicata',
+// What one member can really help another with, phrased as the thing you would ask a former classmate.
+// Most common needs first: the picker shows the first eight before anything is typed. Custom tags stay allowed.
+export const HELP_SUGGESTIONS = [
+  'Scegliere l’università', 'Test di Medicina', 'Trovare casa da fuorisede', 'Scegliere tra due università',
+  'Test d’ingresso e TOLC', 'Trovare il primo lavoro', 'Trasferirsi all’estero', 'Il primo anno fuori casa',
+  'Metodo di studio all’università', 'Borse di studio e ISEE', 'Cambiare corso di laurea', 'Scegliere la magistrale',
+  'Erasmus e scambi all’estero', 'Prepararsi alla maturità', 'Studiare all’estero', 'Lavorare all’estero',
+  'Documenti per vivere all’estero', 'Vivere a Milano', 'Vivere a Roma', 'Vivere a Torino', 'Vivere a Bologna',
+  'Vivere a Napoli', 'Vivere a Bari', 'Tornare in Basilicata', 'Lavorare restando in Basilicata',
+  'Scrivere il CV', 'Prepararsi a un colloquio', 'Colloquio di lavoro in inglese', 'Primo stipendio e contratto',
+  'Trovare uno stage', 'Cambiare lavoro', 'Usare bene LinkedIn', 'Concorsi pubblici',
+  'Medicina e professioni sanitarie', 'Ingegneria', 'Informatica e programmazione', 'Imparare a programmare da zero',
+  'Economia e finanza', 'Diritto e professioni legali', 'Architettura e design', 'Insegnamento', 'Psicologia',
+  'Dottorato e ricerca', 'Forze armate e polizia', 'Aprire partita IVA', 'Dichiarazione dei redditi',
+  'Gestire i soldi da studente', 'Avviare una startup', 'Avviare un progetto personale', 'Cucinare da fuorisede',
 ];
 const enc = new TextEncoder();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -759,7 +764,7 @@ seat.g.classList.add('taken');seat.fill.animate([{opacity:0},{opacity:1}],{durat
 const CHIJS = `{const svg=document.getElementById('net-chi');if(svg)drawNet(svg,${jsJson(NETS.chi)})}`;
 
 // The site's footer, the same as the homepage's and the legal pages': one line about the association and the legal links.
-export const FOOTER = `<footer class="foot"><div class="frame foot-in"><div><p class="foot-brand"><img src="/mark.svg" alt="" width="36" height="36"><span>Alumni Galilei · Potenza</span></p><p class="foot-line">Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo.</p></div><nav class="legal" aria-label="Informazioni legali"><a href="/privacy">Privacy</a><a href="/cookie">Cookie</a><a href="/regole">Regolamento</a><a href="/segnalazioni">Segnalazioni</a><a href="mailto:info@alumnigalileipz.org">Contatti</a><a href="https://www.instagram.com/alumnigalileipz/" rel="noopener"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17.3" cy="6.7" r="1.15" fill="currentColor"/></svg>Instagram</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0">🔓 Codice aperto</a></nav></div></footer>`;
+export const FOOTER = `<footer class="foot"><div class="frame foot-in"><div><p class="foot-brand"><img src="/mark.svg" alt="" width="36" height="36"><span>Alumni Galilei · Potenza</span></p><p class="foot-line">Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo.</p></div><nav class="legal" aria-label="Informazioni legali"><a href="/privacy">Privacy</a><a href="/cookie">Cookie</a><a href="/regole">Regolamento</a><a href="/segnalazioni">Segnalazioni</a><a href="mailto:info@alumnigalileipz.org">Contatti</a><a href="https://www.instagram.com/alumnigalileipz/" rel="noopener"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17.3" cy="6.7" r="1.15" fill="currentColor"/></svg>Instagram</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><path d="m8.5 7-5 5 5 5m7-10 5 5-5 5m-2-12.5-3 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Codice aperto</a></nav></div></footer>`;
 const SEARCH_DIALOG = `<dialog class="search" id="search" aria-label="Cerca nell’area riservata"><div class="search-head"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.25"/><path d="m15.2 15.2 5.3 5.3"/></svg><input id="q" type="search" aria-label="Cerca nell’area riservata" placeholder="Cerca nell’area riservata" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list"><button class="icon" id="close-search" type="button" aria-label="Chiudi la ricerca"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="results" id="results" role="listbox" aria-label="Risultati"></div><p id="search-note" aria-live="polite" class="sr-only"></p></dialog>`;
 
 function searchScript(items, adult) {
@@ -1112,6 +1117,88 @@ if(tgBtn){
   return shell('Area riservata', {nav: accountNav(me, 'area'), main}, {wide: true, home: '/area', nets: YOUJS, script: adult ? adultScript : '', search: {items: areaSearchItems(me, env), adult}});
 }
 
+// ---- «In cosa puoi dare una mano»: one editor for Profilo and the homepage sign-up ----
+// The fields both forms ask, with the same words. The homepage copy is static HTML, kept equal by a test.
+export const PROFILE_FIELDS = [
+  {k: 'settore', id: 'set', label: 'Di cosa ti occupi', max: 120, ph: 'Es. Ingegneria aerospaziale, medicina, ricerca, design'},
+  {k: 'citta', id: 'cit', label: 'Città o area attuale', max: 60, ph: 'Es. Roma, Milano, Londra', hint: 'Solo città o zona, mai l’indirizzo esatto.'},
+  {k: 'universita', id: 'uni', label: 'Università che frequenti o hai frequentato', max: 100, ph: 'Es. Sapienza Università di Roma, Politecnico di Torino'},
+];
+export const HELP_LABEL = 'In cosa puoi dare una mano';
+export const TAG_ERRORS = {
+  aiuto_tag: 'Nei tag usa solo argomenti, senza link, email, numeri di telefono o HTML.',
+  aiuto_tag_lungo: `Usa al massimo ${store.MAX_HELP_TAG_LEN} caratteri per tag.`,
+  aiuto_tag_troppi: `Puoi aggiungere fino a ${store.MAX_HELP_TAGS} tag.`,
+  aiuto_modo: 'Scegli una delle preferenze proposte.',
+};
+// Markup of the editor; `p` prefixes every id (Profilo: p, homepage: f). `extra` goes inside, after the status line.
+export function tagEditorHtml(p, extra = '') {
+  return `<div class="tag-editor" id="${p}-tag-editor">
+<label for="${p}-aiu">${HELP_LABEL} <span class="optional">(facoltativo)</span></label>
+<ul class="help-chips" id="${p}-tags" aria-label="Tag aggiunti"></ul>
+<div class="tag-picker"><input id="${p}-aiu" maxlength="${store.MAX_HELP_TAG_LEN}" placeholder="Cerca o scrivi un tag" autocomplete="off" aria-describedby="${p}-tag-hint"><button class="b ghost sm" id="${p}-tag-add" type="button" disabled>Aggiungi</button></div>
+<ul class="tag-suggestions" id="${p}-tag-list" aria-label="Tag suggeriti" hidden></ul>
+<p class="hint" id="${p}-tag-hint">Fino a ${store.MAX_HELP_TAGS} tag da ${store.MAX_HELP_TAG_LEN} caratteri.</p>
+<p class="st tag-status" id="${p}-tag-status" role="status"></p>
+${extra}</div>`;
+}
+// The picker's behaviour (search, pick, add your own, chips with ×, same limits). Inlined in Profilo and served
+// to the homepage as /tag-aiuto.js, so both run this same text.
+export const TAG_PICKER_JS = `function agTagPicker(p,tags,onEdit){
+const g=id=>document.getElementById(p+'-'+id),root=g('tag-editor'),input=g('aiu'),chips=g('tags'),list=g('tag-list'),add=g('tag-add'),status=g('tag-status');
+const suggestions=${jsJson(HELP_SUGGESTIONS)},max=${store.MAX_HELP_TAGS},len=${store.MAX_HELP_TAG_LEN},edited=()=>{if(onEdit)onEdit()};
+const tagKey=s=>s.trim().replace(/\\s+/g,' ').replace(/[’‘]/g,"'").normalize('NFC').toLowerCase();
+const tagSearch=s=>tagKey(s).normalize('NFD').replace(/[\\u0300-\\u036f]/g,'');
+const close=()=>{list.hidden=true};
+function draw(){
+  chips.replaceChildren();
+  tags.forEach((value,i)=>{
+    const li=document.createElement('li'),b=document.createElement('button'),x=document.createElement('span');
+    b.type='button';b.className='help-chip';b.setAttribute('aria-label','Rimuovi tag '+value);x.className='chip-x';x.setAttribute('aria-hidden','true');x.textContent='×';b.append(value,x);
+    b.onclick=()=>{tags.splice(i,1);edited();draw();updateAdd();(chips.children[Math.min(i,tags.length-1)]?.firstElementChild||input).focus();close();status.textContent='Tag rimosso: '+value+'.'};
+    li.append(b);chips.append(li);
+  });
+}
+function updateAdd(){add.disabled=!input.value.trim()||tags.length>=max}
+function addTag(raw){
+  const value=raw.trim().replace(/\\s+/g,' ').normalize('NFC');
+  if(!value)return false;
+  if(tags.length>=max){status.textContent='Hai raggiunto il limite di '+max+' tag. Rimuovine uno per aggiungerne un altro.';return false}
+  if(value.length>len){status.textContent='Usa al massimo '+len+' caratteri per tag.';return false}
+  if(tags.some(t=>tagKey(t)===tagKey(value))){status.textContent='Hai già aggiunto questo tag.';return false}
+  tags.push(value);edited();input.value='';draw();updateAdd();input.focus();close();status.textContent='Tag aggiunto: '+value+'.';return true;
+}
+function suggest(){
+  list.replaceChildren();
+  const q=tagSearch(input.value);
+  const hits=tags.length>=max?[]:suggestions.filter(t=>tagSearch(t).includes(q)&&!tags.some(v=>tagKey(v)===tagKey(t))).slice(0,8);
+  for(const t of hits){
+    const li=document.createElement('li'),b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=()=>addTag(t);
+    li.append(b);list.append(li);
+  }
+  list.hidden=!hits.length;
+}
+function addTyped(){const value=input.value;return addTag(suggestions.find(t=>tagSearch(t)===tagSearch(value))||value)}
+input.addEventListener('focus',suggest);
+input.addEventListener('input',()=>{status.textContent='';updateAdd();suggest()});
+input.addEventListener('keydown',e=>{
+  if(e.isComposing)return;
+  if(e.key==='Enter'){e.preventDefault();addTyped()}
+  if(e.key==='ArrowDown'&&!list.hidden){e.preventDefault();list.querySelector('button').focus()}
+});
+root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!list.hidden){e.preventDefault();if(list.contains(e.target))input.focus();close()}});
+// WebKit moves focus from the input to a focusable ancestor (tabindex=-1) when a suggestion is pressed: not a way out.
+root.addEventListener('focusout',e=>{const to=e.relatedTarget;if(to&&!root.contains(to)&&!to.contains(root))close()});
+document.addEventListener('click',e=>{if(!root.contains(e.target))close()});
+add.onclick=addTyped;
+draw();
+return{tags,addTyped,close,input,say:t=>{status.textContent=t},pending:()=>input.value.trim()};
+}`;
+// /tag-aiuto.js: the homepage loads it (script-src 'self') and calls agTags.mount() on its empty slot.
+export function tagModule() {
+  return `(()=>{${TAG_PICKER_JS}\nconst html=${jsJson(tagEditorHtml('f'))};\nwindow.agTags={errors:${jsJson(TAG_ERRORS)},mount(slot){slot.innerHTML=html;return agTagPicker('f',[])}};})();\n`;
+}
+
 function profiloPage(me, env, cards = []) {
   const adult = isAdult(me), v = me.v;
   const idLine = v.ruolo === 'studente'
@@ -1126,22 +1213,9 @@ function profiloPage(me, env, cards = []) {
   const main = `${HATCH}<a class="crumb" href="/area">← Torna all’area</a><h1>Profilo</h1>
 <section class="part first" id="scheda"><header><h2>La tua scheda</h2><p>Decidi cosa condividere con gli altri iscritti maggiorenni.</p></header><div><form class="box" id="prof" novalidate autocomplete="off">
 <div class="id-bar">${FIG.replace('class="medal"', 'class="medal" style="width:48px;height:48px"')}<div><h3>${esc(v.nome)}</h3>${identity}</div></div>
-<label for="p-set">Di cosa ti occupi <span style="font-weight:400;color:var(--q)">(facoltativo)</span></label>
-<input id="p-set" maxlength="120" value="${esc(v.settore || '')}" placeholder="Es. Ingegneria aerospaziale, medicina, ricerca, design">
-<label for="p-cit">Città o area attuale <span style="font-weight:400;color:var(--q)">(facoltativo)</span></label>
-<input id="p-cit" maxlength="60" value="${esc(v.citta || '')}" placeholder="Es. Roma, Milano, Londra">
-<p class="hint">Solo città o zona, mai l’indirizzo esatto.</p>
-<label for="p-uni">Università che frequenti o hai frequentato <span style="font-weight:400;color:var(--q)">(facoltativo)</span></label>
-<input id="p-uni" maxlength="100" value="${esc(v.universita || '')}" placeholder="Es. Sapienza Università di Roma, Politecnico di Torino">
-<div class="tag-editor" id="tag-editor">
-<label for="p-aiu">In cosa puoi dare una mano <span class="optional">(facoltativo)</span></label>
-<ul class="help-chips" id="p-tags" aria-label="Tag aggiunti"></ul>
-<div class="tag-picker"><input id="p-aiu" maxlength="${store.MAX_HELP_TAG_LEN}" placeholder="Cerca o scrivi un tag" aria-describedby="p-tag-hint"><button class="b ghost sm" id="p-tag-add" type="button" disabled>Aggiungi</button></div>
-<ul class="tag-suggestions" id="p-tag-list" aria-label="Tag suggeriti" hidden></ul>
-<p class="hint" id="p-tag-hint">Fino a ${store.MAX_HELP_TAGS} tag da ${store.MAX_HELP_TAG_LEN} caratteri.</p>
-<p class="st tag-status" id="p-tag-status" role="status"></p>
-${help.note ? `<div class="legacy-help" id="p-legacy-help"><strong class="help-caption">Nota precedente</strong><p>${esc(help.note)}</p><p class="hint">Resta sulla scheda finché non aggiungi un tag o rimuovi la nota.</p><button class="b ghost sm" type="button" id="p-legacy-remove">Rimuovi nota</button></div>` : ''}
-</div>
+${PROFILE_FIELDS.map(f => `<label for="p-${f.id}">${f.label} <span class="optional">(facoltativo)</span></label>
+<input id="p-${f.id}" maxlength="${f.max}" value="${esc(v[f.k] || '')}" placeholder="${esc(f.ph)}">${f.hint ? `\n<p class="hint">${f.hint}</p>` : ''}`).join('\n')}
+${tagEditorHtml('p', help.note ? `<div class="legacy-help" id="p-legacy-help"><strong class="help-caption">Nota precedente</strong><p>${esc(help.note)}</p><p class="hint">Resta sulla scheda finché non aggiungi un tag o rimuovi la nota.</p><button class="b ghost sm" type="button" id="p-legacy-remove">Rimuovi nota</button></div>\n` : '')}
 <div id="recapiti" style="margin-top:20px;padding-top:16px;border-top:1px solid var(--r)">
 <h3 style="margin-bottom:4px">Recapiti sulla tua scheda</h3>
 <p class="hint" style="margin-top:0">Facoltativi. Togli la spunta a un recapito per tenerlo privato.</p>
@@ -1157,55 +1231,12 @@ ${help.note ? `<div class="legacy-help" id="p-legacy-help"><strong class="help-c
 </form></div></section>`;
 
   const script = `const COUNTRIES=${jsJson(COUNTRIES)};
-const tagEditor=document.getElementById('tag-editor'),tagInput=document.getElementById('p-aiu'),tagChips=document.getElementById('p-tags'),tagSuggestions=document.getElementById('p-tag-list'),tagAdd=document.getElementById('p-tag-add'),tagStatus=document.getElementById('p-tag-status'),legacyNote=document.getElementById('p-legacy-help');
-const tags=${jsJson(help.tags)},suggestions=${jsJson(HELP_SUGGESTIONS)},tagMax=${store.MAX_HELP_TAGS},tagLen=${store.MAX_HELP_TAG_LEN};
+${TAG_PICKER_JS}
+const legacyNote=document.getElementById('p-legacy-help');
 let tagsEdited=false;
-const tagKey=s=>s.trim().replace(/\\s+/g,' ').replace(/[’‘]/g,"'").normalize('NFC').toLowerCase();
-const tagSearch=s=>tagKey(s).normalize('NFD').replace(/[\\u0300-\\u036f]/g,'');
-const closeTags=()=>{tagSuggestions.hidden=true};
 const editTags=()=>{tagsEdited=true;if(legacyNote)legacyNote.hidden=true};
-function drawTags(){
-  tagChips.replaceChildren();
-  tags.forEach((value,i)=>{
-    const li=document.createElement('li'),b=document.createElement('button'),x=document.createElement('span');
-    b.type='button';b.className='help-chip';b.setAttribute('aria-label','Rimuovi tag '+value);x.className='chip-x';x.setAttribute('aria-hidden','true');x.textContent='×';b.append(value,x);
-    b.onclick=()=>{tags.splice(i,1);editTags();drawTags();updateTagAdd();(tagChips.children[Math.min(i,tags.length-1)]?.firstElementChild||tagInput).focus();closeTags();tagStatus.textContent='Tag rimosso: '+value+'.'};
-    li.append(b);tagChips.append(li);
-  });
-}
-function updateTagAdd(){tagAdd.disabled=!tagInput.value.trim()||tags.length>=tagMax}
-function addTag(raw){
-  const value=raw.trim().replace(/\\s+/g,' ').normalize('NFC');
-  if(!value)return false;
-  if(tags.length>=tagMax){tagStatus.textContent='Hai raggiunto il limite di '+tagMax+' tag. Rimuovine uno per aggiungerne un altro.';return false}
-  if(value.length>tagLen){tagStatus.textContent='Usa al massimo '+tagLen+' caratteri per tag.';return false}
-  if(tags.some(t=>tagKey(t)===tagKey(value))){tagStatus.textContent='Hai già aggiunto questo tag.';return false}
-  tags.push(value);editTags();tagInput.value='';drawTags();updateTagAdd();tagInput.focus();closeTags();tagStatus.textContent='Tag aggiunto: '+value+'.';return true;
-}
-function suggestTags(){
-  tagSuggestions.replaceChildren();
-  const q=tagSearch(tagInput.value);
-  const hits=tags.length>=tagMax?[]:suggestions.filter(t=>tagSearch(t).includes(q)&&!tags.some(v=>tagKey(v)===tagKey(t))).slice(0,8);
-  for(const t of hits){
-    const li=document.createElement('li'),b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=()=>addTag(t);
-    li.append(b);tagSuggestions.append(li);
-  }
-  tagSuggestions.hidden=!hits.length;
-}
-function addTyped(){const value=tagInput.value;return addTag(suggestions.find(t=>tagSearch(t)===tagSearch(value))||value)}
-tagInput.addEventListener('focus',suggestTags);
-tagInput.addEventListener('input',()=>{tagStatus.textContent='';updateTagAdd();suggestTags()});
-tagInput.addEventListener('keydown',e=>{
-  if(e.isComposing)return;
-  if(e.key==='Enter'){e.preventDefault();addTyped()}
-  if(e.key==='ArrowDown'&&!tagSuggestions.hidden){e.preventDefault();tagSuggestions.querySelector('button').focus()}
-});
-tagEditor.addEventListener('keydown',e=>{if(e.key==='Escape'&&!tagSuggestions.hidden){e.preventDefault();if(e.target.closest('#p-tag-list'))tagInput.focus();closeTags()}});
-tagEditor.addEventListener('focusout',e=>{if(e.relatedTarget&&!tagEditor.contains(e.relatedTarget))closeTags()});
-document.addEventListener('click',e=>{if(!tagEditor.contains(e.target))closeTags()});
-tagAdd.onclick=addTyped;
-if(legacyNote)document.getElementById('p-legacy-remove').onclick=()=>{editTags();tagInput.focus();closeTags();tagStatus.textContent='La nota sarà rimossa al salvataggio.'};
-drawTags();
+const picker=agTagPicker('p',${jsJson(help.tags)},editTags),tags=picker.tags,tagInput=picker.input,addTyped=picker.addTyped;
+if(legacyNote)document.getElementById('p-legacy-remove').onclick=()=>{editTags();tagInput.focus();picker.close();picker.say('La nota sarà rimossa al salvataggio.')};
 const DIALS=[...new Set(COUNTRIES.map(c=>c[2]))].sort((a,b)=>b.length-a.length);
 const list=document.getElementById('ct-list'),addBtn=document.getElementById('ct-add'),st=document.getElementById('st-prof');
 const PLACE={email:'nome@esempio.it',tel:'333 123 4567 oppure 0971 123456',tg:'@utente',li:'https://www.linkedin.com/in/nome-cognome'};
@@ -1313,7 +1344,7 @@ document.getElementById('prof').onsubmit=async e=>{
     await post('/api/area/profilo',{settore:document.getElementById('p-set').value,citta:document.getElementById('p-cit').value,universita:document.getElementById('p-uni').value,...(tagsEdited?{aiutoTags:tags}:{}),contatti,visibile:document.getElementById('p-vis').checked});
     st.textContent='Salvato.';
   }catch(x){
-    const msg={linkedin:'Il link LinkedIn deve iniziare con https://www.linkedin.com/in/',email:'Inserisci un indirizzo email valido.',tel:'Numero di telefono non valido: controlla prefisso e cifre.',tg:'Lo username Telegram deve avere 5–32 caratteri (lettere, cifre o _).',contatto:'Uno dei recapiti non è valido: controlla tipo e formato.',custom:'Per il recapito personalizzato inserisci un nome breve e un link HTTPS o uno username.',contatti_troppi:'Puoi salvare fino a ${MAX_CONTACTS} recapiti.',aiuto_tag:'Nei tag usa solo argomenti, senza link, email, numeri di telefono o HTML.',aiuto_tag_lungo:'Usa al massimo ${store.MAX_HELP_TAG_LEN} caratteri per tag.',aiuto_tag_troppi:'Puoi aggiungere fino a ${store.MAX_HELP_TAGS} tag.',troppe:'Troppi tentativi: riprova tra un minuto.'};
+    const msg={linkedin:'Il link LinkedIn deve iniziare con https://www.linkedin.com/in/',email:'Inserisci un indirizzo email valido.',tel:'Numero di telefono non valido: controlla prefisso e cifre.',tg:'Lo username Telegram deve avere 5–32 caratteri (lettere, cifre o _).',contatto:'Uno dei recapiti non è valido: controlla tipo e formato.',custom:'Per il recapito personalizzato inserisci un nome breve e un link HTTPS o uno username.',contatti_troppi:'Puoi salvare fino a ${MAX_CONTACTS} recapiti.',...${jsJson(TAG_ERRORS)},troppe:'Troppi tentativi: riprova tra un minuto.'};
     st.textContent=msg[x.message]||'Non salvato. Riprova.';
   }finally{b.disabled=false;b.removeAttribute('aria-busy')}
 };`;
@@ -1660,7 +1691,8 @@ export async function handle(request, env, ctx, url, deps) {
       const id = String(data.id || '').trim(), a = String(data.a || '').trim(), eta = String(data.eta || '').trim();
       if (!id || !['ok', 'no'].includes(a)) return json({ok: false, error: 'campi'}, 400);
       if (a === 'ok' && !['adulto', 'minore'].includes(eta)) return json({ok: false, error: 'eta'}, 400);
-      if (a === 'ok' && eta === 'adulto') {
+      if (a === 'ok') {
+        // Council C: every approval grants access to the network, so it needs a fresh confirmation.
         const ra = await requireReauth();
         if (!ra.ok) return ra.res;
       }
@@ -1863,11 +1895,11 @@ export async function handle(request, env, ctx, url, deps) {
     const settore = s(data.settore ?? me.v.settore).slice(0, 120), citta = s(data.citta ?? me.v.citta).slice(0, 60), universita = s(data.universita ?? me.v.universita).slice(0, 100);
     const nextV = {...me.v, settore, citta, universita};
     const invalid = error => json({ok: false, error}, 400);
-    if (data.aiutoTags !== undefined) {
-      const checked = store.normalizeHelpTags(data.aiutoTags);
-      if (!checked.ok) return invalid(checked.error);
+    const help = store.parseHelpFields(data);  // the same validator as the sign-up
+    if (!help.ok) return invalid(help.error);
+    if (help.aiutoTags !== undefined) {
       delete nextV.aiuto;
-      nextV.aiutoTags = checked.tags;
+      nextV.aiutoTags = help.aiutoTags;
     } else if (data.aiuto !== undefined && s(data.aiuto) !== s(me.v.aiuto)) {
       // Older open tabs may send text. Accept new values only if they convert to validated tags.
       const checked = store.migrateLegacyAiuto(s(data.aiuto));
@@ -1875,11 +1907,7 @@ export async function handle(request, env, ctx, url, deps) {
       delete nextV.aiuto;
       nextV.aiutoTags = checked.tags;
     }
-    if (data.aiutoModo !== undefined) {
-      const modo = store.helpModeKey(data.aiutoModo);
-      if (!modo && data.aiutoModo !== '') return invalid('aiuto_modo');
-      nextV.aiutoModo = modo;
-    }
+    if (help.aiutoModo !== undefined) nextV.aiutoModo = help.aiutoModo;
     let contatti;
     if (data.contatti !== undefined) {
       if (!Array.isArray(data.contatti)) return invalid('contatto');

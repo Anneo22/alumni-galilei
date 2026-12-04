@@ -49,6 +49,23 @@ export function normalizeHelpTags(rawList) {
   return {ok: true, tags: out};
 }
 
+// The help fields as the sign-up form and Profilo send them: one validator for both endpoints.
+// Returns {ok: true, aiutoTags?, aiutoModo?} with only the fields that were sent, or {ok: false, error}.
+export function parseHelpFields(d) {
+  const out = {ok: true};
+  if (d?.aiutoTags !== undefined) {
+    const checked = normalizeHelpTags(d.aiutoTags);
+    if (!checked.ok) return checked;
+    out.aiutoTags = checked.tags;
+  }
+  if (d?.aiutoModo !== undefined) {
+    const modo = helpModeKey(d.aiutoModo);
+    if (!modo && d.aiutoModo !== '') return {ok: false, error: 'aiuto_modo'};
+    out.aiutoModo = modo;
+  }
+  return out;
+}
+
 export function migrateLegacyAiuto(rawText) {
   const raw = String(rawText ?? '').trim();
   if (!raw) return {migrated: false, tags: [], note: ''};

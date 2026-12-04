@@ -59,6 +59,12 @@ export function validate(d, now = new Date()) {
     if (aiuto) profilo.aiuto = aiuto;
     if (linkedin) profilo.linkedin = linkedin;
     if (d.presentabile === true) profilo.presentabile = true;
+    const help = store.parseHelpFields(d);  // the same validator as Profilo (/api/area/profilo)
+    if (!help.ok) errors.push(help.error);
+    else {
+      if (help.aiutoTags?.length) profilo.aiutoTags = help.aiutoTags;
+      if (help.aiutoModo) profilo.aiutoModo = help.aiutoModo;
+    }
   }
   if (errors.length) return errors;
   return {ruolo, maggiorenne, nome, anno: y, sezione, email: email.toLowerCase(), aggiornamenti: d.aggiornamenti === true, ...profilo};
@@ -123,6 +129,8 @@ export function profileRows(v) {
     v.settore ? ['Di cosa si occupa', v.settore] : null,
     v.citta ? ['Città o area', v.citta] : null,
     v.universita ? ['Università', v.universita] : null,
+    v.aiutoTags?.length ? ['Può aiutare su', v.aiutoTags.join(' · ')] : null,
+    v.aiutoModo && store.HELP_MODES[v.aiutoModo] ? ['Come preferisce aiutare', store.HELP_MODES[v.aiutoModo]] : null,
     v.aiuto ? ['Come può aiutare', v.aiuto] : null,
     v.linkedin ? ['LinkedIn', v.linkedin] : null,
     adult ? ['Scheda visibile', v.presentabile ? 'sì, nell’area riservata' : 'no'] : null,
@@ -390,7 +398,7 @@ export async function decideRequest(env, url, {id, a, eta}) {
   if (a === 'ok') {
     if (eta === 'minore') {
       v = {...v, maggiorenne: false};
-      delete v.settore; delete v.citta; delete v.universita; delete v.aiuto; delete v.linkedin; delete v.presentabile;
+      delete v.settore; delete v.citta; delete v.universita; delete v.aiuto; delete v.aiutoTags; delete v.aiutoModo; delete v.linkedin; delete v.presentabile;
     } else {
       v = {...v, maggiorenne: true};
     }
@@ -488,14 +496,14 @@ async function esito(request, env, url) {
     const decl = isAdultV(v) ? 'maggiorenne (18+)' : 'minorenne (14–17 anni)';
     const ageChoice = `<p style="margin:14px 0 0;color:var(--i)"><strong>Dichiarazione nella richiesta:</strong> ${esc(decl)} (solo informativa: seleziona sotto la scelta verificata).</p>` +
       `<fieldset style="border:1px solid var(--r);border-radius:8px;padding:12px 14px;margin:14px 0 0"><legend style="padding:0 6px;font:600 .9375rem Commissioner,system-ui,sans-serif">Età verificata dal fondatore</legend>` +
-      `<label class="check"><input type="radio" name="eta" value="adulto" required><span>Maggiorenne verificato (18+: abilita directory e ${area.TG_TAG}; richiede conferma identità)</span></label>` +
+      `<label class="check"><input type="radio" name="eta" value="adulto" required><span>Maggiorenne verificato (18+: abilita directory e ${area.TG_TAG}; conferma identità)</span></label>` +
       `<label class="check"><input type="radio" name="eta" value="minore" required><span>Minorenne (14–17 anni: solo notizie, inviti e ${area.WA_TAG})</span></label></fieldset>`;
     return area.founderConfirmPage({
       title: 'Approvare?',
       summary: who,
       extraForm: ageChoice,
       buttonLabel: 'Sì, approva',
-      needReauthNote: 'Per approvare come maggiorenne (18+) serve una conferma d’identità recente.',
+      needReauthNote: 'Per approvare serve una conferma d’identità recente.',
       info,
       env,
     });
@@ -507,10 +515,11 @@ async function esito(request, env, url) {
     if (!['adulto', 'minore'].includes(eta)) {
       return page('Scelta età mancante', 'Prima di approvare devi scegliere esplicitamente se la persona è maggiorenne (18+) o minorenne.', `<a class="b" href="${esc(url.pathname + url.search)}">Torna alla richiesta</a>`, 400);
     }
-    if (eta === 'adulto') {
+    {
+      // Council C: every approval needs a fresh identity confirmation, not only 18+.
       const ra = await area.checkReauth(env, info, fd?.get('currentPw'));
       if (!ra.ok) {
-        return page('Conferma identità richiesta', ra.error === 'bloccato' ? 'Troppi tentativi: riprova tra 15 minuti.' : 'Per approvare un iscritto maggiorenne (18+) devi prima confermare la tua identità.', `<a class="b" href="${esc(url.pathname + url.search)}">Torna e conferma identità</a>`, ra.status);
+        return page('Conferma identità richiesta', ra.error === 'bloccato' ? 'Troppi tentativi: riprova tra 15 minuti.' : 'Per approvare un iscritto devi prima confermare la tua identità.', `<a class="b" href="${esc(url.pathname + url.search)}">Torna e conferma identità</a>`, ra.status);
       }
     }
   }
@@ -624,10 +633,20 @@ async function segnalazione(request, env, ctx) {
   return json({ok: true});
 }
 
+// The help-tag picker for the homepage sign-up: the same suggestions and code as Profilo (src/area.js).
+function tagScript(request) {
+  if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, {status: 405, headers: {Allow: 'GET, HEAD'}});
+  const h = area.secHeaders({noStore: false});
+  h.set('Content-Type', 'text/javascript; charset=utf-8');
+  h.set('Cache-Control', 'public, max-age=300');
+  return new Response(request.method === 'HEAD' ? null : area.tagModule(), {headers: h});
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url), p = url.pathname;
     if (p === '/api/iscrizione') return iscrizione(request, env, ctx);
+    if (p === '/tag-aiuto.js') return tagScript(request);
     if (p === '/api/esito') return esito(request, env, url);
     if (p === '/api/collabora' && env.AREA !== '1') return collabora(request, env, ctx);  // with the area on, Collabora lives inside it
     if (p === '/api/accesso') return accesso(request, env, url);
