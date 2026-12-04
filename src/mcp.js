@@ -1,7 +1,7 @@
 // The remote MCP server for AI assistants (Claude, ChatGPT and other MCP clients): POST /mcp, Streamable HTTP.
 //
-// Dual-era and stateless: answers both the 2026-07-28 per-request protocol (server/discover, _meta version and
-// mirrored headers) and the earlier initialize-based versions (2025-03-26 … 2025-11-25), without sessions.
+// Stateless: answers both the current per-request protocol (server/discover, _meta version and mirrored
+// headers) and the older initialize-based protocol versions listed in LEGACY, without sessions.
 // Public tools (regolamento, come_iscriversi) work without signing in. Member tools need an OAuth token from
 // src/oauth.js, issued only to verified adult members; without one the call is refused with HTTP 401 and a
 // WWW-Authenticate challenge, so the assistant starts the sign-in (lazy authentication).
