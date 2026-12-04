@@ -253,15 +253,23 @@ const mcpCall = (name,args,token,origin=null) => http('/mcp',{method:'POST',orig
 const b64u = b => Buffer.from(b).toString('base64url');
 async function assistants() {
   let client;
-  await check('AI assistants: discovery metadata and anonymous public tools carry no private data',async()=>{
+  const CHALLENGE = 'Bearer resource_metadata="https://alumnigalileipz.org/.well-known/oauth-protected-resource/mcp", scope="membro"';
+  await check('AI assistants: discovery metadata carries no private data and advertises CIMD',async()=>{
     for (const route of ['/.well-known/oauth-protected-resource/mcp','/.well-known/oauth-authorization-server']) {
       const r = await http(route); need(r.status===200,'metadata missing: '+route); denyBody(r); absent(r.body,[signKey,hmacKey]);
     }
     const prm = JSON.parse((await http('/.well-known/oauth-protected-resource')).body);
     assert.equal(prm.resource,SITE+'/mcp'); assert.deepEqual(prm.authorization_servers,[SITE]);
-    const list = await http('/mcp',{method:'POST',origin:null,data:{jsonrpc:'2.0',id:1,method:'tools/list'}}); guarded(list);
-    assert.deepEqual(JSON.parse(list.body).result.tools.map(t=>t.name),['regolamento','come_iscriversi','il_mio_profilo','modifica_profilo','cerca_persone']);
-    for (const name of ['regolamento','come_iscriversi']) { const r = await mcpCall(name,{}); need(r.status===200,'public tool failed'); guarded(r); denyBody(r); }
+    const as = JSON.parse((await http('/.well-known/oauth-authorization-server')).body);
+    assert.equal(as.client_id_metadata_document_supported,true); assert.deepEqual(as.token_endpoint_auth_methods_supported,['none']);
+  });
+  await check('AI assistants: every MCP message without a token, initialize included, gets the 401 challenge and no data',async()=>{
+    for (const [method,params] of [['initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'probe',version:'1'}}],['tools/list',{}],['resources/read',{uri:'ui://alumni-galilei/schede-v1.html'}]]) {
+      const r = await http('/mcp',{method:'POST',origin:null,data:{jsonrpc:'2.0',id:1,method,params}});
+      need(r.status===401,`${method}: expected 401, received ${r.status}`); guarded(r); denyBody(r);
+      assert.equal(r.headers['www-authenticate'],CHALLENGE); need(!/"result"|serverInfo|cerca_persone/.test(r.body),`${method}: data before sign-in`);
+    }
+    for (const name of ['regolamento','come_iscriversi']) { const r = await mcpCall(name,{}); need(r.status===401,`${name}: expected 401, received ${r.status}`); guarded(r); denyBody(r); }
   });
   await check('AI assistants: member tools without a valid token get the 401 challenge, never data',async()=>{
     for (const token of [null,'agt_'+'x'.repeat(43),'not-a-token']) for (const name of ['il_mio_profilo','modifica_profilo','cerca_persone']) {
@@ -279,6 +287,12 @@ async function assistants() {
   const pk = () => { const verifier = b64u(randomBytes(32)); return {verifier, challenge: b64u(createHash('sha256').update(verifier).digest())}; };
   const params = challenge => ({response_type:'code',client_id:client.client_id,redirect_uri:client.redirect_uris[0],code_challenge:challenge,code_challenge_method:'S256',state:'s1',resource:SITE+'/mcp'});
   const authorizeRoute = challenge => '/oauth/authorize?'+new URLSearchParams(params(challenge));
+  await check('AI assistants: CIMD client_id URLs that are not public https documents are refused without a fetch',async()=>{
+    for (const id of ['http://claude.ai/oauth/x','https://127.0.0.1/client.json','https://[::1]/client.json','https://localhost/client.json','https://claude.ai:8443/client.json','https://claude.ai/client.json?x=1','https://intranet/client.json']) {
+      const route = '/oauth/authorize?'+new URLSearchParams({response_type:'code',client_id:id,redirect_uri:'https://claude.ai/api/mcp/auth_callback',code_challenge:'a'.repeat(43),code_challenge_method:'S256',state:'s1'});
+      const r = await response(route,{role:'adult'},400); denyBody(r); need(!r.headers.location,'redirected for '+id);
+    }
+  });
   await check('AI assistants: anonymous, pending and minor sessions never obtain a code',async()=>{
     const p = pk();
     for (const role of ['anonymous','unknown','expired']) {
@@ -298,6 +312,11 @@ async function assistants() {
     const code = new URL(d.redirect).searchParams.get('code'); need(code,'no code');
     const tok = await http('/oauth/token',{method:'POST',origin:null,data:{grant_type:'authorization_code',code,code_verifier:p.verifier,client_id:client.client_id,redirect_uri:client.redirect_uris[0],resource:SITE+'/mcp'}});
     need(tok.status===200,'token exchange failed: '+tok.status); const {access_token} = JSON.parse(tok.body);
+    const init = await http('/mcp',{method:'POST',origin:null,data:{jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'probe',version:'1'}}},extra:{Authorization:'Bearer '+access_token}});
+    need(init.status===200 && JSON.parse(init.body).result.serverInfo.name==='alumni-galilei','initialize with a token failed'); guarded(init);
+    const list = await http('/mcp',{method:'POST',origin:null,data:{jsonrpc:'2.0',id:2,method:'tools/list'},extra:{Authorization:'Bearer '+access_token}});
+    assert.deepEqual(JSON.parse(list.body).result.tools.map(t=>t.name),['regolamento','come_iscriversi','il_mio_profilo','modifica_profilo','cerca_persone']);
+    const rules = await mcpCall('regolamento',{},access_token); need(rules.status===200,'regolamento with a token failed'); denyBody(rules);
     const search = await mcpCall('cerca_persone',{testo:'Fixture'},access_token); guarded(search);
     need(search.body.includes(names.card),'visible card not found');
     absent(search.body,[cardEmail,...hiddenContacts,emails.card,emails.adult,names.minor,emails.minor,names.pending,meta,wa,signKey,hmacKey]);

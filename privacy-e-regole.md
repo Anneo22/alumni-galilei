@@ -13,7 +13,7 @@ Testi pubblicati sul sito (pagine Privacy, Cookie, Regolamento, Segnalazioni), g
 - *Aggiornamenti facoltativi.* Se lo scegli, usiamo la tua email per mandarti notizie e inviti sulle iniziative dell'associazione.
 - *Segnalazioni e messaggi.* Se ci scrivi o usi il modulo delle segnalazioni, usiamo quello che ci mandi per rispondere, tutelare le persone coinvolte e far rispettare le regole. La segnalazione può essere anonima.
 - *Area riservata.* Se la tua richiesta è approvata, conserviamo in un database Cloudflare D1 situato nell'Unione europea (giurisdizione UE) nome, ruolo, maggiore età verificata, anno, sezione, email e il profilo facoltativo, per farti entrare nell'area riservata. Per l'accesso conserviamo solo quello che serve a riconoscerti: la parte pubblica della tua chiave d'accesso (passkey), oppure la tua password in forma cifrata e non recuperabile, i codici tecnici di sessione e di invito solo in forma di impronta crittografica (hash, non recuperabili in chiaro) e l'elenco delle sessioni attive (data e tipo di browser/dispositivo, senza indirizzo IP) così puoi chiuderle subito dalle Impostazioni. Prima di aggiungere o cambiare la password chiediamo una nuova autenticazione. Se entri con Google, Google ci conferma soltanto il tuo indirizzo email. Gli altri iscritti maggiorenni vedono la tua scheda (nome, diploma o stato studente, sezione, attività, città, università, come puoi aiutare, interessi) solo se scegli di mostrarla dal Profilo, e vedono solo i recapiti che attivi esplicitamente: possono allora scriverti direttamente. Se una scheda non mostra recapiti non ha azioni di contatto e non sono previste presentazioni mediate dai fondatori. L'email con cui ti sei iscritto non è mai visibile, se non la aggiungi tu come recapito. Gli iscritti minorenni non compaiono nella directory, non vedono le schede e non possono mostrare recapiti; al compimento dei 18 anni possono chiedere la verifica della maggiore età dalle Impostazioni.
-- *Assistenti AI, facoltativo e solo per iscritti maggiorenni.* Puoi collegare al tuo account un assistente AI, per esempio Claude (Anthropic) o ChatGPT (OpenAI), dopo aver letto una pagina di consenso sul sito. Quando glielo chiedi in chat, l'assistente può leggere e modificare il tuo profilo facoltativo (di cosa ti occupi, città, università, tag su cui puoi aiutare e interessi; recapiti e visibilità della scheda si cambiano solo sul sito) e cercare tra gli altri iscritti maggiorenni che hanno la scheda visibile e l'opzione «Trovabile dagli assistenti AI» attiva. Per ogni persona trovata riceve nome, tag, città, settore, università e il link alla scheda sul sito, al massimo 10 persone per ricerca: mai email, numeri di telefono o altri recapiti, mai iscritti minorenni. Per gestire il collegamento conserviamo l'elenco degli assistenti collegati (nome dell'assistente, data del collegamento e dell'ultimo uso), i codici di accesso solo come impronta crittografica (hash) e, per ogni uso, una riga di registro con chi, quale funzione, quanti risultati e quando, più al massimo 100 caratteri della richiesta. Le istruzioni per collegare un assistente sono nella pagina «Usa Alumni Galilei dal tuo assistente AI».
+- *Assistenti AI, facoltativo e solo per iscritti maggiorenni.* Puoi collegare al tuo account un assistente AI, per esempio Claude (Anthropic) o ChatGPT (OpenAI), dopo aver letto una pagina di consenso sul sito. Quando glielo chiedi in chat, l'assistente può leggere e modificare il tuo profilo facoltativo (di cosa ti occupi, città, università, tag su cui puoi aiutare e interessi; recapiti e visibilità della scheda si cambiano solo sul sito) e cercare tra gli altri iscritti maggiorenni che hanno la scheda visibile e l'opzione «Trovabile dagli assistenti AI» attiva. Per ogni persona trovata riceve nome, tag, interessi, città, settore, università e il link alla scheda sul sito, al massimo 10 persone per ricerca: mai email, numeri di telefono o altri recapiti, mai iscritti minorenni. Per gestire il collegamento conserviamo l'elenco degli assistenti collegati (nome dell'assistente, data del collegamento e dell'ultimo uso), i codici di accesso solo come impronta crittografica (hash) e, per ogni uso, una riga di registro con chi, quale funzione, quanti risultati e quando, più al massimo 100 caratteri della richiesta. Le istruzioni per collegare un assistente sono nella pagina «Usa Alumni Galilei dal tuo assistente AI».
 - *Candidature.* Se usi Collabora nell'area riservata o ci scrivi per aiutare a costruire l'associazione, usiamo nome, email e messaggio per conoscerti e risponderti.
 - *Dati tecnici.* Il sito non registra le visite e non tiene log. Per proteggere il modulo dagli abusi, Cloudflare conta per un minuto le richieste che arrivano da uno stesso indirizzo IP, senza conservarlo e senza che noi lo vediamo. Come ogni servizio di rete, Cloudflare tratta l'indirizzo IP per consegnare le pagine e difenderle dagli attacchi, secondo la propria informativa.
 
@@ -67,7 +67,7 @@ Hai almeno 14 anni e frequenti il Galilei? Puoi chiedere di far parte della rete
 
 Le pagine pubbliche del sito non usano cookie, né nostri né di altri, e il sito non usa strumenti di statistica, pubblicità o tracciamento. Per questo non ti chiediamo il consenso ai cookie.
 
-Solo quando entri nell'area riservata il sito salva due cookie tecnici: «ag_s» (HttpOnly), che ti tiene connesso, e «ag_in», che non contiene dati personali e serve solo a mostrare «La tua area» al posto di «Accedi» sulle pagine pubbliche. Durano al massimo 30 giorni, si cancellano quando premi «Esci» e sono strettamente necessari per il servizio che chiedi, quindi non richiedono consenso. Il servizio di accesso Google non viene caricato automaticamente: nelle pagine di accesso e di conferma dell'identità, viene caricato solo quando scegli «Accedi con Google». Google può usare cookie propri secondo la sua informativa; se non lo scegli, puoi usare la chiave d'accesso o la password.
+Solo quando entri nell'area riservata il sito salva due cookie tecnici: «ag_s» (HttpOnly), che ti tiene connesso, e «ag_in», che non contiene dati personali e serve solo a mostrare «La tua area» al posto di «Accedi» sulle pagine pubbliche. Durano al massimo 30 giorni, si cancellano quando premi «Esci» e sono strettamente necessari per il servizio che chiedi, quindi non richiedono consenso. Il servizio di accesso di Google viene caricato solo dove serve per entrare o confermare chi sei: nella pagina Accedi, nella dashboard dei fondatori e nelle pagine di conferma dell'identità (nelle Impostazioni, quando apri «Esci dalla rete» o se non hai una password). Non viene caricato sulle altre pagine del sito. Google può impostare cookie propri, tecnici e legati solo all'accesso, secondo la sua informativa; se non vuoi usarlo, puoi entrare con la chiave d'accesso o con la password.
 
 Nelle pagine pubbliche il sito salva nella memoria del tuo browser una sola voce, «alumni-theme», e solo se scegli tu il tema chiaro o scuro con l'apposito pulsante. Nell'area riservata si aggiunge «ag-tu», che ricorda solo se hai già visto l'animazione iniziale e sparisce quando chiudi la scheda; nella Dashboard fondatori il browser ricorda l'ordine dei riquadri. Nessuna di queste voci contiene dati personali, restano sul tuo dispositivo e non vengono mai inviate a noi. Sono strumenti tecnici, che non richiedono consenso.
 
@@ -113,10 +113,10 @@ Se sei un socio maggiorenne verificato puoi collegare il tuo account Alumni Gali
 
 ### Cosa può fare l'assistente
 
-- Leggere il regolamento e spiegare come ci si iscrive, anche senza collegare l'account.
-- Leggere il tuo profilo: di cosa ti occupi, città, università, i tag su cui puoi dare una mano e se la tua scheda è visibile.
+- Leggere il tuo profilo: di cosa ti occupi, città, università, i tag su cui puoi dare una mano, i tuoi interessi e se la tua scheda è visibile.
 - Modificare questi stessi campi quando glielo chiedi. Recapiti e visibilità della scheda si cambiano solo sul sito.
-- Cercare tra gli iscritti maggiorenni con la scheda visibile e l'opzione «Trovabile dagli assistenti AI» attiva, per tag, settore, città, università o parole libere. Per ognuno vede nome, tag, città, settore, università e il link alla scheda sul sito, al massimo 10 persone per volta.
+- Cercare tra gli iscritti maggiorenni con la scheda visibile e l'opzione «Trovabile dagli assistenti AI» attiva, per tag, settore, città, università o parole libere. Per ognuno vede nome, tag, interessi, città, settore, università e il link alla scheda sul sito, al massimo 10 persone per volta.
+- Leggere il regolamento e spiegare come ci si iscrive.
 - Dove l'assistente lo permette, mostrare i risultati come schede con il pulsante «Apri sul sito».
 
 ### Cosa non può fare
@@ -129,21 +129,22 @@ Se sei un socio maggiorenne verificato puoi collegare il tuo account Alumni Gali
 
 Secondo la documentazione di Anthropic, controllata il 4 dicembre 2026, i connettori personalizzati si possono aggiungere con i piani Free (un solo connettore personalizzato), Pro, Max, Ultra, Team ed Enterprise. Con Team ed Enterprise il connettore lo aggiunge prima un Owner dell'organizzazione; poi ognuno si collega con il proprio account.
 
-1. Su claude.ai o nell'app desktop apri Customize › Connectors (le voci per personalizzare Claude e i connettori).
-2. Premi «+ Add», poi «Add custom connector».
-3. Incolla `https://alumnigalileipz.org/mcp` e premi «Continue». Non servono altri campi.
-4. Alla prima richiesta che riguarda il tuo account Claude mostra «Connect»: si apre il sito, accedi come sempre e premi «Consenti».
+1. Su claude.ai o nell'app desktop apri Settings › Connectors (in alcune versioni si chiama Plugins o Customize › Connectors).
+2. Premi «Add», poi «Add custom connector».
+3. Incolla `https://alumnigalileipz.org/mcp` e premi «Add». Claude riconosce da solo che serve l'accesso: lascia le opzioni come sono.
+4. Premi «Connect»: si apre il nostro sito, accedi come sempre e premi «Consenti». Il collegamento compare in Impostazioni › Assistenti collegati.
 
-Una volta aggiunto, il connettore funziona anche nell'app di Claude sul telefono. Da Claude Code basta il comando `claude mcp add --transport http alumni-galilei https://alumnigalileipz.org/mcp`.
+Il pulsante «Apri in Claude» apre una chat con il prompt già scritto: Claude può mostrare un avviso di cautela, è normale per i prompt precompilati. Una volta aggiunto, il connettore funziona anche nell'app di Claude sul telefono. Da Claude Code basta il comando `claude mcp add --transport http alumni-galilei https://alumnigalileipz.org/mcp`.
 
 ### Con ChatGPT
 
 Secondo la documentazione di OpenAI, controllata il 4 dicembre 2026, un server MCP personalizzato si aggiunge solo da ChatGPT sul web: con i piani Business ed Enterprise/Edu, dove lo crea un amministratore dell'area di lavoro (con Enterprise/Edu anche chi ha il permesso), tutte le funzioni sono disponibili; con il piano Pro solo la lettura, quindi la modifica del profilo non funziona. Per i piani Free, Go e Plus OpenAI non documenta questa possibilità.
 
 1. Su chatgpt.com apri Plugins, premi «+» e scegli «Add custom MCP server».
-2. Incolla `https://alumnigalileipz.org/mcp` come indirizzo e scegli OAuth come autenticazione.
-3. Premi «Scan Tools»: si apre il sito, accedi come sempre e premi «Consenti».
-4. Installa il plugin, apri una nuova chat, scrivi @ e scegli Alumni Galilei.
+2. Scrivi un nome, per esempio Alumni Galilei, e sotto «Connection» incolla `https://alumnigalileipz.org/mcp`.
+3. Come autenticazione scegli OAuth e lascia le altre opzioni come sono.
+4. Premi «I understand and want to continue» e poi «Create as a plugin». Quando ChatGPT lo chiede si apre il nostro sito: accedi come sempre e premi «Consenti».
+5. Installa il plugin, apri una nuova chat, scrivi @ e scegli Alumni Galilei.
 
 ### Altri programmi
 

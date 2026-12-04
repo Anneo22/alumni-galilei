@@ -2720,7 +2720,10 @@ await t(() => {
   assert.match(card, /data-agent-copy="prompt"/); assert.match(card, /data-agent-copy="mcp"/);
   assert.match(card, /<code id="agent-mcp">https:\/\/alumnigalileipz\.org\/mcp<\/code>/);
   assert.match(card, /<a href="\/assistenti">/);
-  assert.match(card, /riservato ai soci maggiorenni verificati\. Regolamento e iscrizione funzionano per tutti/);
+  // r23: every /mcp request needs sign-in, so the card no longer promises anonymous use; Claude's prefill caution is explained.
+  assert.match(card, /riservato ai soci maggiorenni verificati\. Regolamento e iscrizione sono sul sito/);
+  assert.doesNotMatch(card, /senza account/);
+  assert.match(card, /<\/div><p class="agent-hint">Con il prompt già scritto, Claude può mostrare un avviso di cautela: è normale\.<\/p>/);
   assert.match(card, /class="agent-st"[^>]*role="status"/);
   // The homepage is static: it must carry the same card and CSS, the section before the footer, the copy script and the footer link.
   const home = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');

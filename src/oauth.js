@@ -3,6 +3,7 @@
 //   GET  /.well-known/oauth-protected-resource[/mcp]   RFC 9728: the resource (/mcp) and its authorisation server
 //   GET  /.well-known/oauth-authorization-server        RFC 8414 metadata
 //   POST /oauth/register                                RFC 7591 dynamic client registration (public clients, PKCE only)
+//   (no endpoint)                                       Client ID Metadata Documents: an https client_id is fetched at /oauth/authorize
 //   GET  /oauth/authorize                               sign-in with the site's own login, then the consent page in Italian
 //   POST /oauth/consenso                                the consent decision (same-origin JSON, session cookie)
 //   POST /oauth/token                                   authorization_code (S256 PKCE) and rotating refresh_token
@@ -12,7 +13,9 @@
 // leaving the network, a founder's revocation (both delete the member, cascading grants and tokens) or a
 // disconnect from Impostazioni › Assistenti collegati stops access at once. Codes and tokens are stored hashed.
 // Redirects are limited to the hosted callbacks of Claude, ChatGPT and VS Code, and to loopback addresses
-// (desktop clients, Claude Code, the MCP Inspector): a registration naming any other site is refused.
+// (desktop clients, Claude Code, the MCP Inspector): a registration or a metadata document naming any other site is refused.
+// Clients identify themselves either with a Client ID Metadata Document (CIMD: the client_id is an https URL that we
+// fetch, the default of Claude and ChatGPT when the metadata advertises it) or with dynamic registration (DCR, agc_ ids).
 import * as area from './area.js';
 import * as store from './store.js';
 
@@ -111,6 +114,7 @@ export function authorizationServer(env, url) {
     response_modes_supported: ['query'],
     grant_types_supported: ['authorization_code', 'refresh_token'],
     token_endpoint_auth_methods_supported: ['none'],
+    client_id_metadata_document_supported: true,
     revocation_endpoint_auth_methods_supported: ['none'],
     code_challenge_methods_supported: ['S256'],
     authorization_response_iss_parameter_supported: true,
@@ -120,14 +124,108 @@ export function authorizationServer(env, url) {
   };
 }
 
+// ---- Client ID Metadata Documents (draft-ietf-oauth-client-id-metadata-document) ----
+// The client_id is an https URL; its JSON document lists the client's name and redirect URIs. We fetch it at
+// /oauth/authorize with a size and time limit, never follow redirects, keep only redirect URIs that pass our own
+// allowlist, and cache it in memory. The consent stores a copy in oauth_clients (the FK of codes and grants), which
+// the token endpoint reads without fetching and which stands in if a later fetch fails.
+export const CIMD = {maxBytes: 5120, timeoutMs: 3000, minTtl: 300, defaultTtl: 3600, maxTtl: 86400, maxEntries: 200};
+const cimdCache = new Map();
+const IP_HOST = /^(\d{1,3}(\.\d{1,3}){3}|\[.*\])$/;
+export function isCimdId(raw) {
+  if (typeof raw !== 'string' || raw.length > 300 || /[\s\\]/.test(raw)) return false;
+  let u;
+  try { u = new URL(raw); } catch { return false; }
+  const host = u.hostname;
+  return u.protocol === 'https:' && u.href === raw && !u.port && !u.username && !u.password && !u.search && !u.hash && u.pathname.length > 1 &&
+    host.includes('.') && !IP_HOST.test(host) && !/(^|\.)(localhost|local|internal|invalid|test|example)$/.test(host);
+}
+const cleanName = (s, fallback) => String(s ?? '').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, 60) || fallback;
+function ttlOf(res) {
+  const cc = res.headers.get('Cache-Control') || '';
+  if (/no-store|no-cache/i.test(cc)) return CIMD.minTtl;
+  const m = /max-age=(\d+)/i.exec(cc);
+  return Math.min(CIMD.maxTtl, Math.max(CIMD.minTtl, m ? Number(m[1]) : CIMD.defaultTtl));
+}
+// Reads at most CIMD.maxBytes; null if the body is larger.
+async function readLimited(res) {
+  const declared = Number(res.headers.get('Content-Length') || 0);
+  if (declared > CIMD.maxBytes || !res.body) { try { await res.body?.cancel(); } catch {} return declared > CIMD.maxBytes ? null : ''; }
+  const reader = res.body.getReader(), parts = [];
+  let size = 0;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > CIMD.maxBytes) { try { await reader.cancel(); } catch {} return null; }
+    parts.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { all.set(p, at); at += p.byteLength; }
+  return new TextDecoder().decode(all);
+}
+// Validates a fetched document. Returns the client or null.
+export function cimdClient(url, doc) {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc) || doc.client_id !== url) return null;
+  const uris = doc.redirect_uris;
+  if (!Array.isArray(uris) || !uris.length || uris.length > 10 || uris.some(u => typeof u !== 'string')) return null;
+  const allowed = uris.filter(u => redirectInfo(u));
+  if (!allowed.length) return null;
+  // We only run public clients (PKCE, no secret): the document must allow «none» (ChatGPT lists it among several).
+  const methods = Array.isArray(doc.token_endpoint_auth_methods_supported) ? doc.token_endpoint_auth_methods_supported : [doc.token_endpoint_auth_method ?? 'none'];
+  if (!methods.includes('none')) return null;
+  const host = new URL(url).hostname;
+  return {id: url, name: cleanName(doc.client_name, host), redirectUris: allowed, cimd: true, host};
+}
+async function fetchCimd(url) {
+  const ctrl = new AbortController();
+  let timer;
+  const late = new Promise(resolve => { timer = setTimeout(() => { ctrl.abort(); resolve({late: true}); }, CIMD.timeoutMs); });
+  const work = (async () => {
+    const res = await globalThis.fetch(url, {method: 'GET', redirect: 'manual', signal: ctrl.signal, headers: {Accept: 'application/json'}});
+    if (res.status !== 200) { try { await res.body?.cancel(); } catch {} return {}; }
+    const text = await readLimited(res);
+    if (text === null) return {};
+    let doc;
+    try { doc = JSON.parse(text); } catch { return {}; }
+    return {client: cimdClient(url, doc), ttl: ttlOf(res)};
+  })().catch(() => ({}));
+  try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }
+}
+async function resolveCimd(env, url) {
+  const hit = cimdCache.get(url);
+  if (hit && hit.until > Date.now()) return hit.client;
+  const got = await fetchCimd(url);
+  if (got.client) {
+    if (cimdCache.size >= CIMD.maxEntries) cimdCache.clear();
+    cimdCache.set(url, {client: got.client, until: Date.now() + got.ttl * 1000});
+    return got.client;
+  }
+  return storedClient(env, url);  // stale copy from an earlier consent, if any
+}
+export const clearCimdCache = () => cimdCache.clear();
+// The consent keeps the client row the codes and grants point to.
+const saveCimd = (env, client, t) => env.DB.prepare(
+  `INSERT INTO oauth_clients (client_id, name, redirect_uris, created, last_used) VALUES (?, ?, ?, ?, ?)
+   ON CONFLICT(client_id) DO UPDATE SET name = excluded.name, redirect_uris = excluded.redirect_uris, last_used = excluded.last_used`
+).bind(client.id, client.name, JSON.stringify(client.redirectUris), t, t);
+
 // ---- store ----
-export async function getClient(env, clientId) {
-  if (typeof clientId !== 'string' || !/^agc_[A-Za-z0-9_-]{20,60}$/.test(clientId)) return null;
+async function storedClient(env, clientId) {
   const row = await env.DB.prepare('SELECT client_id, name, redirect_uris FROM oauth_clients WHERE client_id = ?').bind(clientId).first();
   if (!row) return null;
   let uris = [];
   try { uris = JSON.parse(row.redirect_uris); } catch {}
-  return {id: row.client_id, name: row.name, redirectUris: Array.isArray(uris) ? uris : []};
+  const cimd = isCimdId(row.client_id);
+  return {id: row.client_id, name: row.name, redirectUris: Array.isArray(uris) ? uris : [], cimd, host: cimd ? new URL(row.client_id).hostname : ''};
+}
+// DCR ids from the table; CIMD URLs fetched (authorize) or read from the consent's copy (token endpoint: fetch false).
+export async function getClient(env, clientId, {fetch = true} = {}) {
+  if (typeof clientId !== 'string') return null;
+  if (/^agc_[A-Za-z0-9_-]{20,60}$/.test(clientId)) return storedClient(env, clientId);
+  if (isCimdId(clientId)) return fetch ? resolveCimd(env, clientId) : storedClient(env, clientId);
+  return null;
 }
 
 export async function listGrants(env, memberId) {
@@ -218,7 +316,9 @@ async function rateOk(request, limiter, prefix) {
 // Returns {fatal} (show a page, never redirect), {redirectError} (send the error back to the client), or {req}.
 async function checkAuthorizeParams(env, url, p) {
   const client = await getClient(env, p.client_id);
-  if (!client) return {fatal: 'Questo assistente non è registrato o la registrazione è scaduta. Ricollegalo dall’assistente.'};
+  if (!client) return {fatal: isCimdId(p.client_id)
+    ? 'Non riusciamo a riconoscere questo assistente: i suoi dati non sono leggibili o indicano un indirizzo di ritorno non ammesso. Riprova tra poco dall’assistente.'
+    : 'Questo assistente non è registrato o la registrazione è scaduta. Ricollegalo dall’assistente.'};
   const redirectUri = typeof p.redirect_uri === 'string' && p.redirect_uri ? p.redirect_uri : (client.redirectUris.length === 1 ? client.redirectUris[0] : '');
   const info = redirectInfo(redirectUri);
   if (!info || !client.redirectUris.some(r => redirectMatches(r, redirectUri))) return {fatal: 'L’indirizzo di ritorno dell’assistente non corrisponde a quello registrato.'};
@@ -247,8 +347,11 @@ export function backUrl(env, url, {redirectUri, state, code, error, description}
 const ASK = ['client_id', 'redirect_uri', 'response_type', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource'];
 const pick = src => Object.fromEntries(ASK.filter(k => typeof src[k] === 'string').map(k => [k, src[k].slice(0, 600)]));
 
+// Hosted callbacks name the assistant that receives the code. For a program on the computer, a CIMD client is named
+// by the host of its client_id (the document's own name is self-asserted), a DCR client by the name it registered.
 export function assistantLabel(req) {
-  return req.info.loopback ? `${req.client.name} (programma sul tuo computer)` : req.info.name;
+  if (!req.info.loopback) return req.info.name;
+  return `${req.client.cimd ? req.client.host : req.client.name} (programma sul tuo computer)`;
 }
 
 async function authorize(request, env, url) {
@@ -281,8 +384,11 @@ async function decide(request, env, url) {
     return area.json({ok: true, redirect: backUrl(env, url, {redirectUri: req.redirectUri, state: req.state, error: 'access_denied'})});
   }
   const code = randomToken();
-  await env.DB.prepare('INSERT INTO oauth_codes (code_hash, client_id, member_id, redirect_uri, challenge, scope, resource, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(await store.sha256Hex(code), req.client.id, info.me.id, req.redirectUri, req.challenge, SCOPE, req.resource, now() + CODE_TTL).run();
+  await env.DB.batch([
+    ...(req.client.cimd ? [saveCimd(env, req.client, now())] : []),
+    env.DB.prepare('INSERT INTO oauth_codes (code_hash, client_id, member_id, redirect_uri, challenge, scope, resource, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(await store.sha256Hex(code), req.client.id, info.me.id, req.redirectUri, req.challenge, SCOPE, req.resource, now() + CODE_TTL),
+  ]);
   return area.json({ok: true, redirect: backUrl(env, url, {redirectUri: req.redirectUri, state: req.state, code})});
 }
 
@@ -304,7 +410,7 @@ async function token(request, env, url) {
   const d = await readBody(request);
   if (!d || typeof d !== 'object') return oerror('invalid_request', 'Form body required');
   const clientId = clientIdOf(request, d);
-  const client = await getClient(env, clientId);
+  const client = await getClient(env, clientId, {fetch: false});
   if (!client) return oerror('invalid_client', 'Unknown client', 401);
   const t = now();
   if (d.grant_type === 'authorization_code') {
@@ -362,7 +468,7 @@ function errorPage(title, text, status) {
 
 function minorPage(env, url, req) {
   const back = backUrl(env, url, {redirectUri: req.redirectUri, state: req.state, error: 'access_denied', description: 'Riservato ai soci maggiorenni verificati'});
-  return area.shell('Riservato ai maggiorenni', {main: `<h1>Riservato ai maggiorenni</h1><div class="box"><p>Collegare un assistente AI al tuo account è possibile solo per i soci maggiorenni verificati. Puoi continuare a usare l’area riservata come sempre; il regolamento e le informazioni pubbliche restano consultabili anche dall’assistente senza collegare l’account.</p><a class="b wide" href="${esc(back)}" rel="noreferrer">Torna all’assistente</a></div>`},
+  return area.shell('Riservato ai maggiorenni', {main: `<h1>Riservato ai maggiorenni</h1><div class="box"><p>Collegare un assistente AI al tuo account è possibile solo per i soci maggiorenni verificati. Puoi continuare a usare l’area riservata come sempre; il regolamento e come ci si iscrive restano sul sito.</p><a class="b wide" href="${esc(back)}" rel="noreferrer">Torna all’assistente</a></div>`},
     {door: true, referrer: 'no-referrer'});
 }
 
@@ -373,9 +479,9 @@ function consentPage(me, req, params) {
   const main = `<div class="consent"><h1>Collega ${esc(name)}</h1><p class="as">Hai effettuato l’accesso come <strong>${esc(me.v.nome)}</strong>. Non sei tu? <a href="/esci">Esci</a>.</p>
 <div class="box"><p style="margin:0;color:var(--i)"><strong>${esc(name)}</strong> chiede di usare il tuo account Alumni Galilei. Se consenti, quando glielo chiedi in chat potrà:</p>
 <ul class="can">
-<li><strong>Leggere il tuo profilo</strong><span>Di cosa ti occupi, città, università e i tag su cui puoi dare una mano, più se la tua scheda è visibile.</span></li>
-<li><strong>Modificare questi stessi campi</strong><span>Solo quelli elencati qui sopra. Recapiti e visibilità della scheda si cambiano solo sul sito.</span></li>
-<li><strong>Cercare altri iscritti maggiorenni</strong><span>Tra chi ha la scheda visibile e non ha escluso gli assistenti: nome, tag, città, settore, università e il link alla scheda sul sito. Al massimo 10 risultati per volta.</span></li>
+<li><strong>Leggere il tuo profilo</strong><span>Di cosa ti occupi, città, università, i tag su cui puoi dare una mano e i tuoi interessi, più se la tua scheda è visibile e trovabile dagli assistenti.</span></li>
+<li><strong>Modificare questi stessi campi</strong><span>Di cosa ti occupi, città, università, tag e interessi. Recapiti e visibilità della scheda si cambiano solo sul sito.</span></li>
+<li><strong>Cercare altri iscritti maggiorenni</strong><span>Tra chi ha la scheda visibile e non ha escluso gli assistenti: nome, tag, interessi, città, settore, università e il link alla scheda sul sito. Al massimo 10 risultati per volta.</span></li>
 <li><strong>Leggere le informazioni pubbliche</strong><span>Il regolamento e come ci si iscrive.</span></li>
 </ul>
 <p class="never">Mai email, numeri di telefono o altri recapiti, tuoi o degli altri. Le richieste e le risposte passano da ${esc(provider)}, secondo le impostazioni del tuo account con loro. Puoi scollegare l’assistente quando vuoi da Impostazioni › Assistenti collegati.</p>

@@ -43,6 +43,16 @@ const step = async (eng, name, run) => {
   catch (e) { failed++; rows.push([eng, name, 'FAIL', String(e.message || e).split('\n')[0].slice(0, 140), Date.now() - t0]); throw e; }
 };
 const need = (ok, msg) => { if (!ok) throw new Error(msg); };
+// The founders' identity bar: collapsed to one line while a confirmation is fresh; otherwise the password, behind
+// «Usa la password» when Google is offered first.
+const confirmIdentity = async (p, pw) => {
+  if (await p.locator('#founder-reauth.confirmed').count() === 0) {
+    const show = p.locator('#founder-ra-pw-show');
+    if (await show.isVisible()) await show.click();
+    await p.fill('#founder-ra-pw', pw); await p.click('#founder-ra-pw-form button');
+  }
+  await p.waitForFunction(() => /confermata/i.test(document.getElementById('st-reauth').textContent));
+};
 const shot = async (p, eng, name) => { if (shots) { fs.mkdirSync(shots, {recursive: true}); await p.screenshot({path: path.join(shots, `journey-${eng}-${name}.png`), fullPage: false}); } };
 
 async function context(b, eng, cookie) {
@@ -161,8 +171,7 @@ async function approve(founderPage, eng, who, eta) {
   const id = (await row.getAttribute('id')).slice('req-row-'.length);
   if (!who.minor) need((await row.textContent()).includes(`Può aiutare su: ${who.tags.join(', ')}`), 'tags not shown on the request');
   if (eta === 'adulto') {  // fresh identity check with the founder's password, from the bar at the top
-    await p.fill('#founder-ra-pw', who.founderPw); await p.click('#founder-ra-pw-form button');
-    await p.waitForFunction(() => /confermata/i.test(document.getElementById('st-reauth').textContent));
+    await confirmIdentity(p, who.founderPw);
   }
   await p.check(`#req-eta-${eta}-${id}`);
   await p.click(`#req-approve-${id}`);
@@ -208,8 +217,7 @@ async function activate(b, eng, link) {
     try {
       await step(eng, 'Founder sets the WhatsApp community URL', async () => {
         await F.p.goto(U + '/fondatori', {waitUntil: 'networkidle'});
-        await F.p.fill('#founder-ra-pw', founderPw); await F.p.click('#founder-ra-pw-form button');
-        await F.p.waitForFunction(() => /confermata/i.test(document.getElementById('st-reauth').textContent));
+        await confirmIdentity(F.p, founderPw);
         const r = await F.p.evaluate(async url => (await fetch('/api/fondatori/whatsapp', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({url})})).json(), WA);
         need(r.ok && r.url === WA, JSON.stringify(r));
         return WA.replace(/[^/]+$/, '…');
@@ -280,8 +288,7 @@ async function activate(b, eng, link) {
       const applicant = {nome: `Alumna Due Testimoni ${tag}`, email: `journey-peer-${tag}${eng[0]}@example.com`, anno: new Date().getFullYear() - 5};
       await step(eng, 'Founder enables a second witness', async () => {
         await F.p.goto(U + '/fondatori', {waitUntil: 'networkidle'});
-        await F.p.fill('#founder-ra-pw', founderPw); await F.p.click('#founder-ra-pw-form button');
-        await F.p.waitForFunction(() => /confermata/i.test(document.getElementById('st-reauth').textContent));
+        await confirmIdentity(F.p, founderPw);
         const expanded = F.p.locator('#exp-iscritti');
         if (await expanded.getAttribute('aria-expanded') === 'false') await expanded.click();
         const toggle = F.p.locator(`[data-witness-toggle="${witness.id}"]`);

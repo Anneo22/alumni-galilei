@@ -7,7 +7,7 @@
 export const MCP_URL = 'https://alumnigalileipz.org/mcp';
 
 // What the person pastes into their assistant. Names the five tools so the assistant knows what to call.
-export const AGENT_PROMPT = `Aiutami con Alumni Galilei · Potenza, la rete di ex studenti e studenti del Liceo Galilei di Potenza. Usa il server MCP remoto ${MCP_URL} (HTTP). Per le regole e per sapere come iscrivermi usa regolamento e come_iscriversi. Se sono un socio maggiorenne verificato e ho collegato il mio account: con cerca_persone trova chi nella rete può aiutarmi su quello che ti chiedo e dimmi perché; con il_mio_profilo leggi il mio profilo e con modifica_profilo aggiornalo, ma prima mostrami cosa cambi e aspetta la mia conferma. Non chiedere né cercare recapiti: per scrivere a qualcuno apro la sua scheda sul sito.`;
+export const AGENT_PROMPT = `Aiutami con Alumni Galilei · Potenza, la rete di ex studenti e studenti del Liceo Galilei di Potenza. Usa il connettore Alumni Galilei, cioè il server MCP remoto ${MCP_URL}; se non è ancora collegato, dimmi di aggiungerlo tra i connettori e di accedere con il mio account. Con cerca_persone trova chi nella rete può aiutarmi su quello che ti chiedo e dimmi perché; con il_mio_profilo leggi il mio profilo e con modifica_profilo aggiornalo, ma prima mostrami cosa cambi e aspetta la mia conferma. Per le regole e l’iscrizione usa regolamento e come_iscriversi. Non chiedere né cercare recapiti: per scrivere a qualcuno apro la sua scheda sul sito.`;
 
 // Unchanged Simple Icons paths (CC0), the same marks Borgo uses:
 // https://github.com/simple-icons/simple-icons/blob/14.15.0/icons/openai.svg
@@ -27,16 +27,17 @@ export const AGENT_INTRO = 'Usa Alumni Galilei da Claude, ChatGPT o un altro ass
 // The card itself; `extra` adds links after «Guida passo passo» (in the area: «Assistenti collegati»).
 export function agentCard({extra = ''} = {}) {
   return `<div class="agent-card">` +
-    `<p class="agent-lead">Aggiungi l’indirizzo MCP tra i connettori del tuo assistente, poi parti da questo prompt.</p>` +
+    `<p class="agent-lead">Aggiungi l’indirizzo MCP tra i connettori del tuo assistente e accedi con il tuo account, poi parti da questo prompt.</p>` +
     `<details class="agent-prompt-box"><summary>Leggi il prompt</summary><p class="agent-prompt" id="agent-prompt">${AGENT_PROMPT}</p></details>` +
     `<div class="agent-acts">` +
     `<a class="agent-btn" href="${CHATGPT_HREF}" target="_blank" rel="noopener noreferrer">${OPENAI_MARK}<span>Apri in ChatGPT</span></a>` +
     `<a class="agent-btn" href="${CLAUDE_HREF}" target="_blank" rel="noopener noreferrer">${CLAUDE_MARK}<span>Apri in Claude</span></a>` +
     `<button class="agent-btn" type="button" data-agent-copy="prompt">${COPY_ICO}<span>Copia il prompt</span></button>` +
     `<button class="agent-btn" type="button" data-agent-copy="mcp">${COPY_ICO}<span>Copia l’indirizzo MCP</span></button>` +
-    `</div><p class="agent-st" id="agent-st" role="status" aria-live="polite"></p>` +
+    `</div><p class="agent-hint">Con il prompt già scritto, Claude può mostrare un avviso di cautela: è normale.</p>` +
+    `<p class="agent-st" id="agent-st" role="status" aria-live="polite"></p>` +
     `<p class="agent-conn"><span>Indirizzo MCP</span><code id="agent-mcp">${MCP_URL}</code></p>` +
-    `<p class="agent-note">Collegare il proprio account è riservato ai soci maggiorenni verificati. Regolamento e iscrizione funzionano per tutti, senza account.</p>` +
+    `<p class="agent-note">Il collegamento è riservato ai soci maggiorenni verificati. Regolamento e iscrizione sono sul sito, aperti a tutti.</p>` +
     `<p class="agent-links"><a href="/assistenti">${LINK_ICO}<span>Guida passo passo</span></a>${extra}</p>` +
     `</div>`;
 }
@@ -50,7 +51,8 @@ export const AGENT_CSS = `.agent-card{--ag-i:var(--ink,var(--i));--ag-q:var(--qu
 .agent-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:6px}
 .agent-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:46px;padding:0 12px;border:1px solid var(--ag-r);border-radius:6px;background:var(--ag-p);color:var(--ag-i);font:600 .9375rem/1.2 Commissioner,system-ui,sans-serif;text-decoration:none;text-align:center;cursor:pointer;min-width:0}
 .agent-btn:hover{border-color:var(--ag-a);background:color-mix(in srgb,var(--ag-a) 8%,var(--ag-c))}.agent-btn svg{width:18px;height:18px;flex:none;display:block}.agent-btn span{min-width:0}
-.agent-st{min-height:1.4em;margin-top:8px!important;font:500 .875rem/1.4 Commissioner,system-ui,sans-serif;color:var(--ag-i)}
+.agent-hint{margin-top:8px!important;font:500 .8125rem/1.45 Commissioner,system-ui,sans-serif;color:var(--ag-q)}
+.agent-st{min-height:1.4em;margin-top:4px!important;font:500 .875rem/1.4 Commissioner,system-ui,sans-serif;color:var(--ag-i)}
 .agent-conn{display:grid;gap:6px;margin-top:2px!important;padding-top:14px;border-top:1px solid var(--ag-r)}.agent-conn span{font:600 .8125rem/1.3 Commissioner,system-ui,sans-serif;color:var(--ag-q)}
 .agent-conn code{display:block;padding:9px 12px;background:var(--ag-p);border:1px solid var(--ag-r);border-radius:6px;font:500 .9375rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ag-i);overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
 .agent-note{margin-top:14px!important;font:500 .875rem/1.5 Commissioner,system-ui,sans-serif;color:var(--ag-q)}

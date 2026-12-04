@@ -209,7 +209,7 @@ function requestDetails(v) {
   return parts.join(' · ');
 }
 
-export function page({pending, pendingAdult, pendingRecovery, members, outbox, mailSentToday = 0, mailDailyCap = MAIL_DAILY_CAP, mailSentMonth = 0, mailMonthlyCap = MAIL_MONTHLY_CAP, telegram, whatsapp, secrets}, me, env, {WA_TAG = 'WhatsApp', TG_TAG = 'Telegram', freshReauth = false} = {}) {
+export function page({pending, pendingAdult, pendingRecovery, members, outbox, mailSentToday = 0, mailDailyCap = MAIL_DAILY_CAP, mailSentMonth = 0, mailMonthlyCap = MAIL_MONTHLY_CAP, telegram, whatsapp, secrets}, me, env, {WA_TAG = 'WhatsApp', TG_TAG = 'Telegram', freshReauth = false, reauthLeft = freshReauth ? 300000 : 0} = {}) {
   const ex = members.filter(m => m.v.ruolo === 'ex'), st = members.filter(m => m.v.ruolo === 'studente');
   const attivi = members.filter(m => (m.keys && m.keys.length) || m.pw).length, visibili = members.filter(m => m.visibile).length;
   const overdueSecrets = secrets.filter(s => s.overdue).length;
@@ -230,9 +230,22 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
   const hasPasskey = Array.isArray(me.keys) && me.keys.length > 0;
   const hasGoogle = Boolean(env.GOOGLE_CLIENT_ID);
   const hasPw = Boolean(me.pw);
-  const reauthPanel = `<section class="ra-bar${freshReauth ? ' confirmed' : ''}" id="founder-reauth" aria-label="Conferma identità fondatore">` +
-    `<div class="ra-info"><strong>Conferma identità</strong><p class="st" id="st-reauth" role="status">${freshReauth ? 'Identità confermata di recente (valida per 5 minuti).' : 'Richiesta per approvazioni 18+, revoche, bot Telegram, WhatsApp e modifica segreti.'}</p></div>` +
-    `<div class="ra-controls">${hasPasskey ? '<button type="button" class="b ghost sm" id="founder-ra-pk" aria-label="Conferma identità con chiave d’accesso">Chiave d’accesso</button>' : ''}${hasGoogle ? '<div id="founder-ra-g" class="gbtn" style="margin-top:0"></div>' : ''}${hasPw ? '<form id="founder-ra-pw-form" class="ra-pw-form"><label class="sr-only" for="founder-ra-pw">Password attuale</label><input id="founder-ra-pw" type="password" autocomplete="current-password" placeholder="Password attuale" required><button type="submit" class="b ghost sm" id="founder-ra-pw-btn" aria-label="Conferma identità con password">Conferma</button></form>' : ''}</div></section>`;
+  // Google first (its own button, rendered on load), then the passkey; the password sits behind «Usa la password»
+  // unless it is the only way. Once confirmed the bar collapses to one line until the 5 minutes run out.
+  const raUse = 'Serve per approvare i 18+, rimuovere un accesso e modificare Telegram, WhatsApp e segreti; vale 5 minuti.';
+  const raHow = hasGoogle ? `Accedi con Google per confermare che sei tu. ${raUse}`
+    : hasPw ? `Scrivi la tua password per confermare che sei tu. ${raUse}`
+    : hasPasskey ? `Usa la chiave d’accesso per confermare che sei tu. ${raUse}` : `Per confermare serve Google, una chiave d’accesso o una password. ${raUse}`;
+  const raOk = 'Identità confermata: per qualche minuto puoi approvare i 18+, rimuovere un accesso e modificare Telegram, WhatsApp e segreti.';
+  const pwHidden = hasGoogle;
+  const reauthPanel = `<section class="ra-bar${freshReauth ? ' confirmed' : ''}" id="founder-reauth" aria-label="Conferma identità" data-left="${Math.max(0, Math.round(reauthLeft))}">` +
+    `<div class="ra-info"><strong>Conferma la tua identità</strong><p class="st" id="st-reauth" role="status" data-how="${esc(raHow)}">${esc(freshReauth ? raOk : raHow)}</p></div>` +
+    `<div class="ra-controls" id="ra-controls"${freshReauth ? ' hidden' : ''}>` +
+    (hasGoogle ? '<div id="founder-ra-g" class="gbtn"></div>' : '') +
+    (hasPasskey ? '<button type="button" class="b ghost" id="founder-ra-pk" aria-label="Conferma identità con chiave d’accesso">Chiave d’accesso</button>' : '') +
+    (hasPw && pwHidden ? '<button type="button" class="ra-pw-show" id="founder-ra-pw-show" aria-expanded="false" aria-controls="founder-ra-pw-form">Usa la password</button>' : '') +
+    (hasPw ? `<form id="founder-ra-pw-form" class="ra-pw-form"${pwHidden ? ' hidden' : ''}><label class="sr-only" for="founder-ra-pw">Password attuale</label><input id="founder-ra-pw" type="password" autocomplete="current-password" placeholder="Password attuale" required><button type="submit" class="b" id="founder-ra-pw-btn" aria-label="Conferma identità con password">Conferma</button></form>` : '') +
+    `</div></section>`;
 
   // 2. Requests inline (sign-ups + 18+ + recovery)
   const reqRows = pending.length
@@ -280,7 +293,7 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
       `<button type="button" class="b ghost" id="member-mail-${esc(m.id)}" data-member-mail="${esc(m.id)}" data-member-name="${esc(m.v.nome)}" data-member-email="${esc(m.v.email)}" aria-label="Scrivi da info@ a ${esc(m.v.nome)}">Scrivi da info@</button>`,
       `<button type="button" class="b ghost" id="member-nuovo-${esc(m.id)}" data-member-act="nuovo" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Crea nuovo link d’accesso per ${esc(m.v.nome)}">Nuovo link</button>`,
       adult && m.tgJoined ? `<button type="button" class="b ghost" id="member-tg-reset-${esc(m.id)}" data-tg-reset="${esc(m.id)}" aria-label="Consenti nuovo invito Telegram per ${esc(m.v.nome)}">Reset invito Telegram</button>` : '',
-      m.id !== me.id ? `<button type="button" class="b ghost" id="member-revoca-${esc(m.id)}" data-revoca-ask="${esc(m.id)}" aria-label="Togli l’accesso a ${esc(m.v.nome)}">Togli l’accesso</button><span class="rev-confirm" id="rev-confirm-${esc(m.id)}" hidden><button type="button" class="b danger sm" id="member-revoca-ok-${esc(m.id)}" data-member-act="revoca" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Conferma rimozione accesso per ${esc(m.v.nome)}">Conferma rimozione</button><button type="button" class="b ghost sm" id="member-revoca-cancel-${esc(m.id)}" data-revoca-cancel="${esc(m.id)}" aria-label="Annulla rimozione per ${esc(m.v.nome)}">Annulla</button></span>` : '',
+      m.id !== me.id ? `<button type="button" class="b ghost" id="member-revoca-${esc(m.id)}" data-revoca-ask="${esc(m.id)}" aria-label="Rimuovi l’accesso a ${esc(m.v.nome)}">Rimuovi l’accesso</button><span class="rev-confirm" id="rev-confirm-${esc(m.id)}" hidden><button type="button" class="b danger sm" id="member-revoca-ok-${esc(m.id)}" data-member-act="revoca" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Conferma rimozione accesso per ${esc(m.v.nome)}">Conferma rimozione</button><button type="button" class="b ghost sm" id="member-revoca-cancel-${esc(m.id)}" data-revoca-cancel="${esc(m.id)}" aria-label="Annulla rimozione per ${esc(m.v.nome)}">Annulla</button></span>` : '',
     ].filter(Boolean).join('');
     return `<li class="r r-col" id="member-row-${esc(m.id)}" data-q="${esc(qText)}"><div class="r-main"><strong>${esc(m.v.nome)}${m.v.fondatore ? ' <em>fondatore</em>' : ''}</strong><span>${esc(sub)}</span></div><div class="acts">${acts}</div><p class="st" id="st-member-${esc(m.id)}" role="status"></p><div class="draft-out" id="mail-member-${esc(m.id)}" hidden></div><div class="draft-out" id="draft-member-${esc(m.id)}" hidden></div></li>`;
   }).join('');
@@ -363,8 +376,8 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
       `${outbox ? `<p>${outbox} email non ancora consegnate alla casella: il server riprova ogni 15 minuti per 7 giorni.</p>` : '<p>Tutte le email del sito sono arrivate alla casella.</p>'}<p class="q" style="margin-top:6px!important">Email da info@: <strong id="posta-mail-info">${fmtN(mailSentToday)} / ${fmtN(mailDailyCap)} oggi</strong> <small class="mail-month" id="posta-mail-month">(${fmtN(mailSentMonth)} / ${fmtN(mailMonthlyCap)} nel mese)</small>.</p>`,
       `<p class="q">Le email automatiche del sito (richieste, Collabora, segnalazioni, passaggi ai 18 anni, accessi dimenticati) vanno solo alla casella dell’associazione. Le email inviate dalla dashboard partono da <code>${INFO_ADDR}</code> (massimo ${fmtN(mailDailyCap)} al giorno UTC e ${fmtN(mailMonthlyCap)} nel mese); Gmail resta sempre disponibile come alternativa.</p>`, outbox ? ' hot' : ''),
     tile('promemoria', 'Come si fa', '',
-      '<p>Approvare, rimandare un link d’accesso, togliere qualcuno: i passaggi in breve.</p>',
-      `<ol class="steps"><li><b>Approvare.</b> Apri «Richieste da decidere», scegli l’età verificata e premi «Approva»: controlla il benvenuto pronto e invialo da info@ (oppure da Gmail).</li><li><b>Link d’accesso perso.</b> Da «Iscritti» premi «Nuovo link» e poi «Invia per email» accanto al link (oppure copialo o usa Gmail).</li><li><b>Togliere qualcuno.</b> Da «Iscritti» premi «Togli l’accesso» (richiede conferma identità); poi toglilo a mano da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni e regolamento.</b> Le segnalazioni arrivano in casella: leggetele in due, prima risposta entro 7 giorni. <a href="/regole">Regolamento</a>.</li></ol>`),
+      '<p>Approvare, rimandare un link d’accesso, rimuovere qualcuno: i passaggi in breve.</p>',
+      `<ol class="steps"><li><b>Approvare.</b> Apri «Richieste da decidere», scegli l’età verificata e premi «Approva»: controlla il benvenuto pronto e invialo da info@ (oppure da Gmail).</li><li><b>Link d’accesso perso.</b> Da «Iscritti» premi «Nuovo link» e poi «Invia per email» accanto al link (oppure copialo o usa Gmail).</li><li><b>Rimuovere qualcuno.</b> Da «Iscritti» premi «Rimuovi l’accesso» (richiede conferma identità); poi rimuovilo a mano da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni e regolamento.</b> Le segnalazioni arrivano in casella: leggetele in due, prima risposta entro 7 giorni. <a href="/regole">Regolamento</a>.</li></ol>`),
   ];
   return `<div id="dash"><section class="hello"><div><h1>Dashboard fondatori</h1><p>Ciao ${esc(me.v.nome.split(/\s+/)[0])}, ecco il quadro della rete. Trascina un riquadro dalla maniglia per spostarlo (toccala per «Sposta su» e «Sposta giù»), aprilo per gestire tutto da qui.</p></div><svg class="net" id="net-chi" viewBox="0 0 360 170" aria-hidden="true">${STARS.chi}</svg></section>${todoStrip}${reauthPanel}<ul class="tiles" id="tiles">${tiles.join('')}</ul><p class="live" aria-live="polite"></p></div>`;
 }
@@ -376,14 +389,17 @@ export const CSS = `.todo-strip{display:grid;grid-template-columns:repeat(auto-f
 .todo-item span{font:500 .85rem/1.3 Commissioner,system-ui,sans-serif;color:var(--q)}
 .todo-item .todo-sub{display:block;font:500 .75rem/1.25 Commissioner,system-ui,sans-serif;color:var(--q);opacity:.9}
 .mail-month{font:500 .8125rem/1.3 Commissioner,system-ui,sans-serif;color:var(--q)}
-.ra-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:16px 0 0;padding:14px 16px;border-radius:10px;background:var(--c);border:1px solid var(--r)}
-.ra-bar.confirmed{border-color:color-mix(in srgb,var(--a) 45%,var(--r))}
-.ra-info{min-width:0;flex:1 1 260px}.ra-info strong{display:block;font:600 .95rem/1.3 Commissioner,system-ui,sans-serif;color:var(--i)}.ra-info .st{margin-top:3px;font-size:.875rem;color:var(--q)}
-.ra-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%}.ra-controls>.b,.ra-controls>.gbtn{min-height:44px;align-self:center}.ra-controls>.gbtn{display:flex;align-items:center;margin:0;justify-content:flex-start}
-.ra-pw-form{display:flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:100%}.ra-pw-form input{width:min(210px,100%);min-height:40px;padding:6px 10px;font-size:.9rem}
-.tiles{position:relative;list-style:none;padding:2px 2px 8px;margin:clamp(22px,3vw,36px) -2px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:16px;align-items:start;overflow-x:clip}
-.tl{min-width:0}.tl.open{grid-column:1/-1}
-.tlift{background:var(--c);border-radius:14px;padding:16px 18px 18px;box-shadow:0 0 0 .5px var(--r),0 1px 2px rgba(20,19,15,.06);transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s cubic-bezier(.2,.8,.2,1)}
+.ra-bar{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;flex-wrap:wrap;margin:16px 0 0;padding:14px 16px;border-radius:10px;background:var(--c);border:1px solid var(--g)}
+.ra-bar.confirmed{border-color:var(--r);padding-block:10px}
+.ra-info{min-width:0;flex:1 1 320px}.ra-info strong{display:block;font:600 .95rem/1.3 Commissioner,system-ui,sans-serif;color:var(--i)}.ra-info .st{margin:3px 0 0;font-size:.875rem;line-height:1.45;color:var(--q)}
+.ra-bar.confirmed .ra-info strong{display:none}.ra-bar.confirmed .ra-info .st{margin:0;color:var(--i);display:flex;gap:8px;align-items:baseline}.ra-bar.confirmed .ra-info .st::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--a);transform:translateY(-1px)}
+.ra-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:100%}.ra-controls[hidden],.ra-pw-form[hidden],.ra-pw-show[hidden]{display:none}
+.ra-controls>.gbtn{display:flex;align-items:center;margin:0;min-height:44px;min-width:200px;justify-content:flex-start}.ra-controls .b{min-height:44px;margin:0;font-size:.9rem;padding:0 16px}
+.ra-pw-show{border:0;background:none;padding:0 4px;min-height:44px;font:500 .875rem Commissioner,system-ui,sans-serif;color:var(--q);text-decoration:underline;text-underline-offset:3px;cursor:pointer}.ra-pw-show:hover{color:var(--i)}
+.ra-pw-form{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;max-width:100%}.ra-pw-form input{width:210px;min-height:44px;margin:0;padding:6px 12px;font-size:1rem}
+.tiles{position:relative;list-style:none;padding:2px 2px 8px;margin:clamp(22px,3vw,36px) -2px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:16px;align-items:stretch;overflow-x:clip}
+.tl{min-width:0;display:flex;flex-direction:column}.tl.open{grid-column:1/-1}
+.tlift{flex:1 1 auto;background:var(--c);border-radius:14px;padding:16px 18px 18px;box-shadow:0 0 0 .5px var(--r),0 1px 2px rgba(20,19,15,.06);transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s cubic-bezier(.2,.8,.2,1)}
 .tl.hot .tlift{box-shadow:0 0 0 1px var(--g),0 1px 2px rgba(20,19,15,.06)}
 .tl.lifted{position:relative;z-index:20;will-change:transform}.tl.lifted .tlift{transform:translateY(-2px);box-shadow:0 0 0 1px var(--g),0 8px 24px rgba(20,19,15,.14);transition:none}
 .th{display:flex;align-items:center;gap:8px}.th h2{font:600 1.125rem/1.2 Source,Georgia,serif;margin:0;flex:1}
@@ -416,7 +432,7 @@ export const CSS = `.todo-strip{display:grid;grid-template-columns:repeat(auto-f
 .r span.badge-overdue{display:inline-block;width:auto;padding:2px 7px;margin-left:6px;border-radius:6px;font:600 .75rem/1.25 Commissioner,system-ui,sans-serif;background:color-mix(in srgb,var(--d) 14%,transparent);color:var(--d);border:1px solid color-mix(in srgb,var(--d) 45%,transparent);vertical-align:1px}
 .steps{margin:0;padding-left:20px}.steps li{margin:0 0 8px;color:var(--q)}.steps b{color:var(--i)}
 .live{position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;top:0;left:0}
-@media(max-width:620px){.r{flex-direction:column;align-items:flex-start}.tiles{grid-template-columns:1fr}.seg-grid{grid-template-columns:1fr}.ra-pw-form{width:100%}.ra-pw-form input{flex:1 1 160px}.todo-strip .todo-item:last-child:nth-child(odd){grid-column:1/-1}}
+@media(max-width:620px){.r{flex-direction:column;align-items:flex-start}.tiles{grid-template-columns:1fr}.seg-grid{grid-template-columns:1fr}.ra-controls{flex-direction:column;align-items:stretch}.ra-controls>.gbtn{justify-content:center}.ra-pw-show{align-self:center}.ra-pw-form{width:100%}.ra-pw-form input{flex:1 1 auto;width:auto;min-width:0}.todo-strip .todo-item:last-child:nth-child(odd){grid-column:1/-1}}
 /* Phones: Safari's double tap lands on the page, not on a block. WebKit fits the tapped block (the nearest block box
    around the text, or a whole inline-block) to the screen at width / (1.1 x box), never below 1; so every block a
    founder can tap has a box at least the screen over 1.1. Tiles, the «Da fare» list and the identity bar are cards as
@@ -448,15 +464,18 @@ export function script(dashData, me, env, {NOKEY = ''} = {}) {
 const tiles=()=>[...box.children],name=el=>el.querySelector('h2').textContent;
 try{const saved=JSON.parse(localStorage.getItem(KEY)||'[]');saved.forEach(id=>{const el=box.querySelector('[data-tile="'+id+'"]');if(el)box.appendChild(el)})}catch{}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(tiles().map(t=>t.dataset.tile)))}catch{}};
+// Rows stay full: the last tile before an open one (or at the end) widens over the empty columns, so no holes.
+function fillRows(){const all=tiles();all.forEach(t=>{t.style.gridColumn=''});const cols=getComputedStyle(box).gridTemplateColumns.split(' ').filter(Boolean).length;if(cols<2)return;let c=0,last=null;const close=()=>{if(last&&c<cols)last.style.gridColumn='span '+(cols-c+1);c=0;last=null};for(const t of all){if(t.classList.contains('open')){close();continue}last=t;c++;if(c===cols){c=0;last=null}}close()}
+fillRows();addEventListener('resize',fillRows);
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
-const openTile=el=>{if(el&&el.classList.contains('tl')&&!el.classList.contains('open')){el.classList.add('open');const eb=el.querySelector('.exp');if(eb)eb.setAttribute('aria-expanded','true')}};
+const openTile=el=>{if(el&&el.classList.contains('tl')&&!el.classList.contains('open')){el.classList.add('open');const eb=el.querySelector('.exp');if(eb)eb.setAttribute('aria-expanded','true');fillRows()}};
 const openHash=()=>{const h=location.hash.slice(1);if(!h)return;const el=document.getElementById(h);if(el)openTile(el.closest('.tl')||el)};
 openHash();addEventListener('hashchange',openHash);
 const daFare=document.getElementById('da-fare');
 if(daFare){daFare.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a)return;const id=a.getAttribute('href').slice(1),el=document.getElementById(id);if(el){openTile(el.closest('.tl')||el);el.scrollIntoView({block:'start'})}})}
 function flip(change,skip){
   const first=new Map(tiles().map(t=>[t,{l:t.offsetLeft,t:t.offsetTop}]));
-  change();
+  change();fillRows();
   const maxW=box.clientWidth;
   for(const t of tiles()){
     if(t===skip)continue;
@@ -578,7 +597,7 @@ box.addEventListener('keydown',e=>{const g=e.target.closest('.grip');if(!g||!['A
 
 // ---- Helpers ----
 const say=(el,txt)=>{if(typeof el==='string')el=document.getElementById(el);if(el)el.textContent=txt};
-const promptReauth=stEl=>{say(stEl,'Conferma prima la tua identità nella barra «Conferma identità» in alto e riprova.');const bar=document.getElementById('founder-reauth');if(bar)bar.scrollIntoView({behavior:'smooth',block:'nearest'})};
+const promptReauth=stEl=>{say(stEl,'Conferma prima la tua identità nella barra in alto e riprova.');raOpen();const bar=document.getElementById('founder-reauth');if(bar)bar.scrollIntoView({behavior:'smooth',block:'nearest'})};
 const mkIdem=()=>(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():('m-'+Date.now()+'-'+Math.random().toString(36).slice(2,10));
 const fmtN=n=>String(Math.round(Number(n)||0)).replace(/\\B(?=(\\d{3})+(?!\\d))/g,'.');
 const updateMailCount=(count,cap,monthCount,monthCap)=>{
@@ -720,13 +739,17 @@ const showNewLinkDraft=(boxEl,r,idPrefix)=>{
 const decTodo=(numId,itemId)=>{const b=document.getElementById(numId),it=document.getElementById(itemId);if(!b||!it)return;const v=Math.max(0,Number(b.textContent||0)-1);b.textContent=String(v);it.dataset.count=String(v);if(v===0)it.classList.remove('hot')};
 
 // ---- Founder Re-authentication bar ----
-const raBar=document.getElementById('founder-reauth'),raSt=document.getElementById('st-reauth'),raPk=document.getElementById('founder-ra-pk'),raPwForm=document.getElementById('founder-ra-pw-form');
-const markReauth=()=>{if(raBar)raBar.classList.add('confirmed');say(raSt,'Identità confermata per 5 minuti.')};
+const raBar=document.getElementById('founder-reauth'),raSt=document.getElementById('st-reauth'),raCtl=document.getElementById('ra-controls'),raPk=document.getElementById('founder-ra-pk'),raPwForm=document.getElementById('founder-ra-pw-form'),raPwShow=document.getElementById('founder-ra-pw-show');
+const RA_HOW=raSt?raSt.dataset.how:'';let raTimer=0;
+const raOpen=msg=>{if(!raBar)return;clearTimeout(raTimer);raBar.classList.remove('confirmed');if(raCtl)raCtl.hidden=false;say(raSt,msg||RA_HOW)};
+const markReauth=(left=300000)=>{if(!raBar)return;raBar.classList.add('confirmed');if(raCtl)raCtl.hidden=true;const until=new Date(Date.now()+left).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});say(raSt,'Identità confermata fino alle '+until+': puoi approvare i 18+, rimuovere un accesso e modificare Telegram, WhatsApp e segreti.');clearTimeout(raTimer);raTimer=setTimeout(()=>raOpen('La conferma è scaduta. '+RA_HOW),left)};
+if(raBar&&raBar.classList.contains('confirmed'))markReauth(Number(raBar.dataset.left)||300000);
+if(raPwShow&&raPwForm){raPwShow.onclick=()=>{raPwForm.hidden=false;raPwShow.hidden=true;raPwShow.setAttribute('aria-expanded','true');document.getElementById('founder-ra-pw').focus()}}
 if(raPk){raPk.onclick=async()=>{say(raSt,'');if(!window.PublicKeyCredential){say(raSt,${jsJson(NOKEY)});return}raPk.setAttribute('aria-busy','true');
 try{const o=await post('/api/area/riautentica-sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
 await post('/api/area/riautentica',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature)});markReauth()}catch{say(raSt,'Conferma con chiave d’accesso non riuscita. Riprova.')}raPk.removeAttribute('aria-busy')}}
 if(raPwForm){raPwForm.onsubmit=async e=>{e.preventDefault();const inp=document.getElementById('founder-ra-pw');say(raSt,'');try{await post('/api/area/riautentica',{currentPw:inp.value});inp.value='';markReauth()}catch(x){say(raSt,x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Password non corretta.')}}}
-${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('founder-ra-g');if(!el)return;google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});markReauth()}catch{say(raSt,'Account Google non corrispondente. Usa l’email con cui sei iscritto.')}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline';google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'large',text:'signin_with',shape:'rectangular',locale:'it'})};` : ''}
+${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('founder-ra-g');if(!el)return;google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});markReauth()}catch{say(raSt,'Account Google non corrispondente. Usa l’email con cui sei iscritto.')}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',phone=matchMedia('(max-width: 620px)').matches;google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'large',text:'signin_with',shape:'rectangular',locale:'it',...(phone?{width:Math.max(200,Math.min(400,Math.round(el.clientWidth)))}:{})})};` : ''}
 
 // ---- 2. Inline requests (approve / refuse) ----
 box.addEventListener('click',async e=>{
@@ -806,7 +829,7 @@ box.addEventListener('click',async e=>{
         const r18=document.getElementById('mag-confirm-'+id);if(r18)r18.disabled=true;
         decTodo('todo-n-maggiorenni','todo-maggiorenni');
       }else if(a==='revoca'){
-        say(stEl,'Accesso tolto a '+r.nome+'. Toglilo anche a mano da WhatsApp e Telegram.');
+        say(stEl,'Accesso rimosso a '+r.nome+'. Rimuovilo anche a mano da WhatsApp e Telegram.');
         const row=document.getElementById('member-row-'+id);
         if(row)row.querySelectorAll('button').forEach(b=>b.disabled=true);
       }

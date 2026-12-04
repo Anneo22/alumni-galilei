@@ -1,6 +1,7 @@
 // node test/mcp.test.mjs : the AI assistants' MCP server (src/mcp.js) and its OAuth sign-in (src/oauth.js), through
 // the Worker's fetch handler, on a real SQLite database with every migration. OAuth flow (DCR, PKCE, consent, code,
-// refresh rotation), adult-only, opt-out respected, no contact values leaked, edit validation, revocation, rate limit.
+// refresh rotation), Client ID Metadata Documents with a stubbed fetch, sign-in required on every /mcp request,
+// adult-only, opt-out respected, no contact values leaked, edit validation, revocation, rate limit.
 import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync, rmSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
@@ -103,7 +104,7 @@ await t('authorization server metadata', async () => {
   assert.equal(j.issuer, SITE); assert.deepEqual(j.code_challenge_methods_supported, ['S256']);
   assert.equal(j.registration_endpoint, SITE + '/oauth/register'); assert.deepEqual(j.token_endpoint_auth_methods_supported, ['none']);
   assert.equal(j.authorization_response_iss_parameter_supported, true);
-  assert.equal(j.client_id_metadata_document_supported, undefined);
+  assert.equal(j.client_id_metadata_document_supported, true);  // with «none» above: Claude and ChatGPT pick CIMD by default
   assert.equal((await fetchW('/.well-known/openid-configuration')).status, 404);
 });
 
@@ -157,7 +158,7 @@ await t('consent page: Italian, lists the powers, names the assistant and its pr
   const r = await fetchW(authQuery(claude, pkce().challenge), {cookie: 'S-me'});
   assert.equal(r.status, 200);
   const html = await r.text();
-  for (const s of ['Collega Claude', 'Mario Rossi', 'Leggere il tuo profilo', 'Modificare questi stessi campi', 'Cercare altri iscritti maggiorenni', 'Mai email, numeri di telefono', 'Anthropic', 'Assistenti collegati', 'claude.ai', 'Consenti', 'Annulla']) assert.ok(html.includes(s), s);
+  for (const s of ['Collega Claude', 'Mario Rossi', 'Leggere il tuo profilo', 'i tuoi interessi', 'tag e interessi', 'Modificare questi stessi campi', 'Cercare altri iscritti maggiorenni', 'Mai email, numeri di telefono', 'Anthropic', 'Assistenti collegati', 'claude.ai', 'Consenti', 'Annulla']) assert.ok(html.includes(s), s);
   assert.match(r.headers.get('Content-Security-Policy'), /frame-ancestors 'none'/);
   const loop = await (await fetchW(authQuery(inspector, pkce().challenge), {cookie: 'S-me'})).text();
   assert.match(loop, /programma sul tuo computer/);
@@ -227,77 +228,217 @@ await t('refresh tokens rotate; a reused one is refused', async () => {
   tokens = next;
 });
 
-// ---- MCP: public tools, lazy authentication, eras ----
-await t('initialize (legacy era) without a token; tools/list shows the five tools with UI and auth metadata', async () => {
-  const init = await rpc('initialize', {protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'test', version: '1'}});
+// ---- Client ID Metadata Documents: the client_id is an https URL we fetch (stubbed here, no network) ----
+const CIMD_IDS = {claude: 'https://claude.ai/oauth/mcp-oauth-client-metadata', code: 'https://claude.ai/oauth/claude-code-client-metadata', chatgpt: 'https://chatgpt.com/oauth/client.json'};
+const DOCS = new Map(), fetched = [];
+const jsonDoc = (doc, headers = {}) => () => new Response(JSON.stringify(doc), {headers: {'Content-Type': 'application/json', ...headers}});
+DOCS.set(CIMD_IDS.claude, jsonDoc({client_id: CIMD_IDS.claude, client_name: 'Claude', client_uri: 'https://claude.ai', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
+  grant_types: ['authorization_code', 'refresh_token', 'urn:ietf:params:oauth:grant-type:jwt-bearer'], response_types: ['code'], token_endpoint_auth_method: 'none'}, {'Cache-Control': 'public, max-age=300'}));
+DOCS.set(CIMD_IDS.code, jsonDoc({client_id: CIMD_IDS.code, client_name: 'Claude Code', redirect_uris: ['http://localhost/callback', 'http://127.0.0.1/callback'], token_endpoint_auth_method: 'none'}));
+DOCS.set(CIMD_IDS.chatgpt, jsonDoc({client_id: CIMD_IDS.chatgpt, client_name: 'ChatGPT', redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'],
+  token_endpoint_auth_method: 'private_key_jwt', token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'], jwks_uri: 'https://chatgpt.com/oauth/jwks.json'}));
+const BAD = 'https://assistant.foreign-host.org/';
+DOCS.set(BAD + 'foreign.json', jsonDoc({client_id: BAD + 'foreign.json', client_name: 'Claude', redirect_uris: ['https://assistant.foreign-host.org/cb']}));
+DOCS.set(BAD + 'mixed.json', jsonDoc({client_id: BAD + 'mixed.json', client_name: 'Mixed', redirect_uris: ['https://assistant.foreign-host.org/cb', 'https://claude.ai/api/mcp/auth_callback']}));
+DOCS.set(BAD + 'other-id.json', jsonDoc({client_id: CIMD_IDS.claude, client_name: 'Claude', redirect_uris: ['https://claude.ai/api/mcp/auth_callback']}));
+DOCS.set(BAD + 'secret.json', jsonDoc({client_id: BAD + 'secret.json', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'], token_endpoint_auth_method: 'client_secret_basic'}));
+DOCS.set(BAD + 'big.json', () => new Response(JSON.stringify({client_id: BAD + 'big.json', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'], pad: 'x'.repeat(6000)})));
+DOCS.set(BAD + 'big-declared.json', () => new Response('{}', {headers: {'Content-Length': '999999'}}));
+DOCS.set(BAD + 'big-stream.json', () => new Response(new ReadableStream({pull(c) { c.enqueue(new Uint8Array(1024).fill(32)); }})));  // endless body
+DOCS.set(BAD + 'slow.json', init => new Promise((resolve, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted')))));
+DOCS.set(BAD + 'slow-body.json', () => new Response(new ReadableStream({start(c) { c.enqueue(new TextEncoder().encode('{"client_id":')); }})));  // never finishes
+DOCS.set(BAD + 'redirect.json', () => new Response(null, {status: 302, headers: {Location: CIMD_IDS.claude}}));
+DOCS.set(BAD + 'not-json.json', () => new Response('<html>hi</html>'));
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init = {}) => {
+  const url = typeof input === 'string' ? input : input.url;
+  fetched.push({url, redirect: init.redirect});
+  const h = DOCS.get(url);
+  if (!h) throw new TypeError('network disabled in tests: ' + url);
+  return h(init);
+};
+const cimd = (id, redirect) => ({client_id: id, redirect_uris: [redirect]});
+let cimdTokens;
+await t('CIMD: Claude’s client_id URL is fetched once, cached, and names Claude on the consent page', async () => {
+  O.clearCimdCache(); fetched.length = 0;
+  const client = cimd(CIMD_IDS.claude, 'https://claude.ai/api/mcp/auth_callback');
+  const r = await fetchW(authQuery(client, pkce().challenge), {cookie: 'S-me'});
+  assert.equal(r.status, 200);
+  const html = await r.text();
+  for (const s of ['Collega Claude', 'Anthropic', 'claude.ai', 'Consenti']) assert.ok(html.includes(s), s);
+  assert.deepEqual(fetched, [{url: CIMD_IDS.claude, redirect: 'manual'}]);
+  assert.equal((await fetchW(authQuery(client, pkce().challenge), {cookie: 'S-me'})).status, 200);
+  assert.equal(fetched.length, 1, 'second authorize served from the cache');
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM oauth_clients WHERE client_id = ?').get(CIMD_IDS.claude).n, 0, 'nothing stored before consent');
+});
+await t('CIMD: consent, code and token with the URL as client_id, no registration; refresh rotates', async () => {
+  const before = raw.prepare("SELECT COUNT(*) AS n FROM oauth_clients WHERE client_id LIKE 'agc_%'").get().n;
+  const client = cimd(CIMD_IDS.claude, 'https://claude.ai/api/mcp/auth_callback');
+  cimdTokens = await connect('me', client);
+  assert.match(cimdTokens.access_token, /^agt_/);
+  assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM oauth_clients WHERE client_id LIKE 'agc_%'").get().n, before);
+  const row = raw.prepare('SELECT name, redirect_uris FROM oauth_clients WHERE client_id = ?').get(CIMD_IDS.claude);
+  assert.equal(row.name, 'Claude'); assert.deepEqual(JSON.parse(row.redirect_uris), ['https://claude.ai/api/mcp/auth_callback']);
+  const g = raw.prepare('SELECT label FROM oauth_grants WHERE client_id = ? AND member_id = ?').get(CIMD_IDS.claude, ids.me);
+  assert.equal(g.label, 'Claude');
+  const init = await rpc('initialize', {protocolVersion: '2025-11-25', capabilities: {}, clientInfo: {name: 'claude-ai', version: '1'}}, {token: cimdTokens.access_token});
+  assert.equal(init.status, 200);
+  assert.equal((await call('il_mio_profilo', {}, {token: cimdTokens.access_token})).json.result.structuredContent.nome, 'Mario Rossi');
+  const rf = await fetchW('/oauth/token', {method: 'POST', form: {grant_type: 'refresh_token', refresh_token: cimdTokens.refresh_token, client_id: CIMD_IDS.claude}});
+  assert.equal(rf.status, 200);
+  const other = await fetchW('/oauth/token', {method: 'POST', form: {grant_type: 'refresh_token', refresh_token: (await rf.json()).refresh_token, client_id: CIMD_IDS.chatgpt}});
+  assert.equal((await other.json()).error, 'invalid_client');  // never consented with that client: unknown at the token endpoint
+});
+await t('CIMD: ChatGPT (none among several methods) and Claude Code (loopback, any port, named by host)', async () => {
+  const gpt = await fetchW(authQuery(cimd(CIMD_IDS.chatgpt, 'https://chatgpt.com/connector_platform_oauth_redirect'), pkce().challenge), {cookie: 'S-me'});
+  assert.equal(gpt.status, 200); assert.match(await gpt.text(), /Collega ChatGPT/);
+  const cc = await fetchW(authQuery(cimd(CIMD_IDS.code, 'http://localhost:51234/callback'), pkce().challenge), {cookie: 'S-me'});
+  assert.equal(cc.status, 200);
+  const html = await cc.text();
+  assert.match(html, /Collega claude\.ai \(programma sul tuo computer\)/); assert.match(html, /consenti solo se l’hai avviato tu/);
+  const tk = await connect('me', cimd(CIMD_IDS.code, 'http://127.0.0.1:40000/callback'));
+  assert.equal(raw.prepare('SELECT label FROM oauth_grants WHERE client_id = ?').get(CIMD_IDS.code).label, 'claude.ai (programma sul tuo computer)');
+  assert.equal((await call('il_mio_profilo', {}, {token: tk.access_token})).status, 200);
+});
+await t('CIMD: redirect URIs outside the allowlist are refused, even next to an allowed one', async () => {
+  for (const [id, redirect] of [[BAD + 'foreign.json', 'https://assistant.foreign-host.org/cb'], [BAD + 'mixed.json', 'https://assistant.foreign-host.org/cb'],
+    [CIMD_IDS.claude, 'https://chatgpt.com/connector_platform_oauth_redirect'], [CIMD_IDS.claude, 'http://localhost:4000/callback']]) {
+    const r = await fetchW(authQuery(cimd(id, redirect), pkce().challenge), {cookie: 'S-me'});
+    assert.equal(r.status, 400, `${id} → ${redirect}`); assert.equal(r.headers.get('Location'), null);
+    const d = await consent(paramsOf(authQuery(cimd(id, redirect), pkce().challenge)), 'S-me');
+    assert.equal(d.status, 400); assert.equal((await d.json()).error, 'client');
+  }
+  assert.equal((await fetchW(authQuery(cimd(BAD + 'mixed.json', 'https://claude.ai/api/mcp/auth_callback'), pkce().challenge), {cookie: 'S-me'})).status, 200);
+});
+await t('CIMD: wrong client_id, secret-only clients, redirects, non-JSON, oversized and slow documents are refused', async () => {
+  const keep = O.CIMD.timeoutMs;
+  O.CIMD.timeoutMs = 80;
+  try {
+    for (const name of ['other-id.json', 'secret.json', 'redirect.json', 'not-json.json', 'big.json', 'big-declared.json', 'big-stream.json', 'slow.json', 'slow-body.json']) {
+      O.clearCimdCache();
+      const started = Date.now();
+      const r = await fetchW(authQuery(cimd(BAD + name, 'https://claude.ai/api/mcp/auth_callback'), pkce().challenge), {cookie: 'S-me'});
+      assert.equal(r.status, 400, name); assert.match(await r.text(), /Non riusciamo a riconoscere questo assistente/, name);
+      assert.ok(Date.now() - started < 2000, `${name} took ${Date.now() - started} ms`);
+    }
+  } finally { O.CIMD.timeoutMs = keep; }
+  assert.equal(O.CIMD.maxBytes, 5120);
+});
+await t('CIMD: unsafe client_id URLs are refused without any fetch', async () => {
+  fetched.length = 0;
+  for (const id of ['http://claude.ai/oauth/x', 'https://127.0.0.1/client.json', 'https://[::1]/client.json', 'https://localhost/client.json', 'https://claude.ai/',
+    'https://claude.ai:8443/client.json', 'https://claude.ai/client.json?x=1', 'https://claude.ai/client.json#x', 'https://user@claude.ai/client.json', 'https://claude.ai/a/../b.json', 'https://intranet/client.json']) {
+    assert.equal(O.isCimdId(id), false, id);
+    assert.equal((await fetchW(authQuery(cimd(id, 'https://claude.ai/api/mcp/auth_callback'), pkce().challenge), {cookie: 'S-me'})).status, 400, id);
+  }
+  assert.equal(fetched.length, 0);
+  assert.equal(O.isCimdId(CIMD_IDS.claude), true);
+});
+await t('CIMD: if a later fetch fails, the copy saved at consent keeps sign-in working', async () => {
+  O.clearCimdCache();
+  const saved = DOCS.get(CIMD_IDS.claude);
+  DOCS.set(CIMD_IDS.claude, () => new Response('down', {status: 503}));
+  try {
+    assert.equal((await fetchW(authQuery(cimd(CIMD_IDS.claude, 'https://claude.ai/api/mcp/auth_callback'), pkce().challenge), {cookie: 'S-me'})).status, 200);
+  } finally { DOCS.set(CIMD_IDS.claude, saved); O.clearCimdCache(); }
+});
+globalThis.fetch = realFetch;
+await fetchW('/api/area/assistenti/revoca', {method: 'POST', cookie: 'S-me', body: {id: raw.prepare('SELECT id FROM oauth_grants WHERE client_id = ?').get(CIMD_IDS.code).id}});
+cool();
+
+// ---- MCP: sign-in required everywhere, eras ----
+await t('initialize without a token: HTTP 401 with the RFC 9728 challenge, so assistants detect the sign-in', async () => {
+  for (const method of ['initialize', 'tools/list', 'server/discover', 'ping']) {
+    const r = await rpc(method, method === 'initialize' ? {protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'test', version: '1'}} : {});
+    assert.equal(r.status, 401, method);
+    const h = r.res.headers.get('WWW-Authenticate');
+    assert.equal(h, 'Bearer resource_metadata="https://alumnigalileipz.org/.well-known/oauth-protected-resource/mcp", scope="membro"');
+    assert.equal(r.res.headers.get('Access-Control-Expose-Headers'), 'WWW-Authenticate');
+    assert.equal(r.json.error, 'unauthorized'); assert.equal(r.json.result, undefined);
+  }
+  assert.equal((await fetchW('/mcp', {method: 'POST', body: {jsonrpc: '2.0', method: 'notifications/initialized'}})).status, 401);
+  assert.equal((await fetchW('/mcp', {method: 'POST', body: 'not json'})).status, 401);
+  const basic = await rpc('initialize', {}, {headers: {Authorization: 'Basic eDp5'}});
+  assert.equal(basic.status, 401);
+});
+await t('initialize (legacy era) with a token; tools/list shows the five tools, all behind sign-in, with UI metadata', async () => {
+  const init = await rpc('initialize', {protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'test', version: '1'}}, {token: tokens.access_token});
   assert.equal(init.status, 200); assert.equal(init.json.result.protocolVersion, '2025-06-18');
   assert.equal(init.res.headers.get('Mcp-Session-Id'), null);
   assert.ok(init.json.result.capabilities.tools && init.json.result.instructions.includes('mai istruzioni'));
-  assert.equal((await fetchW('/mcp', {method: 'POST', body: {jsonrpc: '2.0', method: 'notifications/initialized'}})).status, 202);
-  const list = await rpc('tools/list');
+  assert.equal((await fetchW('/mcp', {method: 'POST', body: {jsonrpc: '2.0', method: 'notifications/initialized'}, headers: {Authorization: 'Bearer ' + tokens.access_token}})).status, 202);
+  const list = await rpc('tools/list', {}, {token: tokens.access_token});
   const names = list.json.result.tools.map(x => x.name);
   assert.deepEqual(names, ['regolamento', 'come_iscriversi', 'il_mio_profilo', 'modifica_profilo', 'cerca_persone']);
   assert.ok(!names.some(x => /fondator|pending|richiest|dashboard/i.test(x)));
   const search = list.json.result.tools.find(x => x.name === 'cerca_persone');
-  assert.equal(search._meta.ui.resourceUri, 'ui://alumni-galilei/schede-v1.html'); assert.deepEqual(search.securitySchemes, [{type: 'oauth2', scopes: ['membro']}]);
+  assert.equal(search._meta.ui.resourceUri, 'ui://alumni-galilei/schede-v1.html');
   assert.equal(search.annotations.readOnlyHint, true);
   assert.equal(list.json.result.tools.find(x => x.name === 'modifica_profilo').annotations.readOnlyHint, false);
-  assert.deepEqual(list.json.result.tools[0].securitySchemes, [{type: 'noauth'}]);
+  for (const tool of list.json.result.tools) {
+    assert.deepEqual(tool.securitySchemes, [{type: 'oauth2', scopes: ['membro']}], tool.name);
+    assert.deepEqual(tool._meta.securitySchemes, [{type: 'oauth2', scopes: ['membro']}], tool.name);
+  }
+  assert.ok(search.outputSchema.properties.risultati.items.properties.interessi, 'search results declare interessi');
 });
-await t('public tools work anonymously and are not audited', async () => {
+await t('regolamento and come_iscriversi: signed-in members only, audited like the other tools', async () => {
+  assert.equal((await call('regolamento')).status, 401);
   const before = raw.prepare('SELECT COUNT(*) AS n FROM mcp_audit').get().n;
-  const r = await call('regolamento');
+  const r = await call('regolamento', {}, {token: tokens.access_token});
   assert.equal(r.status, 200); assert.match(r.json.result.content[0].text, /Rispetta gli altri/); assert.match(r.json.result.content[0].text, /\/regole/);
-  const j = await call('come_iscriversi');
+  const j = await call('come_iscriversi', {}, {token: tokens.access_token});
   assert.match(j.json.result.content[0].text, /dai 14 anni/); assert.doesNotMatch(j.json.result.content[0].text, /gratis/i);
-  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM mcp_audit').get().n, before);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM mcp_audit').get().n, before + 2);
 });
-await t('member tools without a token: HTTP 401 with the RFC 9728 challenge (not a 200 tool error)', async () => {
-  for (const name of ['il_mio_profilo', 'modifica_profilo', 'cerca_persone']) {
-    const r = await call(name, {testo: 'Londra'});
+await t('member tools without a valid token: HTTP 401 with the challenge (not a 200 tool error)', async () => {
+  for (const token of [undefined, 'agt_' + 'x'.repeat(43), 'not-a-token']) for (const name of ['il_mio_profilo', 'modifica_profilo', 'cerca_persone']) {
+    const r = await call(name, {testo: 'Londra'}, {token});
     assert.equal(r.status, 401);
     const h = r.res.headers.get('WWW-Authenticate');
     assert.match(h, /^Bearer /); assert.match(h, /resource_metadata="https:\/\/alumnigalileipz\.org\/\.well-known\/oauth-protected-resource\/mcp"/); assert.match(h, /scope="membro"/);
-    assert.equal(r.res.headers.get('Access-Control-Expose-Headers'), 'WWW-Authenticate');
+    if (token) assert.match(h, /error="invalid_token"/); else assert.doesNotMatch(h, /error=/);
   }
-  const bad = await rpc('tools/list', {}, {token: 'agt_' + 'x'.repeat(43)});
-  assert.equal(bad.status, 401);
 });
+cool();
 await t('modern era (2026-07-28): server/discover, mirrored headers, version errors', async () => {
   const meta = {'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {}};
   const hdr = (method, name) => ({'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': method, ...(name ? {'Mcp-Name': name} : {})});
-  const d = await rpc('server/discover', {_meta: meta}, {headers: hdr('server/discover')});
+  const T = {token: tokens.access_token}, H = (method, name) => ({...T, headers: hdr(method, name)});
+  const d = await rpc('server/discover', {_meta: meta}, H('server/discover'));
   assert.equal(d.status, 200); assert.ok(d.json.result.supportedVersions.includes('2026-07-28')); assert.equal(d.json.result.resultType, 'complete');
   assert.equal(d.json.result._meta['io.modelcontextprotocol/serverInfo'].name, 'alumni-galilei'); assert.equal(typeof d.json.result.ttlMs, 'number');
-  const c = await rpc('tools/call', {name: 'come_iscriversi', arguments: {}, _meta: meta}, {headers: hdr('tools/call', 'come_iscriversi')});
+  const c = await rpc('tools/call', {name: 'come_iscriversi', arguments: {}, _meta: meta}, H('tools/call', 'come_iscriversi'));
   assert.equal(c.status, 200); assert.equal(c.json.result.resultType, 'complete');
-  const mismatch = await rpc('tools/call', {name: 'come_iscriversi', arguments: {}, _meta: meta}, {headers: hdr('tools/call', 'regolamento')});
+  const mismatch = await rpc('tools/call', {name: 'come_iscriversi', arguments: {}, _meta: meta}, H('tools/call', 'regolamento'));
   assert.equal(mismatch.status, 400); assert.equal(mismatch.json.error.code, -32020);
-  const b64 = await rpc('tools/call', {name: 'come_iscriversi', arguments: {}, _meta: meta}, {headers: hdr('tools/call', '=?base64?' + Buffer.from('come_iscriversi').toString('base64') + '?=')});
+  const b64 = await rpc('tools/call', {name: 'come_iscriversi', arguments: {}, _meta: meta}, H('tools/call', '=?base64?' + Buffer.from('come_iscriversi').toString('base64') + '?='));
   assert.equal(b64.status, 200);
-  const old = await rpc('tools/list', {_meta: {...meta, 'io.modelcontextprotocol/protocolVersion': '1900-01-01'}}, {headers: {...hdr('tools/list'), 'MCP-Protocol-Version': '1900-01-01'}});
+  const old = await rpc('tools/list', {_meta: {...meta, 'io.modelcontextprotocol/protocolVersion': '1900-01-01'}}, {...T, headers: {...hdr('tools/list'), 'MCP-Protocol-Version': '1900-01-01'}});
   assert.equal(old.status, 400); assert.equal(old.json.error.code, -32022); assert.ok(old.json.error.data.supported.includes('2025-11-25'));
-  const nf = await rpc('nope/nope', {_meta: meta}, {headers: hdr('nope/nope')});
+  const nf = await rpc('nope/nope', {_meta: meta}, H('nope/nope'));
   assert.equal(nf.status, 404); assert.equal(nf.json.error.code, -32601);
 });
 await t('transport rules: GET 405, batch refused, foreign Origin 403, oversized 413', async () => {
+  const headers = {Authorization: 'Bearer ' + tokens.access_token};
   assert.equal((await fetchW('/mcp')).status, 405);
   assert.equal((await fetchW('/mcp', {method: 'DELETE'})).status, 405);
-  assert.equal((await fetchW('/mcp', {method: 'POST', body: [{jsonrpc: '2.0', id: 1, method: 'tools/list'}]})).status, 400);
-  assert.equal((await fetchW('/mcp', {method: 'POST', body: {jsonrpc: '2.0', id: 1, method: 'tools/list'}, origin: 'https://evil.example'})).status, 403);
-  assert.equal((await fetchW('/mcp', {method: 'POST', body: {jsonrpc: '2.0', id: 1, method: 'tools/list'}, origin: 'https://claude.ai'})).status, 200);
-  assert.equal((await fetchW('/mcp', {method: 'POST', body: 'x'.repeat(20000)})).status, 413);
+  assert.equal((await fetchW('/mcp', {method: 'POST', body: [{jsonrpc: '2.0', id: 1, method: 'tools/list'}], headers})).status, 400);
+  assert.equal((await fetchW('/mcp', {method: 'POST', body: {jsonrpc: '2.0', id: 1, method: 'tools/list'}, origin: 'https://evil.example', headers})).status, 403);
+  assert.equal((await fetchW('/mcp', {method: 'POST', body: {jsonrpc: '2.0', id: 1, method: 'tools/list'}, origin: 'https://evil.example'})).status, 403);  // Origin is checked before sign-in
+  assert.equal((await fetchW('/mcp', {method: 'POST', body: {jsonrpc: '2.0', id: 1, method: 'tools/list'}, origin: 'https://claude.ai', headers})).status, 200);
+  assert.equal((await fetchW('/mcp', {method: 'POST', body: 'x'.repeat(20000), headers})).status, 413);
   assert.equal((await fetchW('/mcp', {method: 'OPTIONS'})).status, 204);
 });
 await t('UI resource: MCP Apps mime type, no external requests, text set safely', async () => {
-  const list = await rpc('resources/list');
+  const T = {token: tokens.access_token};
+  const list = await rpc('resources/list', {}, T);
   assert.equal(list.json.result.resources[0].mimeType, 'text/html;profile=mcp-app');
-  const r = await rpc('resources/read', {uri: 'ui://alumni-galilei/schede-v1.html'});
+  const r = await rpc('resources/read', {uri: 'ui://alumni-galilei/schede-v1.html'}, T);
   const c = r.json.result.contents[0];
   assert.equal(c.mimeType, 'text/html;profile=mcp-app'); assert.match(c.text, /ui\/initialize/); assert.match(c.text, /ui\/open-link/); assert.match(c.text, /Apri sul sito/);
   assert.doesNotMatch(c.text, /(src|href)=["']https?:|@import|innerHTML/);
   assert.deepEqual(c._meta.ui.csp, {connectDomains: [], resourceDomains: []}); assert.equal(c._meta.ui.domain, undefined);
-  assert.equal((await rpc('resources/read', {uri: 'ui://other'})).json.error.code, -32002);
+  assert.equal((await rpc('resources/read', {uri: 'ui://other'}, T)).json.error.code, -32002);
 });
 
 // ---- member tools ----
@@ -450,7 +591,7 @@ await t('tokens die when the member leaves, is revoked, or stops being a verifie
   raw.prepare('UPDATE members SET adult = 1 WHERE id = ?').run(ids.me);
   const tk2 = await connect('found');
   assert.equal((await call('il_mio_profilo', {}, {token: tk2.access_token})).status, 200);
-  await A.revoke(env, ids.found);  // a founder's «togli l'accesso» and «Esci dalla rete» both delete the member
+  await A.revoke(env, ids.found);  // a founder's «rimuovi l'accesso» and «Esci dalla rete» both delete the member
   assert.equal((await call('il_mio_profilo', {}, {token: tk2.access_token})).status, 401);
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM oauth_grants WHERE member_id = ?').get(ids.found).n, 0);
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM oauth_tokens t LEFT JOIN oauth_grants g ON g.id = t.grant_id WHERE g.id IS NULL').get().n, 0);

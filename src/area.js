@@ -700,7 +700,7 @@ input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 .rows{list-style:none;padding:0;margin:12px 0 0}.rows li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--r);flex-wrap:wrap}.rows li:first-child{border-top:0}.rows strong{display:block;font:600 .95rem Commissioner,system-ui,sans-serif;color:var(--i)}.rows span{display:block;font:500 .85rem Commissioner,system-ui,sans-serif;color:var(--q)}
 .badge{display:inline-block;padding:2px 7px;border-radius:6px;background:color-mix(in srgb,var(--g) 22%,transparent);color:var(--i);font:600 .75rem Commissioner,system-ui,sans-serif;margin-left:6px}
 .reauth-box{border:1px solid var(--r);border-radius:8px;padding:14px;background:var(--p);margin-bottom:14px}
-.reauth-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}.reauth-acts .gbtn,.ra-controls .gbtn{min-height:44px;margin:0;align-items:center;justify-content:flex-start}.reauth-acts>.b,.ra-controls>.b{min-height:44px}.google-load{min-height:40px!important;font:500 .9rem Commissioner,system-ui,sans-serif;gap:8px}.google-note{margin:8px 0 0;font-size:.8125rem;flex-basis:100%}
+.reauth-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}.reauth-acts .gbtn,.ra-controls .gbtn{min-height:44px;margin:0;align-items:center;justify-content:flex-start}.reauth-acts>.b,.ra-controls>.b{min-height:44px}.gbtn.gfail{min-height:0;font:500 .875rem/1.4 Commissioner,system-ui,sans-serif;color:var(--q)}.google-note{margin:8px 0 0;font-size:.8125rem;text-align:center}
 .comm-acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.comm-acts .b,.tg-acts .b{padding:10px 18px;text-align:center;max-width:100%;gap:10px}.comm-acts .brand-ico,.tg-acts .brand-ico{width:1.3em;height:1.3em;margin:0;flex:none}
 #community .b.comm-wa{--comm:#087447}#community .b.comm-tg{--comm:#006ba4}#community .b:is(.comm-wa,.comm-tg){background:var(--comm);color:#fff}#community .b:is(.comm-wa,.comm-tg):hover{background:color-mix(in srgb,var(--comm) 86%,#000)}#community .b:is(.comm-wa,.comm-tg):disabled{opacity:1;cursor:default}
 @media(max-width:620px){#community .comm-acts .b{width:100%;padding-inline:10px}}
@@ -730,7 +730,7 @@ input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 @keyframes star3{0%{opacity:0;transform:translateY(-4px) scale(.4)}25%{opacity:.6}50%{opacity:1;transform:translateY(2px) scale(1) rotate(25deg)}75%{opacity:.4}100%{opacity:0;transform:translateY(8px) scale(.6) rotate(50deg)}}
 @keyframes dot{0%,35%{opacity:0}50%{opacity:.9}65%{opacity:.2}80%{opacity:.8}100%{opacity:0}}}}
 .foot{flex:none;background:color-mix(in srgb,#1C5D78 38%,#11191E);color:#F6F3EC;border-top:1px solid color-mix(in srgb,currentColor 24%,transparent);padding-block:34px}:root[data-theme=dark] .foot{background:color-mix(in srgb,#1C5D78 17%,#11191E);color:#E8E4DC}@media(prefers-color-scheme:dark){:root:not([data-theme]) .foot{background:color-mix(in srgb,#1C5D78 17%,#11191E);color:#E8E4DC}}
-.foot-in{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px 48px;align-items:end}.foot :focus-visible{outline-color:#E3B54A}
+.foot-in{display:grid;grid-template-columns:minmax(min(100%,18rem),1fr) minmax(0,auto);gap:20px 48px;align-items:end}.foot :focus-visible{outline-color:#E3B54A}
 .foot-brand{display:flex;align-items:center;gap:12px;margin:0 0 12px;font:500 1.625rem/1.1 Garamond,Georgia,serif;letter-spacing:-.02em;color:inherit}.foot-brand img{width:40px;height:40px;flex:none}
 .foot-line{margin:0;font-size:1rem;color:color-mix(in srgb,currentColor 85%,transparent)}
 .foot .legal{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 16px;max-width:46rem;font:500 .875rem/1.4 Commissioner,system-ui,sans-serif}.foot .legal a{color:inherit;text-underline-offset:3px;min-height:32px;display:inline-flex;align-items:center;gap:6px}.foot svg.ig{width:1.05em;height:1.05em;flex:none}
@@ -892,7 +892,7 @@ function areaSearchItems(me, env, cards = []) {
     items.push(
       {t: 'Dashboard fondatori', d: 'Quadro della rete: richieste, iscritti, Telegram, WhatsApp, collegamenti e segreti.', q: 'dashboard fondatori amministrazione gestione rete da fare', h: '/fondatori'},
       {t: 'Richieste da decidere', d: 'Dashboard fondatori · Richieste d’iscrizione, passaggi 18+ e recupero accesso.', q: 'dashboard fondatori richieste approva rifiuta verifica attesa 18+ maggiorenne recupero', h: '/fondatori#tile-richieste'},
-      {t: 'Iscritti', d: 'Dashboard fondatori · Elenco ricercabile iscritti, nuovo link, conferma 18+, reset Telegram e revoca.', q: 'dashboard fondatori iscritti membri cerca nuovo link conferma revoca togli accesso telegram', h: '/fondatori#tile-iscritti'},
+      {t: 'Iscritti', d: 'Dashboard fondatori · Elenco ricercabile iscritti, nuovo link, conferma 18+, reset Telegram e revoca.', q: 'dashboard fondatori iscritti membri cerca nuovo link conferma revoca rimuovi rimuovere togli accesso telegram', h: '/fondatori#tile-iscritti'},
       {t: 'Email in uscita', d: 'Dashboard fondatori · Stato della coda email verso la casella dell’associazione.', q: 'dashboard fondatori email posta uscita coda recapito', h: '/fondatori#tile-posta'},
       {t: 'Telegram', d: 'Dashboard fondatori · Stato bot, webhook, inviti personali delle ultime 24 ore e revoca link.', q: 'dashboard fondatori telegram bot webhook collega revoca link gruppo', h: '/fondatori#tile-telegram'},
       {t: 'WhatsApp', d: 'Dashboard fondatori · Link della community, sostituzione e guida al reset su WhatsApp.', q: 'dashboard fondatori whatsapp community link sostituisci approva nuovi partecipanti', h: '/fondatori#tile-whatsapp'},
@@ -919,11 +919,12 @@ function accountNav(me, current = '') {
   return `<button class="icon" id="open-search" type="button" aria-haspopup="dialog" aria-label="Cerca nell’area riservata"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.25"/><path d="m15.2 15.2 5.3 5.3"/></svg></button><button class="icon" data-theme-toggle type="button" aria-label="Tema: come il sistema. Passa a: chiaro."><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4.25"/><path d="M12 2.5v2m0 15v2m9.5-9.5h-2m-15 0h-2m16.2-6.7-1.4 1.4M6.7 17.3l-1.4 1.4m13.4 0-1.4-1.4M6.7 6.7 5.3 5.3"/></g><g class="moon"><path d="M20.6 14.65A9 9 0 0 1 9.35 3.4 9 9 0 1 0 20.6 14.65Z"/></g><g class="auto"><circle cx="12" cy="12" r="8"/><path fill="currentColor" stroke="none" d="M12 4a8 8 0 0 0 0 16Z"/></g></svg></button><div class="acct" id="acct"><button type="button" class="avatar-btn" id="acct-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="acct-menu" aria-label="Menu account: ${esc(me.v.nome)}"><span class="avatar" aria-hidden="true">${esc(initials(me.v.nome))}</span></button><div class="acct-menu" id="acct-menu" role="menu" hidden><div class="acct-head"><strong>${esc(me.v.nome)}</strong><span>${esc(roleLabel)}</span></div><a role="menuitem" href="/area"${current === 'area' ? ' aria-current="page"' : ''}>Area riservata</a><a role="menuitem" href="/area/profilo"${current === 'profilo' ? ' aria-current="page"' : ''}>Profilo</a><a role="menuitem" href="/area/impostazioni"${current === 'impostazioni' ? ' aria-current="page"' : ''}>Impostazioni</a>${me.v.fondatore === true ? `<a role="menuitem" href="/fondatori"${current === 'fondatori' ? ' aria-current="page"' : ''}>Dashboard fondatori</a>` : ''}<hr><form method="post" action="/esci"><button role="menuitem" type="submit" class="acct-out">Esci</button></form></div></div>`;
 }
 
+// Google's sign-in library loads with the page wherever its button is on screen, so the official button (with the G)
+// is there at once and one click confirms. A button inside a closed <details> loads it when that section opens.
 const GOOGLE_LOAD = `
-{const targets=[...document.querySelectorAll('.gbtn')];let loading=false,loaded=false;
-const start=()=>{if(loading||loaded)return;loading=true;targets.forEach(el=>{const b=el.querySelector('button');if(b){b.disabled=true;b.textContent='Caricamento…'}});const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=()=>{loaded=true;loading=false};s.onerror=()=>{loading=false;s.remove();targets.forEach(el=>{const b=el.querySelector('button');if(b){b.disabled=false;b.textContent='Riprova con Google'}})};document.head.append(s)};
-for(const el of targets){const b=document.createElement('button');b.type='button';b.className='b ghost google-load';b.textContent='Accedi con Google';b.addEventListener('click',start);el.replaceChildren(b);const p=document.createElement('p');p.className='hint google-note';p.append('Google viene caricato solo su richiesta e può usare cookie propri. ');const a=document.createElement('a');a.href='/cookie';a.textContent='Cookie';p.append(a);const group=el.closest('.reauth-acts,.ra-controls');(group||el).after(p)}
-}
+{const els=[...document.querySelectorAll('.gbtn')];let on=false;
+const load=()=>{if(on)return;on=true;const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onerror=()=>{on=false;s.remove();els.forEach(el=>{el.textContent='Google non risponde: ricarica la pagina o usa un altro modo.';el.classList.add('gfail')})};document.head.append(s)};
+if(els.some(el=>!el.closest('details:not([open])')))load();else els.forEach(el=>{const d=el.closest('details');if(d)d.addEventListener('toggle',()=>{if(d.open)load()})})}
 `;
 
 const cspHash = async s => `'sha256-${btoa(String.fromCharCode(...(await sha256(enc.encode(s)))))}'`;
@@ -933,7 +934,6 @@ export async function shell(title, body, {script = '', wide = false, door = fals
   const top = door ? `<header class="door">${logo(56)}</header>` : `<header class="shell${body.seg ? ' has-seg' : ''}"><div class="frame mast">${logo(40)}${body.seg || ''}${body.nav ? `<nav class="tools" aria-label="Area riservata">${body.nav}</nav>` : ''}</div><span id="progress" aria-hidden="true"></span></header>`;
   const headJs = `try{const t=localStorage.getItem('alumni-theme');if(t==='light'||t==='dark'){document.documentElement.dataset.theme=t;document.documentElement.dataset.themeChoice=t}}catch{}\n${TURN}`;
   const searchJs = search ? searchScript(search.items, search.adult) : '';
-  if (google) head = head.replace('<script src="https://accounts.google.com/gsi/client" async></script>', '');
   const bodyJs = `${RUN}\n${body.seg ? SEGJS : ''}\n${searchJs}\n${nets ? NETJS + nets : ''}\n${script}\n${google ? GOOGLE_LOAD : ''}`;
   const hashes = `${await cspHash(headJs)} ${await cspHash(bodyJs)}`;
   const csp = google
@@ -983,12 +983,12 @@ try{const o=await post('/api/area/riautentica-sfida',{});const a=await navigator
 await post('/api/area/riautentica',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature)});stRa.textContent='Identità confermata per 5 minuti.'}catch{stRa.textContent='Conferma non riuscita. Riprova.'}pkBtn.removeAttribute('aria-busy')}}
 ${hasGoogle ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('fc-ra-g');if(!el)return;google.accounts.id.initialize({client_id:${jsJson(env.GOOGLE_CLIENT_ID)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});stRa.textContent='Identità confermata per 5 minuti.'}catch{stRa.textContent='Account Google non corrispondente. Usa l’email con cui sei iscritto.'}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline';google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'large',text:'signin_with',shape:'rectangular',locale:'it'})};` : ''}`;
   return shell(title, {main: `<h1>${esc(title)}</h1><div class="box"><p style="color:var(--i)">${summary}</p><form method="post">${extraForm}${reauthBlock}<button class="b wide" style="margin-top:18px" type="submit">${esc(buttonLabel)}</button></form></div><p style="text-align:center;margin-top:16px">${back}</p>`},
-    {door: true, referrer, status, head: !fresh && hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', google: !fresh && hasGoogle, script});
+    {door: true, referrer, status, google: !fresh && hasGoogle, script});
 }
 
 function loginPage(googleId, next = '/area') {
   const dest = safeNext(next);
-  const google = googleId ? `<div id="gbtn" class="gbtn"></div><p class="st" id="st3" role="status"></p>` : '';
+  const google = googleId ? `<div id="gbtn" class="gbtn"></div><p class="hint google-note">Google può usare cookie tecnici propri per l’accesso. <a href="/cookie">Cookie</a></p><p class="st" id="st3" role="status"></p>` : '';
   return shell('Accedi', {main: `<h1>Accedi</h1><div class="box"><button class="b wide" id="go">Accedi con la chiave d’accesso</button><p class="st" id="st" role="status"></p>${google}
 <p class="or"><span>oppure con email e password</span></p><form id="pw"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required><label for="pp">Password</label><input id="pp" type="password" autocomplete="current-password" required><button class="b ghost wide" style="margin-top:16px">Accedi con la password</button><p class="st" id="st2" role="status"></p></form></div>
 <details class="help"><summary>Password dimenticata o telefono nuovo?</summary><form id="aiuto"><p>Scrivi l’email con cui ti sei iscritto: avvisiamo i fondatori, che ti mandano un nuovo link d’accesso.</p><label for="ae">Email</label><input id="ae" type="email" autocomplete="email" required><button class="b ghost" style="margin-top:14px">Chiedi un nuovo link</button><p class="st" id="st4" role="status"></p></form></details>
@@ -1003,7 +1003,7 @@ try{await post('/api/chiave/entra-password',{email:document.getElementById('em')
 document.getElementById('aiuto').onsubmit=async e=>{e.preventDefault();const s4=document.getElementById('st4'),b=e.target.querySelector('button');b.setAttribute('aria-busy','true');
 try{await post('/api/chiave/aiuto',{email:document.getElementById('ae').value.trim()});s4.textContent='Fatto. Se l’email è di un iscritto, ti arriva un nuovo link appena uno dei fondatori lo vede.';b.disabled=true}catch(x){s4.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Non è partita. Riprova.'}b.removeAttribute('aria-busy')};
 ${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('gbtn');google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{const s3=document.getElementById('st3');s3.textContent='';try{await post('/api/chiave/google',{credential:r.credential});location.href=NEXT}catch(x){s3.textContent='Questo account Google non corrisponde a nessun iscritto. Usa l’email con cui ti sei iscritto.'}}});
-google.accounts.id.renderButton(el,{type:'standard',theme:(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',size:'large',text:'signin_with',shape:'rectangular',logo_alignment:'center',width:Math.min(400,Math.round(el.clientWidth)),locale:'it'})};` : ''}`, head: googleId ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', door: true, google: Boolean(googleId), agent: true});
+google.accounts.id.renderButton(el,{type:'standard',theme:(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',size:'large',text:'signin_with',shape:'rectangular',logo_alignment:'center',width:Math.min(400,Math.round(el.clientWidth)),locale:'it'})};` : ''}`, door: true, google: Boolean(googleId), agent: true});
 }
 
 function cardContacts(c) {
@@ -1533,7 +1533,7 @@ const lok=document.getElementById('leave-ok'),lgo=document.getElementById('leave
 lok.addEventListener('change',()=>{lgo.disabled=!lok.checked});
 lgo.onclick=async()=>{if(!lok.checked)return;say('st-leave','');lgo.setAttribute('aria-busy','true');try{await post('/api/area/cancella',lpw&&lpw.value?{currentPw:lpw.value}:{});location.href='/'}catch(x){lgo.removeAttribute('aria-busy');say('st-leave',x.message==='riautentica'?'Conferma prima la tua identità (password attuale, chiave d’accesso o Google).':x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Non è andata. Scrivici a info@alumnigalileipz.org.')}};`;
 
-  return shell('Impostazioni', {nav: accountNav(me, 'impostazioni'), seg: areaSections(me, env), main: `<a class="crumb" href="/area">← Torna all’area</a><h1>Impostazioni</h1>${pwSection}${sessSection}${assistants ? assistants.html : ''}${adultSection}${exitSection}`}, {wide: true, home: '/area', head: hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', script: script + (assistants ? assistants.js : ''), google: hasGoogle, search: {items: areaSearchItems(me, env, cards), adult}});
+  return shell('Impostazioni', {nav: accountNav(me, 'impostazioni'), seg: areaSections(me, env), main: `<a class="crumb" href="/area">← Torna all’area</a><h1>Impostazioni</h1>${pwSection}${sessSection}${assistants ? assistants.html : ''}${adultSection}${exitSection}`}, {wide: true, home: '/area', script: script + (assistants ? assistants.js : ''), google: hasGoogle, search: {items: areaSearchItems(me, env, cards), adult}});
 }
 
 export const siteOrigin = (env, url) => env.DEV === '1' && env.DEV_ORIGIN ? env.DEV_ORIGIN : url.origin;
@@ -1584,9 +1584,9 @@ export async function handle(request, env, ctx, url, deps) {
     const [dashData, cards] = await Promise.all([F.data(env, {tgApi: deps.tgApi, webhookUrl: deps.TG_WEBHOOK_URL, wa}), listVisibleCards(env, me)]);
     const hasGoogle = Boolean(env.GOOGLE_CLIENT_ID);
     const freshReauth = hasFreshReauth(ses);
-    const head = `<style>${F.CSS}</style>${hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : ''}`;
+    const head = `<style>${F.CSS}</style>`;
     return shell('Dashboard fondatori',
-      {nav: accountNav(me, 'fondatori'), seg: areaSections(me, envEff), main: F.page(dashData, me, envEff, {WA_TAG, TG_TAG, freshReauth})},
+      {nav: accountNav(me, 'fondatori'), seg: areaSections(me, envEff), main: F.page(dashData, me, envEff, {WA_TAG, TG_TAG, freshReauth, reauthLeft: freshReauth ? REAUTH_MS - (Date.now() - ses.reauthAt) : 0})},
       {wide: true, home: '/area', head, google: hasGoogle, nets: CHIJS, script: F.script(dashData, me, envEff, {freshReauth, NOKEY}), search: {items: areaSearchItems(me, envEff, cards), adult: isAdult(me)}});
   }
   const peerOriginOk = () => {

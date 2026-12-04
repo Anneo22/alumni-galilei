@@ -286,7 +286,7 @@ export const mails = {
         buttons: [{href: gmail(reachOut(v), env.TO), label: `Scrivi a ${first(v.nome)}`}], foot})};
   },
   uscita: (v, at) => {
-    const title = `${v.nome} è uscito dalla rete`, foot = `Il ${when(at)}, dall’area riservata. I suoi dati sul sito sono già cancellati. Entro 30 giorni: toglietelo dai gruppi e cancellate le sue email dalla casella.`;
+    const title = `${v.nome} è uscito dalla rete`, foot = `Il ${when(at)}, dall’area riservata. I suoi dati sul sito sono già cancellati. Entro 30 giorni: rimuovetelo dai gruppi e cancellate le sue email dalla casella.`;
     return {subject: `Uscita: ${v.nome}`, replyTo: v.email, text: `${title}\n${v.email}\n\n${foot}`,
       html: letter({title, preview: 'Ha lasciato la rete dall’area riservata.', lead: v.email, foot})};
   },
@@ -555,7 +555,7 @@ async function esito(request, env, url) {
   if (!res.ok) return page('Già deciso', 'Questa richiesta è già stata decisa o è scaduta. L’email con i dati resta nella casella.');
   let gestione = '';
   if (a === 'ok' && res.memberId) {
-    gestione = `<p style="margin-top:22px;font-size:.9375rem">Link rapidi (validi 30 giorni; poi li trovi nella <a href="/fondatori">Dashboard fondatori</a>): <a href="${esc(await link(env, '/api/accesso', {id: res.memberId, a: 'nuovo'}))}">nuovo link d’accesso</a> (se cambia telefono) · <a href="${esc(await link(env, '/api/accesso', {id: res.memberId, a: 'revoca'}))}">togli l’accesso</a>.</p>`;
+    gestione = `<p style="margin-top:22px;font-size:.9375rem">Link rapidi (validi 30 giorni; poi li trovi nella <a href="/fondatori">Dashboard fondatori</a>): <a href="${esc(await link(env, '/api/accesso', {id: res.memberId, a: 'nuovo'}))}">nuovo link d’accesso</a> (se cambia telefono) · <a href="${esc(await link(env, '/api/accesso', {id: res.memberId, a: 'revoca'}))}">rimuovi l’accesso</a>.</p>`;
   }
   const draft = `<a class="b" href="${esc(res.gmail)}" rel="noopener noreferrer">${a === 'ok' ? 'Scrivi il benvenuto in Gmail' : 'Scrivi la risposta in Gmail'}</a><br><a class="s" href="${esc(res.mailto)}">Oppure con un’altra app</a>`;
   return a === 'ok'
@@ -584,7 +584,7 @@ async function accesso(request, env, url) {
   const who = `${esc(m.v.nome)}<br>${esc(m.v.email)}`;
   if (request.method !== 'POST') {
     if (a === 'nuovo') return page('Nuovo link d’accesso?', who, '<form method="post"><button class="b">Sì, crea il link</button></form>');
-    const t = a === 'revoca' ? ['Togliere l’accesso?', 'Sì, togli l’accesso'] : ['Confermare la maggiore età?', 'Sì, conferma 18+'];
+    const t = a === 'revoca' ? ['Rimuovere l’accesso?', 'Sì, rimuovi l’accesso'] : ['Confermare la maggiore età?', 'Sì, conferma 18+'];
     return area.founderConfirmPage({
       title: t[0],
       summary: who,
@@ -603,7 +603,7 @@ async function accesso(request, env, url) {
   }
   const res = await performMemberAction(env, url, {id, a});
   if (!res.ok) return page('Nessun accesso', 'Questa persona non ha più accesso all’area riservata.');
-  if (a === 'revoca') return page('Accesso tolto', `${who}<br><br>Non può più entrare e la sua scheda è sparita dall’area riservata. Toglilo anche dai gruppi.`);
+  if (a === 'revoca') return page('Accesso rimosso', `${who}<br><br>Non può più entrare e la sua scheda è sparita dall’area riservata. Rimuovilo anche dai gruppi.`);
   if (a === 'maggiorenne') {
     return page('Maggiore età confermata', `${who}<br><br>Ora può accedere alla directory dei maggiorenni (la sua scheda resta nascosta finché non sceglie di mostrarla). Il messaggio di conferma è pronto in Gmail.`, `<a class="b" href="${esc(res.gmail)}" rel="noopener noreferrer">Scrivilo in Gmail</a><br><a class="s" href="${esc(res.mailto)}">Oppure con un’altra app</a>`);
   }
