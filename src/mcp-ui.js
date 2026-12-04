@@ -1,4 +1,4 @@
-// The in-chat view (MCP Apps ui:// resource, also used by ChatGPT) for «cerca_persone» and «il_mio_profilo»: the same
+// The in-chat view (MCP Apps ui:// resource, also used by ChatGPT) for «cerca_persone» and «leggi_profilo»: the same
 // member cards as the site's directory (medal, rows, «Può aiutare» and «Interessi» chips, the yellow own card), with the
 // words that matched the request highlighted. The CSS rules, palette and drawings come from src/area.js, so the two never
 // drift; the fonts are the site's own files. Every value is set with textContent; no request except the fonts.

@@ -5,7 +5,7 @@
 // Every request needs an OAuth token from src/oauth.js, issued only to verified adult members. Without one, even
 // initialize answers HTTP 401 with a WWW-Authenticate challenge pointing at the protected resource metadata: that is
 // how Claude and ChatGPT detect, when the URL is pasted, that the connector needs a sign-in, and start it on their own.
-// (Anonymous tools would make Claude detect «No sign-in»; regolamento and come_iscriversi are on the public site anyway.)
+// (Anonymous tools would make Claude detect «No sign-in»; leggi_regolamento and spiega_iscrizione are on the public site anyway.)
 //
 // What never leaves: contact values, emails, phone numbers, minors, members with hidden cards or who switched off
 // «Trovabile dagli assistenti AI», founder tools (there are none). At most 10 results per search, a per-token rate
@@ -53,23 +53,27 @@ const PROFILE_OUT = OBJ({
 }, {required: ['tipo', 'nome', 'tag', 'scheda_visibile', 'trovabile_assistenti', 'link_profilo']});
 
 export const TOOLS = [
-  {name: 'regolamento', title: 'Regolamento',
-    description: 'Il regolamento pubblico di Alumni Galilei · Potenza: chi può partecipare, regole di comportamento nei gruppi, tutela dei minori, come si esce dalla rete.',
+  {name: 'leggi_regolamento', title: 'Regolamento',
+    description: 'Il regolamento pubblico di Alumni Galilei · Potenza: chi può partecipare, regole di comportamento nei gruppi, tutela dei minori, come si esce dalla rete. ' +
+      'Usalo quando l’utente chiede quali sono le regole della rete, cosa si può fare nei gruppi o come si esce. Restituisce il testo pubblicato sul sito con il link alla pagina.',
     inputSchema: OBJ(), annotations: {title: 'Regolamento', readOnlyHint: true, destructiveHint: false, openWorldHint: false},
     _meta: {securitySchemes: MEMBER}},
-  {name: 'come_iscriversi', title: 'Come iscriversi',
-    description: 'Chi può entrare in Alumni Galilei · Potenza e come si fa: il modulo sul sito, la conferma di due iscritti o la verifica dei fondatori, cosa succede dopo, gli spazi per età.',
+  {name: 'spiega_iscrizione', title: 'Come iscriversi',
+    description: 'Chi può entrare in Alumni Galilei · Potenza e come si fa: il modulo sul sito, cosa chiede a ex studenti e studenti, la conferma di due iscritti o la verifica dei fondatori, cosa succede dopo, gli spazi per età. ' +
+      'Usalo quando l’utente chiede come iscriversi o come far entrare un amico o un compagno di classe. Non iscrive nessuno: l’iscrizione si fa solo dal modulo sul sito.',
     inputSchema: OBJ(), annotations: {title: 'Come iscriversi', readOnlyHint: true, destructiveHint: false, openWorldHint: false},
     _meta: {securitySchemes: MEMBER}},
-  {name: 'il_mio_profilo', title: 'Il mio profilo',
-    description: 'Il profilo del socio collegato: di cosa si occupa, città, università, tag su cui può dare una mano, interessi, se la scheda è visibile e se è trovabile dagli assistenti. Non contiene email né recapiti.',
+  {name: 'leggi_profilo', title: 'Il mio profilo',
+    description: 'Il profilo del socio collegato: di cosa si occupa, città, università, tag su cui può dare una mano, interessi, se la scheda è visibile e se è trovabile dagli assistenti. ' +
+      'Usalo quando l’utente vuole vedere il proprio profilo o prima di proporre una modifica, per partire dai valori attuali. Non contiene email né recapiti.',
     inputSchema: OBJ(), outputSchema: PROFILE_OUT, annotations: {title: 'Il mio profilo', readOnlyHint: true, destructiveHint: false, openWorldHint: false},
     _meta: {securitySchemes: MEMBER, ...UI_META, 'openai/toolInvocation/invoking': 'Apro il profilo…', 'openai/toolInvocation/invoked': 'Profilo pronto'}},
   {name: 'modifica_profilo', title: 'Modifica il mio profilo',
     description: 'Aggiorna il profilo del socio collegato. Si possono cambiare solo: di cosa si occupa (settore), città o area, università, tag su cui può aiutare e interessi. ' +
       'Usalo quando l’utente dice qualcosa di sé che può stare sul profilo («mi piace il nuoto» → aggiungi_interessi; «lavoro come giardiniere» → settore): prima proponi la modifica con le parole esatte e chiedi conferma, poi salva. ' +
-      'Una stringa vuota cancella il campo. Per i tag usa aggiungi_tag e rimuovi_tag per cambiarne alcuni, oppure aiuto_tag per sostituire tutto l’elenco (al massimo ' + store.MAX_HELP_TAGS + ' tag da ' + store.MAX_HELP_TAG_LEN + ' caratteri, senza link, email o numeri di telefono). ' +
-      'Recapiti e visibilità della scheda si cambiano solo sul sito.',
+      'Per i tag usa aggiungi_tag e rimuovi_tag per cambiarne alcuni, oppure aiuto_tag per sostituire tutto l’elenco (al massimo ' + store.MAX_HELP_TAGS + ' tag da ' + store.MAX_HELP_TAG_LEN + ' caratteri, senza link, email o numeri di telefono). ' +
+      'Recapiti e visibilità della scheda si cambiano solo sul sito. ' +
+      'Le modifiche si salvano subito e, se la scheda è visibile, le vedono gli altri soci maggiorenni sul sito e nelle ricerche dei loro assistenti. aiuto_tag e interessi sostituiscono l’intero elenco; una stringa vuota cancella il campo. Ripetere la stessa richiesta dà lo stesso risultato.',
     inputSchema: OBJ({
       settore: STR('Di cosa si occupa: studi o lavoro e settore', FIELD_MAX.settore),
       citta: STR('Città o area attuale, mai l’indirizzo', FIELD_MAX.citta),
@@ -86,12 +90,13 @@ export const TOOLS = [
     _meta: {securitySchemes: MEMBER, ...UI_META, 'openai/toolInvocation/invoking': 'Salvo il profilo…', 'openai/toolInvocation/invoked': 'Profilo salvato'}},
   {name: 'cerca_persone', title: 'Cerca iscritti',
     description: 'Trova gli iscritti di Alumni Galilei giusti per un bisogno dell’utente: chi fa un lavoro o un percorso di studi, chi può dare una mano su un tema, chi condivide un interesse. ' +
+      'Usalo quando l’utente chiede chi nella rete può aiutarlo o conosce un tema, una città o un’università. ' +
       'Cerca solo tra i maggiorenni con la scheda visibile e trovabili dagli assistenti, mai l’utente stesso. ' +
       'Metti in «testo» tutta la richiesta con le parole dell’utente, in una sola ricerca (per esempio «voglio fare l’ingegnere», «mi piace lo spazio», «trasferirmi a Londra»): la ricerca riconosce parole affini e temi vicini. ' +
       'Non inventare filtri: usa tag, settore, università o città solo se l’utente li ha detti; servono a ordinare, non escludono nessuno (chi è nella città indicata viene prima). ' +
       'Se l’utente parla di sé («mi piace il nuoto», «lavoro come giardiniere») non usare questo strumento: proponi modifica_profilo e salva solo dopo la sua conferma. ' +
       `Restituisce al massimo ${MAX_RESULTS} persone con il perché della corrispondenza e il link alla scheda sul sito; mai recapiti. ` +
-      'Se non trova nessuno dillo chiaramente, senza inventare nomi, e suggerisci la directory sul sito (link_directory).',
+      `Se non trova nessuno dillo chiaramente, senza inventare nomi, e suggerisci la directory sul sito (link_directory). Massimo ${LIMITS.searchPerHour} ricerche l’ora per socio.`,
     inputSchema: OBJ({
       testo: STR('Tutta la richiesta con le parole dell’utente, per esempio «voglio fare l’ingegnere» o «chi mi aiuta con il test di medicina»', 200),
       tag: STR('Solo se l’utente nomina un tag di aiuto, per esempio «Trovare casa da fuorisede»', 60),
@@ -109,10 +114,21 @@ export const TOOLS = [
 const toolList = () => TOOLS.map(t => ({...t, securitySchemes: t._meta.securitySchemes}));
 
 const RESOURCES = [{uri: UI_URI, name: 'schede', title: 'Schede Alumni Galilei', description: 'Vista compatta di profilo e risultati di ricerca, con i pulsanti per aprire il sito.', mimeType: UI_MIME}];
-function uiContents(base, uri = UI_URI) {
+// _meta.ui.domain is host-specific (MCP Apps spec). ChatGPT wants the app's own origin («Required when submitting a
+// plugin with UI», plugins Reference); Claude accepts only {sha256(connector URL)}.claudemcpcontent.com and shows an
+// error instead of the view for any other value (claude.com/docs/connectors/building/mcp-apps/troubleshooting). The
+// view needs no stable origin, so the field goes only to ChatGPT's clients, recognised by the token's OAuth client.
+export async function isChatGptClient(env, clientId) {
+  if (typeof clientId !== 'string') return false;
+  const onChatGpt = u => { try { return new URL(u).origin === 'https://chatgpt.com'; } catch { return false; } };
+  if (oauth.isCimdId(clientId)) return onChatGpt(clientId);
+  const client = await oauth.getClient(env, clientId, {fetch: false});
+  return Boolean(client && client.redirectUris.length && client.redirectUris.every(onChatGpt));
+}
+function uiContents(base, uri = UI_URI, {chatgpt = false} = {}) {
   // The only outside resource is the site's fonts (served with CORS by public/_headers); links open through the host.
   return [{uri, mimeType: UI_MIME, text: uiHtml(base), _meta: {
-    ui: {csp: {connectDomains: [], resourceDomains: [base]}, prefersBorder: false},
+    ui: {...(chatgpt ? {domain: base} : {}), csp: {connectDomains: [], resourceDomains: [base]}, prefersBorder: false},
     'openai/widgetDescription': 'Le schede degli iscritti come nella directory del sito, con le parole che corrispondono evidenziate e i link al sito.',
     'openai/widgetCSP': {connect_domains: [], resource_domains: [base], redirect_domains: [base]},
     'openai/widgetDomain': base,
@@ -141,7 +157,8 @@ function joinText(base) {
     'Alumni Galilei · Potenza è la rete indipendente di ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza; non è gestita dal liceo.',
     'Chi può entrare: gli ex studenti e gli studenti attuali del Galilei, a partire dai 14 anni. Per ora i docenti non sono inclusi. Partecipare non comporta quote né obblighi.',
     'Come si fa:',
-    `1. Compila il modulo «Unisciti» sulla pagina ${base}/#unisciti: nome e cognome, anno del diploma (o anno di inizio, per gli studenti), sezione ed email. Il profilo (di cosa ti occupi, città, università, in cosa puoi dare una mano) è facoltativo e vale solo per i maggiorenni.`,
+    `1. Compila il modulo «Unisciti» sulla pagina ${base}/#unisciti: nome e cognome, anno del diploma (o anno di inizio, per gli studenti), sezione ed email; gli studenti scelgono anche l’età (14–17 o 18 anni e più). Si dichiara di aver letto l’informativa privacy e di accettare il regolamento.`,
+    'Il profilo è facoltativo e vale solo per i maggiorenni. Gli ex studenti possono indicare di cosa si occupano, città, università, in cosa possono dare una mano, interessi, LinkedIn e se mostrare la scheda agli iscritti maggiorenni. Agli studenti maggiorenni chiediamo solo in cosa possono dare una mano, i loro interessi e se mostrare la scheda. Gli studenti minorenni non compilano il profilo. I recapiti si aggiungono dopo, dal Profilo.',
     '2. Due iscritti che ti conoscono possono confermare che hai frequentato il Galilei entro 14 giorni, usando le parole che dai loro. Per gli studenti, i minorenni e gli altri casi decidono i fondatori. Le richieste non decise si cancellano dopo 60 giorni.',
     '3. Dopo l’approvazione ricevi un’email con il link per entrare nell’area riservata e gli inviti ai gruppi adatti alla tua età.',
     'Spazi per età: la community WhatsApp è aperta a tutti gli iscritti dai 14 anni; il gruppo Telegram e la directory delle schede sono riservati ai maggiorenni verificati. Gli iscritti minorenni non compaiono nella directory.',
@@ -393,7 +410,7 @@ export async function handle(request, env, ctx, url) {
     case 'resources/read': {
       // Earlier view addresses stay readable: hosts cache the tool list, and a missing view shows as «Unable to reach».
       if (params.uri !== UI_URI && !/^ui:\/\/alumni-galilei\/schede(-v1)?\.html$/.test(String(params.uri))) return reply(id, {error: rpcError(modern ? -32602 : -32002, 'Resource not found', {uri: params.uri})}, modern ? 404 : 200);
-      return ok({contents: uiContents(base, String(params.uri))}, 3600000);
+      return ok({contents: uiContents(base, String(params.uri), {chatgpt: await isChatGptClient(env, auth.clientId)})}, 3600000);
     }
     case 'tools/call': {
       const tool = TOOLS.find(t => t.name === params.name);
@@ -406,9 +423,9 @@ export async function handle(request, env, ctx, url) {
         return ok({content: [{type: 'text', text: limited}], isError: true});
       }
       let out;
-      if (tool.name === 'regolamento') out = {result: {content: [{type: 'text', text: `${await rulesText(env, base)}\n\nTesto completo: ${base}/regole`}]}, count: 1};
-      else if (tool.name === 'come_iscriversi') out = {result: {content: [{type: 'text', text: joinText(base)}]}, count: 1};
-      else if (tool.name === 'il_mio_profilo') out = await toolProfile(env, base, auth);
+      if (tool.name === 'leggi_regolamento') out = {result: {content: [{type: 'text', text: `${await rulesText(env, base)}\n\nTesto completo: ${base}/regole`}]}, count: 1};
+      else if (tool.name === 'spiega_iscrizione') out = {result: {content: [{type: 'text', text: joinText(base)}]}, count: 1};
+      else if (tool.name === 'leggi_profilo') out = await toolProfile(env, base, auth);
       else if (tool.name === 'modifica_profilo') out = await toolEdit(env, base, auth, args);
       else out = await toolSearch(env, base, auth, args);
       await audit(env, auth, tool.name, out.count, out.query);

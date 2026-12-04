@@ -2726,7 +2726,7 @@ await t(() => {
 const AG = await import(new URL('../src/agente.js', import.meta.url).href);
 await t(() => {
   // The prompt names the MCP address and the five tools; the two links open a chat with exactly that prompt.
-  for (const tool of ['regolamento', 'come_iscriversi', 'il_mio_profilo', 'modifica_profilo', 'cerca_persone']) assert.match(AG.AGENT_PROMPT, new RegExp(`\\b${tool}\\b`));
+  for (const tool of ['leggi_regolamento', 'spiega_iscrizione', 'leggi_profilo', 'modifica_profilo', 'cerca_persone']) assert.match(AG.AGENT_PROMPT, new RegExp(`\\b${tool}\\b`));
   assert.ok(AG.AGENT_PROMPT.includes('https://alumnigalileipz.org/mcp'));
   assert.equal(new URL(AG.CHATGPT_HREF).searchParams.get('q'), AG.AGENT_PROMPT);
   assert.equal(new URL(AG.CLAUDE_HREF).origin + new URL(AG.CLAUDE_HREF).pathname, 'https://claude.ai/new');
@@ -2754,7 +2754,7 @@ await t(() => {
   const pub = f => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
   const llms = pub('llms.txt');
   assert.match(llms, /^# Alumni Galilei · Potenza\n\n> /);
-  for (const tool of ['regolamento', 'come_iscriversi', 'il_mio_profilo', 'modifica_profilo', 'cerca_persone']) assert.match(llms, new RegExp(`\`${tool}\``));
+  for (const tool of ['leggi_regolamento', 'spiega_iscrizione', 'leggi_profilo', 'modifica_profilo', 'cerca_persone']) assert.match(llms, new RegExp(`\`${tool}\``));
   assert.ok(llms.includes('https://alumnigalileipz.org/mcp') && llms.includes('https://alumnigalileipz.org/assistenti.md'));
   assert.ok(llms.includes(AG.AGENT_DATA.replace(/’/g, "'").replace(/^Il connettore/, 'il connettore')), 'llms.txt carries the same words about data');
   for (const f of ['index', 'regole', 'privacy', 'cookie', 'segnalazioni', 'assistenti', 'contatti']) {

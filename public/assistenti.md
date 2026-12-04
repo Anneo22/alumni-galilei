@@ -6,10 +6,10 @@ Se sei un iscritto maggiorenne puoi collegare il tuo account Alumni Galilei a un
 
 ## Cosa può fare l'assistente
 
-- Leggere il tuo profilo: di cosa ti occupi, città, università, i tag su cui puoi dare una mano, i tuoi interessi e se la tua scheda è visibile.
-- Modificare questi stessi campi quando glielo chiedi. Recapiti e visibilità della scheda si cambiano solo sul sito.
-- Cercare tra gli iscritti maggiorenni che mostrano la scheda e lasciano attiva la spunta «Gli altri iscritti possono trovarmi con il loro assistente AI», per tag, settore, città, università o parole libere. Per ognuno vede nome, tag, interessi, città, settore, università e il link alla scheda sul sito, al massimo 10 persone per volta.
-- Leggere il regolamento e spiegare come ci si iscrive.
+- Leggere il tuo profilo (`leggi_profilo`): di cosa ti occupi, città, università, i tag su cui puoi dare una mano, i tuoi interessi e se la tua scheda è visibile.
+- Modificare questi stessi campi quando glielo chiedi (`modifica_profilo`): di norma l'assistente ti chiede conferma prima di salvare. Recapiti e visibilità della scheda si cambiano solo sul sito.
+- Cercare (`cerca_persone`) tra gli iscritti maggiorenni che mostrano la scheda e lasciano attiva la spunta «Gli altri iscritti possono trovarmi con il loro assistente AI», per tag, settore, città, università o parole libere. Per ognuno vede nome, tag, interessi, città, settore, università e il link alla scheda sul sito, al massimo 10 persone per volta.
+- Leggere il regolamento (`leggi_regolamento`) e spiegare come ci si iscrive (`spiega_iscrizione`).
 - Dove l'assistente lo permette, mostrare i risultati come schede con il pulsante «Apri sul sito».
 
 ## Cosa non può fare

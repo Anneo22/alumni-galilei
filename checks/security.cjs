@@ -269,10 +269,10 @@ async function assistants() {
       need(r.status===401,`${method}: expected 401, received ${r.status}`); guarded(r); denyBody(r);
       assert.equal(r.headers['www-authenticate'],CHALLENGE); need(!/"result"|serverInfo|cerca_persone/.test(r.body),`${method}: data before sign-in`);
     }
-    for (const name of ['regolamento','come_iscriversi']) { const r = await mcpCall(name,{}); need(r.status===401,`${name}: expected 401, received ${r.status}`); guarded(r); denyBody(r); }
+    for (const name of ['leggi_regolamento','spiega_iscrizione']) { const r = await mcpCall(name,{}); need(r.status===401,`${name}: expected 401, received ${r.status}`); guarded(r); denyBody(r); }
   });
   await check('AI assistants: member tools without a valid token get the 401 challenge, never data',async()=>{
-    for (const token of [null,'agt_'+'x'.repeat(43),'not-a-token']) for (const name of ['il_mio_profilo','modifica_profilo','cerca_persone']) {
+    for (const token of [null,'agt_'+'x'.repeat(43),'not-a-token']) for (const name of ['leggi_profilo','modifica_profilo','cerca_persone']) {
       const r = await mcpCall(name,{testo:'Fixture',citta:'x'},token); need(r.status===401,`${name}: expected 401, received ${r.status}`); guarded(r); denyBody(r);
       need(/resource_metadata="https:\/\/alumnigalileipz\.org\/\.well-known\/oauth-protected-resource\/mcp"/.test(r.headers['www-authenticate']||''),'missing WWW-Authenticate challenge');
     }
@@ -315,18 +315,18 @@ async function assistants() {
     const init = await http('/mcp',{method:'POST',origin:null,data:{jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'probe',version:'1'}}},extra:{Authorization:'Bearer '+access_token}});
     need(init.status===200 && JSON.parse(init.body).result.serverInfo.name==='alumni-galilei','initialize with a token failed'); guarded(init);
     const list = await http('/mcp',{method:'POST',origin:null,data:{jsonrpc:'2.0',id:2,method:'tools/list'},extra:{Authorization:'Bearer '+access_token}});
-    assert.deepEqual(JSON.parse(list.body).result.tools.map(t=>t.name),['regolamento','come_iscriversi','il_mio_profilo','modifica_profilo','cerca_persone']);
-    const rules = await mcpCall('regolamento',{},access_token); need(rules.status===200,'regolamento with a token failed'); denyBody(rules);
+    assert.deepEqual(JSON.parse(list.body).result.tools.map(t=>t.name),['leggi_regolamento','spiega_iscrizione','leggi_profilo','modifica_profilo','cerca_persone']);
+    const rules = await mcpCall('leggi_regolamento',{},access_token); need(rules.status===200,'regolamento with a token failed'); denyBody(rules);
     const search = await mcpCall('cerca_persone',{testo:'Fixture'},access_token); guarded(search);
     need(search.body.includes(names.card),'visible card not found');
     absent(search.body,[cardEmail,...hiddenContacts,emails.card,emails.adult,names.minor,emails.minor,names.pending,meta,wa,signKey,hmacKey]);
-    const me = await mcpCall('il_mio_profilo',{},access_token); need(me.body.includes(names.adult),'own profile missing'); absent(me.body,[emails.adult,cardEmail]);
+    const me = await mcpCall('leggi_profilo',{},access_token); need(me.body.includes(names.adult),'own profile missing'); absent(me.body,[emails.adult,cardEmail]);
     const settings = await response('/area/impostazioni',{role:'adult'},200); need(settings.body.includes('Assistenti collegati'),'Assistenti collegati missing');
     const grant = (settings.body.match(/data-ai-revoke="([^"]+)"/)||[])[1]; need(grant,'no Revoca button');
     errorJson(await response('/api/area/assistenti/revoca',{role:'adult',method:'POST',origin:'https://foreign.example.com',data:{id:grant}},403),'origin');
     errorJson(await post('/api/area/assistenti/revoca','minor',{id:grant},404),'assistente');
     await post('/api/area/assistenti/revoca','adult',{id:grant});
-    need((await mcpCall('il_mio_profilo',{},access_token)).status===401,'token alive after Revoca');
+    need((await mcpCall('leggi_profilo',{},access_token)).status===401,'token alive after Revoca');
   });
 }
 async function main() {
