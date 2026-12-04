@@ -109,13 +109,13 @@ async function signUp(b, eng, who) {
 }
 
 // Use the full 390 CSS-pixel viewport, 1:1, and center the subject clear of the sticky header.
-async function peerShots(p, target, eng, name) {
+async function peerShots(p, target, eng, name, prefix = 'peer') {
   if (!shots || eng !== 'chromium') return;
   await target.evaluate(el => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); el.scrollIntoView({block: 'center', behavior: 'instant'}); });
   await p.evaluate(() => document.fonts.ready);
   for (const colorScheme of ['light', 'dark']) {
     await p.emulateMedia({colorScheme});
-    await p.screenshot({path: path.join(shots, `peer-${name}-${colorScheme}.png`), scale: 'css', animations: 'disabled'});
+    await p.screenshot({path: path.join(shots, `${prefix}-${name}-${colorScheme}.png`), scale: 'css', animations: 'disabled'});
   }
   await p.emulateMedia({colorScheme: null});
 }
@@ -296,6 +296,38 @@ async function activate(b, eng, link) {
         need(await card.isVisible() && !(await V.p.locator(`#scheda-${viewer.id}`).isVisible()), 'directory text filter did not match the interest');
         await card.scrollIntoViewIfNeeded(); await shot(V.p, eng, 'directory-card');
         clean(V.p); await V.c.close(); return 'card with its three tags and searchable interest';
+      });
+      await step(eng, 'Segnala: a card reported, founders archive it', async () => {
+        const note = `Nota di prova ${tag}${eng[0]}`;
+        const V = await context(b, eng, viewer.token);
+        await V.p.goto(U + '/area', {waitUntil: 'networkidle'});
+        need(await V.p.locator(`#scheda-${viewer.id} [data-segnala]`).count() === 0, 'Segnala offered on your own card');
+        const btn = V.p.locator('#dir-grid li', {hasText: adult.nome}).locator('[data-segnala]');
+        await btn.scrollIntoViewIfNeeded(); await btn.click();
+        await V.p.waitForSelector('#seg-dlg[open]');
+        need(await V.p.textContent('#seg-who') === adult.nome, 'the dialog names someone else');
+        await V.p.click('#seg-send');
+        need(/Scegli un motivo/.test(await V.p.textContent('#st-seg')), 'sent without a reason');
+        await V.p.locator('#seg-dlg label', {hasText: 'Comportamento scorretto'}).click();
+        await V.p.fill('#seg-nota', note);
+        need(await V.p.textContent('#seg-count') === `${note.length}/300`, 'note counter not updated');
+        await peerShots(V.p, V.p.locator('#seg-dlg'), eng, 'dialog', 'segnala');
+        await V.p.click('#seg-send');
+        await V.p.waitForFunction(() => /arrivata a noi due/.test(document.getElementById('st-seg').textContent), null, {timeout: 8000});
+        await V.p.click('#seg-close');
+        need(await btn.isDisabled() && (await btn.textContent()).trim() === 'Segnalata', 'card button not marked as reported');
+        clean(V.p); await V.c.close();
+        await F.p.goto(U + '/fondatori', {waitUntil: 'networkidle'});
+        const exp = F.p.locator('#exp-segnalazioni');
+        if (await exp.getAttribute('aria-expanded') === 'false') await exp.click();
+        const row = F.p.locator('[id^=rep-row-]', {hasText: note});
+        need(await row.count() === 1, 'report not in the founders\' list');
+        const text = await row.textContent();
+        need(text.includes(adult.nome) && text.includes(`segnalata da ${viewer.nome}`) && text.includes('Comportamento scorretto'), `row: ${text.replace(/\s+/g, ' ').slice(0, 140)}`);
+        await peerShots(F.p, F.p.locator('#tile-segnalazioni'), eng, 'fondatori', 'segnala');
+        await row.getByRole('button', {name: /Archivia/}).click();
+        await row.waitFor({state: 'detached', timeout: 8000});
+        clean(F.p); return 'reason + note sent; listed with both names; archived';
       });
       await step(eng, 'Minor signs up on the homepage', () => signUp(b, eng, minor));
       await step(eng, 'Founder approves the minor', async () => { const r = await approve(F.p, eng, minor, 'minore'); minorLink = r.invite; return r.note; });

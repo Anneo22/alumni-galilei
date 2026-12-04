@@ -17,7 +17,7 @@ const cardEmail = 'published-card@example.com', hiddenEmail = 'private-card@exam
 const hiddenContacts = [hiddenEmail,'+12025550129','fixturehidden','fixture-private-li'];
 const names = {}, emails = {}, ids = {}, cookies = {}, checks = [];
 const pathOf = action => '/api/fondatori/' + action;
-const routes = ['esito','accesso','mail','telegram/reset','telegram/revoca-tutti','telegram/webhook','whatsapp','segreti','testimone'].map(pathOf);
+const routes = ['esito','accesso','mail','telegram/reset','telegram/revoca-tutti','telegram/webhook','whatsapp','segreti','testimone','segnalazioni/archivia'].map(pathOf);
 const pages = ['/area','/area/profilo','/area/impostazioni'];
 const secretFields = {action:'add', nome:meta, sblocca:'Fixture service', dove:'Vault fixture', chi:'Test team'};
 let requests = 0;
@@ -241,6 +241,23 @@ async function contracts(dbEnv) {
     const mixed = await post(pathOf('mail'),'founder',{...mail,memberId:ids.adult},400); assert.equal(JSON.parse(mixed.body).error,'destinatario');
     const sent = await post(pathOf('mail'),'founder',mail); need(JSON.parse(sent.body).id?.startsWith('dev-'),'expected fake mail provider');
     assert.equal(JSON.parse((await post(pathOf('mail'),'founder',mail,410)).body).error,'scaduto');
+  });
+  await check('Segnala: adults only, same Origin, visible cards only, one open report; founders archive',async()=>{
+    const api = '/api/area/segnala', body = {id:ids.card,motivo:'falso',nota:'Fixture note'};
+    errorJson(await post(api,null,body,401),'accesso');
+    errorJson(await post(api,'minor',body,403),'accesso');
+    for (const origin of [null,'https://foreign.example.com']) errorJson(await response(api,{role:'adult',method:'POST',origin,data:body},403),'origin');
+    errorJson(await post(api,'adult',{id:ids.minor,motivo:'falso'},404),'mancante');
+    errorJson(await post(api,'adult',{id:ids.adult,motivo:'falso'},404),'mancante');
+    errorJson(await post(api,'adult',{...body,motivo:'altro'},400),'campi');
+    assert.deepEqual(JSON.parse((await post(api,'adult',body)).body),{ok:true});
+    errorJson(await post(api,'adult',body,409),'doppia');
+    const dash = (await response('/fondatori',{role:'founder'},200)).body;
+    const id = dash.match(/data-rep-archive="([a-f0-9-]+)"/)?.[1]; need(id && dash.includes('Fixture note'),'report missing from the dashboard');
+    for (const role of ['adult','card']) errorJson(await post(pathOf('segnalazioni/archivia'),role,{id},403),'fondatori');
+    for (const origin of [null,'https://foreign.example.com']) errorJson(await response(pathOf('segnalazioni/archivia'),{role:'founder',method:'POST',origin,data:{id}},403),'origin');
+    assert.deepEqual(JSON.parse((await post(pathOf('segnalazioni/archivia'),'founder',{id})).body),{ok:true});
+    need(!(await response('/fondatori',{role:'founder'},200)).body.includes('data-rep-archive="'+id),'archived report still listed');
   });
   await assistants();
   await check('Logout kills the old cookie server-side',async()=>{

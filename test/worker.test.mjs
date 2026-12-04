@@ -1380,7 +1380,7 @@ await t(async () => {
   assert.match(areaHtml, /id="tg-copy"[^>]*>Copia<\/button>/);
   assert.match(areaHtml, /id="st-tg-copy"/);
   assert.match(areaHtml, /class="b comm-wa"[^>]*><svg class="brand-ico ico-wa"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>Chiedi di entrare su WhatsApp<\/span><\/a>/);
-  assert.match(areaHtml, /<p>La community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18\. Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: un fondatore approva la richiesta\. Per Telegram chiedi qui il tuo invito personale\. Non serve mostrare recapiti sulla scheda\.<\/p>/);
+  assert.match(areaHtml, /<p>La community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18\. Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: la richiesta la approva uno di noi\. Per Telegram chiedi qui il tuo invito personale\. Non serve mostrare recapiti sulla scheda\.<\/p>/);
   assert.match(areaHtml, /Puoi candidarti, o dirci in che altro modo ti piacerebbe dare una mano\./);
   assert.match(areaHtml, /Mi candido per partecipare al gruppo che guiderà l’associazione/);
   assert.ok(areaHtml.indexOf('id="c-come"') < areaHtml.indexOf('id="c-board"'), 'Collabora textarea must come before checkbox');
@@ -1419,11 +1419,16 @@ await t(async () => {
   assert.match(homeFooter, /<p class="by">A cura di <a href="contatti">Emanuele Russo e Vito Moliterni<\/a><\/p>/);
   const chi = (homeHtml.match(/<section class="founders[\s\S]*?<figure/) || [''])[0];
   assert.doesNotMatch(chi, /Russo|Moliterni|class="people"/);
-  assert.match(chi, /È un’<b>iniziativa volontaria<\/b> di due ex studenti, indipendente dal liceo\.<\/p>\n        <p class="prose">La portano avanti nel tempo libero, per chi è passato dal Galilei e per chi ci studia adesso\.<\/p>/);
+  // r26: first person plural, and no «La portano avanti nel tempo libero…» line
+  assert.match(chi, /<p class="prose">Siamo due ex studenti del Galilei\. È un’<b>iniziativa volontaria<\/b>, indipendente dal liceo e senza fini di lucro\.<\/p>\n      <\/div>/);
+  assert.doesNotMatch(chi, /tempo libero|La portano avanti/);
+  assert.doesNotMatch(readFileSync(new URL('../public/index.md', import.meta.url), 'utf8'), /tempo libero|Ne rispondono/);
   for (const f of ['privacy', 'cookie', 'regole', 'segnalazioni', 'assistenti', 'contatti']) assert.match(readFileSync(new URL(`../public/${f}.html`, import.meta.url), 'utf8'), /<p class="foot by">A cura di <a href="contatti">Emanuele Russo e Vito Moliterni<\/a><\/p>/, f);
   const contatti = readFileSync(new URL('../public/contatti.html', import.meta.url), 'utf8');
-  assert.match(contatti, /curata da Emanuele Russo e Vito Moliterni, ex studenti del Liceo Galilei \(V D, 2018\/2019\)/);
-  assert.match(readFileSync(new URL('../public/privacy.html', import.meta.url), 'utf8'), /I titolari del trattamento sono Emanuele Russo e Vito Moliterni/);
+  assert.match(contatti, /<p>Siamo Emanuele Russo e Vito Moliterni, ex studenti del Liceo Galilei \(V D, 2018\/2019\)\./);
+  assert.match(contatti, /<p>Scrivici a <a href="mailto:info@alumnigalileipz\.org">info@alumnigalileipz\.org<\/a>/);
+  assert.doesNotMatch(contatti, /loro due|ne rispondono|ne rispondiamo|i due fondatori/i);
+  assert.match(readFileSync(new URL('../public/privacy.html', import.meta.url), 'utf8'), /I titolari del trattamento siamo noi, Emanuele Russo e Vito Moliterni/);
   assert.doesNotMatch(homeFooter, /La rete indipendente di ex studenti|Il Liceo Galilei non la gestisce/);
   assert.match(homeHtml, /<svg class="ig"[^>]*aria-hidden="true">[\s\S]*?<\/svg>Instagram<\/a>/);
   assert.match(homeHtml, /touch-action:manipulation/);
@@ -2819,7 +2824,7 @@ await t(async () => {
   assert.match(area, /@media \(hover:hover\) and \(pointer:fine\)\{\.fig button\.help-chip:hover,\.flt-tag \.help-chip:hover\{background:#E3B54A;/);
   assert.doesNotMatch(area.replace(/@media \(hover:hover\) and \(pointer:fine\)\{[^{}]*\{[^{}]*\}\}/g, ''), /:hover/);
   assert.doesNotMatch(area, /\.card-interests \.help-chip\{border-radius:999px/);
-  assert.match(area, /Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: un fondatore approva la richiesta\./);
+  assert.match(area, /Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: la richiesta la approva uno di noi\./);
   assert.doesNotMatch(area, /Entra nella community WhatsApp/);
   assert.match(minor, /Su WhatsApp chiedi di entrare con lo stesso nome che usi qui/);
 });
@@ -2979,5 +2984,95 @@ await t(async () => {
   await f.drain();
   assert.equal(f.raw.prepare("SELECT count(*) AS n FROM outbox WHERE json_extract(msg, '$.channel') = 'info'").get().n, 3);
   assert.equal(await S.getMailCount(f.e), 100);
+});
+// ---- «Segnala» on directory cards (r26): reasons, note, limits, demo world, founders' list and archive ----
+await t(async () => {
+  const {db, raw} = mkD1(), {kv} = mkKv();
+  const e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => { throw new Error('kept in the outbox'); }}};
+  const meId = await A.createMember(e, {...v, nome: 'Rita Segnala', email: 'rita@x.it', presentabile: true});
+  const targetId = await A.createMember(e, {...v, nome: 'Ugo Segnalato', email: 'ugo@x.it', presentabile: true});
+  const hiddenId = await A.createMember(e, {...v, nome: 'Nascosto Nessuno', email: 'nasc@x.it', presentabile: false});
+  const minorId = await A.createMember(e, {...stMinor, nome: 'Lia Minore', email: 'lia@x.it'});
+  const demoId = await A.createMember(e, {...v, nome: 'Demo Revisore', email: 'demo@x.it', presentabile: true});
+  const demoTarget = await A.createMember(e, {...v, nome: 'Demo Scheda', email: 'demo2@x.it', presentabile: true});
+  raw.prepare('UPDATE members SET demo = 1 WHERE id IN (?, ?)').run(demoId, demoTarget);
+  const founderId = await A.createMember(e, {...v, nome: 'Paola Fondatrice', email: 'paola@x.it', fondatore: true});
+  for (const [tok, id] of [['SR', meId], ['SU', targetId], ['SMIN', minorId], ['SDEMO', demoId], ['SFR', founderId]]) await seedSession(e, tok, id);
+  const send = (cookie, body) => W.default.fetch(req('/api/area/segnala', {cookie, body}), e, ctx);
+  const outbox = () => raw.prepare('SELECT msg FROM outbox').all().map(r => JSON.parse(r.msg));
+
+  // The control: on every other card, never on your own; the dialog offers the two reasons and a 300-character note.
+  const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SR'}), e, ctx)).text();
+  const cardOf = id => html.split(`id="scheda-${id}"`)[1].split('</li>')[0];
+  assert.match(cardOf(targetId), /<div class="card-foot"><button type="button" class="seg-btn" data-segnala="[^"]+" data-nome="Ugo Segnalato" aria-haspopup="dialog" aria-label="Segnala Ugo Segnalato">[\s\S]*?<span>Segnala<\/span><\/button><\/div>$/);
+  assert.doesNotMatch(cardOf(meId), /data-segnala/);
+  assert.match(html, /<dialog class="report" id="seg-dlg"[\s\S]*?value="falso"><span>Non è del Galilei \/ profilo falso<\/span>[\s\S]*?value="comportamento"><span>Comportamento scorretto<\/span>[\s\S]*?<textarea id="seg-nota" maxlength="300"/);
+  assert.match(html, /Arriva solo a noi due e non diciamo a nessuno chi ha segnalato\./);
+  // Demo accounts see their own world without the control, and the API refuses them: nothing reaches the founders.
+  const demoHtml = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SDEMO'}), e, ctx)).text();
+  assert.match(demoHtml, /Demo Scheda/); assert.doesNotMatch(demoHtml, /data-segnala|id="seg-dlg"/);
+  assert.equal((await send('SDEMO', {id: demoTarget, motivo: 'falso'})).status, 403);
+  // Minors have no directory and cannot report.
+  assert.equal((await send('SMIN', {id: targetId, motivo: 'falso'})).status, 403);
+  // Validation: a known reason, a note of at most 300 characters, a visible adult card in the same world, not yourself.
+  assert.equal((await send('SR', {id: targetId, motivo: 'altro'})).status, 400);
+  assert.equal((await send('SR', {id: targetId, motivo: 'falso', nota: 'x'.repeat(301)})).status, 400);
+  assert.equal((await send('SR', {id: targetId, motivo: 'falso', nota: 5})).status, 400);
+  for (const id of [meId, hiddenId, minorId, demoTarget, 'nessuno']) assert.equal((await send('SR', {id, motivo: 'falso'})).status, 404, id);
+  assert.equal((await send('SDEMO', {id: targetId, motivo: 'falso'})).status, 403);
+  assert.equal(raw.prepare('SELECT count(*) AS n FROM reports').get().n, 0);
+  assert.equal(outbox().length, 0);
+
+  // A valid report: stored with names, reason and note; one email to the inbox; a second open one for the same pair is refused.
+  const ok = await send('SR', {id: targetId, motivo: 'comportamento', nota: '  Messaggi insistenti in privato.  '});
+  assert.equal(ok.status, 200);
+  const row = raw.prepare('SELECT * FROM reports').get();
+  assert.deepEqual([row.reporter_id, row.target_id, row.reporter_nome, row.target_nome, row.motivo, row.nota, row.archived_at, row.expires], [meId, targetId, 'Rita Segnala', 'Ugo Segnalato', 'comportamento', 'Messaggi insistenti in privato.', null, null]);
+  const mail = outbox().find(m => /Segnalazione dalla directory/.test(m.subject));
+  assert.ok(mail, 'founders not told');
+  assert.equal(mail.subject, 'Segnalazione dalla directory: Ugo Segnalato'); assert.equal(mail.replyTo, 'rita@x.it');
+  assert.match(mail.text, /Chi segnala: Rita Segnala\nScheda segnalata: Ugo Segnalato\nMotivo: Comportamento scorretto\n\nNota: Messaggi insistenti in privato\./);
+  assert.match(mail.html, /href="https:\/\/alumnigalileipz\.org\/fondatori#tile-segnalazioni"/);
+  const dup = await send('SR', {id: targetId, motivo: 'falso'});
+  assert.equal(dup.status, 409); assert.equal((await dup.json()).error, 'doppia');
+
+  // Founders: the «Segnalazioni» tile lists who reported whom, reason, note and date, with «Archivia».
+  const dash = await (await W.default.fetch(req('/fondatori', {method: 'GET', cookie: 'SFR'}), e, ctx)).text();
+  assert.match(dash, /id="todo-segnalazioni"[^>]*data-count="1"/);
+  assert.match(dash, /<li class="tl hot" id="tile-segnalazioni"[\s\S]*?<h2>Segnalazioni<\/h2><span class="n" id="cnt-segnalazioni">1<\/span>/);
+  const repRow = dash.split(`id="rep-row-${row.id}"`)[1].split('</li>')[0];
+  assert.match(repRow, /<strong>Ugo Segnalato<\/strong><span>Comportamento scorretto · segnalata da Rita Segnala · \d/);
+  assert.match(repRow, /<span class="rep-nota">Nota: Messaggi insistenti in privato\.<\/span>/);
+  assert.match(repRow, /data-rep-archive="[^"]+"[^>]*>Archivia<\/button>/);
+  // Only founders archive; archiving sets a 12-month expiry, frees the pair, and the cron deletes it later.
+  const archive = (cookie, id) => W.default.fetch(req('/api/fondatori/segnalazioni/archivia', {cookie, body: {id}}), e, ctx);
+  assert.equal((await archive('SR', row.id)).status, 403);
+  assert.equal((await archive('SFR', row.id)).status, 200);
+  assert.equal((await archive('SFR', row.id)).status, 404);
+  const arch = raw.prepare('SELECT archived_at, expires FROM reports').get();
+  assert.equal(arch.expires - arch.archived_at, 365 * 86400);
+  assert.deepEqual(await S.listOpenReports(e), []);
+  assert.doesNotMatch(await (await W.default.fetch(req('/fondatori', {method: 'GET', cookie: 'SFR'}), e, ctx)).text(), /id="rep-row-/);
+  assert.equal((await send('SR', {id: targetId, motivo: 'falso'})).status, 200, 'a new report after archiving');
+  await S.purgeExpired(e, Date.now() + 364 * 86400 * 1000);
+  assert.equal(raw.prepare('SELECT count(*) AS n FROM reports').get().n, 2);
+  await S.purgeExpired(e, Date.now() + 366 * 86400 * 1000);
+  assert.equal(raw.prepare('SELECT count(*) AS n FROM reports').get().n, 1, 'archived report deleted after 12 months, open one kept');
+
+  // Daily limit: 5 reports in 24 hours per member.
+  await seedSession(e, 'SR', meId); await seedSession(e, 'SFR', founderId);  // the purge above (a year ahead) closed the sessions
+  const others = [];
+  for (let i = 0; i < 5; i++) others.push(await A.createMember(e, {...v, nome: `Altra Scheda ${i}`, email: `altra${i}@x.it`, presentabile: true}));
+  for (let i = 0; i < 4; i++) assert.equal((await send('SR', {id: others[i], motivo: 'falso'})).status, 200, `report ${i + 2}`);
+  const over = await send('SR', {id: others[4], motivo: 'falso'});
+  assert.equal(over.status, 429); assert.equal((await over.json()).error, 'limite-giorno');
+  raw.prepare('UPDATE reports SET created_at = created_at - 86401').run();
+  assert.equal((await send('SR', {id: others[4], motivo: 'falso'})).status, 200, 'the limit resets after 24 hours');
+
+  // Reports outlive either person leaving the network (names kept, ids cleared), as the privacy notice says.
+  await A.revoke(e, targetId);
+  const left = await S.listOpenReports(e);
+  assert.equal(left.find(r => r.target === 'Ugo Segnalato').targetId, null);
+  assert.match(await (await W.default.fetch(req('/fondatori', {method: 'GET', cookie: 'SFR'}), e, ctx)).text(), /<strong>Ugo Segnalato \(non è più iscritto\)<\/strong>/);
 });
 console.log(`${n} checks pass`);

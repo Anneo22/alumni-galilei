@@ -830,6 +830,54 @@ export async function setAiSearch(env, memberId, on) {
 }
 
 // ---- Scheduled expired-row cleanup ----
+// ---- Member reports («Segnala» on a directory card, migration 0010) ----
+export const REPORT_REASONS = Object.freeze({falso: 'Non è del Galilei / profilo falso', comportamento: 'Comportamento scorretto'});
+export const REPORT_NOTE_MAX = 300, REPORTS_PER_DAY = 5, REPORT_KEEP = 365 * DAY;
+
+// The member a reporter may report: someone else with a visible adult card in the reporter's own world (demo or real).
+export async function getReportTarget(env, targetId, reporterId) {
+  if (!targetId || targetId === reporterId) return null;
+  return await env.DB.prepare(
+    'SELECT id, nome FROM members WHERE id = ? AND adult = 1 AND visible = 1 AND demo = (SELECT demo FROM members WHERE id = ?)'
+  ).bind(targetId, reporterId).first() || null;
+}
+
+// {ok: true, id} or {ok: false, error: 'limite' (5 in the last 24 hours) | 'doppia' (one already open for this pair)}.
+export async function createReport(env, {reporterId, reporterNome, targetId, targetNome, motivo, nota = ''}, nowMs = Date.now()) {
+  const now = nowSec(nowMs);
+  const [recent, open] = await env.DB.batch([
+    env.DB.prepare('SELECT COUNT(*) AS n FROM reports WHERE reporter_id = ? AND created_at > ?').bind(reporterId, now - DAY),
+    env.DB.prepare('SELECT id FROM reports WHERE reporter_id = ? AND target_id = ? AND archived_at IS NULL').bind(reporterId, targetId),
+  ]);
+  if (open.results?.length) return {ok: false, error: 'doppia'};
+  if (Number(recent.results?.[0]?.n || 0) >= REPORTS_PER_DAY) return {ok: false, error: 'limite'};
+  const id = crypto.randomUUID();
+  try {
+    await env.DB.prepare(
+      'INSERT INTO reports (id, reporter_id, target_id, reporter_nome, target_nome, motivo, nota, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(id, reporterId, targetId, String(reporterNome).slice(0, 120), String(targetNome).slice(0, 120), motivo, nota || null, now).run();
+  } catch (err) {
+    if (/UNIQUE/i.test(String(err?.message || err))) return {ok: false, error: 'doppia'};
+    throw err;
+  }
+  return {ok: true, id};
+}
+
+// Open reports, newest first, for the founders' dashboard.
+export async function listOpenReports(env) {
+  const {results} = await env.DB.prepare(
+    'SELECT id, reporter_id, target_id, reporter_nome, target_nome, motivo, nota, created_at FROM reports WHERE archived_at IS NULL ORDER BY created_at DESC'
+  ).all();
+  return (results || []).map(r => ({id: r.id, reporterId: r.reporter_id || null, targetId: r.target_id || null, reporter: r.reporter_nome, target: r.target_nome,
+    motivo: r.motivo, nota: r.nota || '', at: new Date(r.created_at * 1000).toISOString()}));
+}
+
+export async function archiveReport(env, id, nowMs = Date.now()) {
+  const now = nowSec(nowMs);
+  const res = await env.DB.prepare('UPDATE reports SET archived_at = ?, expires = ? WHERE id = ? AND archived_at IS NULL').bind(now, now + REPORT_KEEP, id).run();
+  return Number(res?.meta?.changes || 0) > 0;
+}
+
 export async function purgeExpired(env, nowMs = Date.now()) {
   const now = nowSec(nowMs);
   const tgCutoff = now - 30 * DAY;
@@ -843,6 +891,7 @@ export async function purgeExpired(env, nowMs = Date.now()) {
     env.DB.prepare('DELETE FROM outbox WHERE expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM throttles WHERE expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM mail_tokens WHERE expires <= ?').bind(now),
+    env.DB.prepare('DELETE FROM reports WHERE expires IS NOT NULL AND expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM mail_counts WHERE day < ?').bind(mailMonthStart),
     env.DB.prepare('DELETE FROM telegram WHERE joined_at IS NULL AND issued_at IS NOT NULL AND issued_at <= ?').bind(tgCutoff),
     env.DB.prepare(

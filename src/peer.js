@@ -69,7 +69,7 @@ export async function planSignup(env, {id, v, nominees, base, nowMs = Date.now()
   const confirmationWords = words(nominees.length);
   response.parole = nominees.map((n, i) => ({testimone: n.slot, parola: confirmationWords[i]}));
   const applicant = infoMail(env, {to: v.email, subject: 'Le tue parole di conferma', text:
-    `Abbiamo ricevuto la tua richiesta ad Alumni Galilei.\n\n${response.parole.map(({testimone, parola}) => `Testimone ${testimone}: ${parola}`).join('\n')}\n\nDai a ogni persona solo la sua parola. Le conferme scadono dopo 14 giorni. Se non arrivano entrambe, la richiesta resta ai fondatori.`}, {request: id, nowMs});
+    `Abbiamo ricevuto la tua richiesta ad Alumni Galilei.\n\n${response.parole.map(({testimone, parola}) => `Testimone ${testimone}: ${parola}`).join('\n')}\n\nDai a ogni persona solo la sua parola. Le conferme scadono dopo 14 giorni. Se non arrivano entrambe, la richiesta la verifichiamo noi.`}, {request: id, nowMs});
   const extra = [applicant.stmt], mailIds = [applicant.id], used = new Set();
   const self = await store.getMemberIdByEmail(env, v.email);
   const matched = await Promise.all(nominees.map(n => match(env, n)));
@@ -184,7 +184,7 @@ export function cards(rows, esc) {
 
 export const CARD_JS = `document.querySelectorAll('[data-peer-answer]').forEach(b=>b.onclick=async()=>{
 const card=b.closest('[data-peer-card]'),st=card.querySelector('.st');
-if(b.dataset.peerAnswer==='flagged'&&!window.confirm('Inviare una segnalazione privata ai fondatori?'))return;
+if(b.dataset.peerAnswer==='flagged'&&!window.confirm('Mandarci una segnalazione privata?'))return;
 b.disabled=true;try{await post('/api/area/conferme',{id:card.dataset.peerCard,action:b.dataset.peerAnswer});location.reload()}
 catch{st.textContent='Risposta non inviata. Aggiorna la pagina e riprova.';b.disabled=false}
 });`;

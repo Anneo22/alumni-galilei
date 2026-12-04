@@ -118,6 +118,15 @@ const strayHover = page => page.evaluate(() => {
     await chip.tap(); await p.waitForTimeout(250);
     need(await p.locator('button.help-chip[aria-pressed=true]').count() > 0, 'filter not applied'); return (await chip.textContent()).trim();
   });
+  await check(p, 'area: Segnala (small text button) opens the dialog', async () => {
+    const btn = p.locator(`#scheda-${other.id} [data-segnala]`);
+    await btn.scrollIntoViewIfNeeded(); await btn.tap(); await p.waitForTimeout(200);
+    need(await p.locator('#seg-dlg').evaluate(d => d.open), 'dialog closed');
+    await p.locator('#seg-dlg label', {hasText: 'Comportamento scorretto'}).tap();
+    need(await p.isChecked('#seg-dlg input[value=comportamento]'), 'reason not chosen');
+    await p.locator('#seg-close').tap(); await p.waitForTimeout(200);
+    need(!(await p.locator('#seg-dlg').evaluate(d => d.open)), 'Annulla needed two taps'); return 'open, reason, closed';
+  });
   await check(p, 'area: header section link', async () => {
     const a = p.locator('.seg a').first(); await a.tap(); await p.waitForTimeout(1600);
     need(await a.getAttribute('aria-current') === 'true', 'not current'); return (await a.textContent()).trim();

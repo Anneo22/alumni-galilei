@@ -118,7 +118,7 @@ export function annotateSecrets(list, now = new Date()) {
 }
 
 export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalileipz.org/api/telegram/webhook', wa = null} = {}) {
-  const [pending, members, outbox, magThrottles, aiutoThrottles, activeTgLinks, secretsRaw, mailSentToday, mailSentMonth, peerStatus, demo] = await Promise.all([
+  const [pending, members, outbox, magThrottles, aiutoThrottles, activeTgLinks, secretsRaw, mailSentToday, mailSentMonth, peerStatus, demo, reports] = await Promise.all([
     store.listPending(env),
     store.listMembers(env),  // real members only; the reviewers' demo rows are just counted (demo)
     store.countOutbox(env),
@@ -130,6 +130,7 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
     store.getMailMonthCount(env),
     peer.summaries(env),
     store.countDemoMembers(env),
+    store.listOpenReports(env),  // «Segnala» from the directory, open ones only
   ]);
   for (const p of pending) p.witnesses = peerStatus.get(p.id) || [];
   const byId = new Map(members.map(m => [m.id, m]));
@@ -191,6 +192,7 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
     whatsapp,
     secrets,
     demo,
+    reports,
   };
 }
 
@@ -211,7 +213,7 @@ function requestDetails(v) {
   return parts.join(' · ');
 }
 
-export function page({pending, pendingAdult, pendingRecovery, members, outbox, mailSentToday = 0, mailDailyCap = MAIL_DAILY_CAP, mailSentMonth = 0, mailMonthlyCap = MAIL_MONTHLY_CAP, telegram, whatsapp, secrets, demo = 0}, me, env, {WA_TAG = 'WhatsApp', TG_TAG = 'Telegram', freshReauth = false, reauthLeft = freshReauth ? 300000 : 0} = {}) {
+export function page({pending, pendingAdult, pendingRecovery, members, outbox, mailSentToday = 0, mailDailyCap = MAIL_DAILY_CAP, mailSentMonth = 0, mailMonthlyCap = MAIL_MONTHLY_CAP, telegram, whatsapp, secrets, demo = 0, reports = []}, me, env, {WA_TAG = 'WhatsApp', TG_TAG = 'Telegram', freshReauth = false, reauthLeft = freshReauth ? 300000 : 0} = {}) {
   const ex = members.filter(m => m.v.ruolo === 'ex'), st = members.filter(m => m.v.ruolo === 'studente');
   const attivi = members.filter(m => (m.keys && m.keys.length) || m.pw).length, visibili = members.filter(m => m.visibile).length;
   const overdueSecrets = secrets.filter(s => s.overdue).length;
@@ -222,6 +224,7 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
   const todoStrip = `<section class="todo-strip" id="da-fare" aria-label="Da fare">` +
     `<a class="todo-item${pending.length ? ' hot' : ''}" id="todo-richieste" href="#tile-richieste" data-count="${pending.length}"><b id="todo-n-richieste">${pending.length}</b><span>Richieste in attesa</span></a>` +
     `<a class="todo-item${pendingAdult.length ? ' hot' : ''}" id="todo-maggiorenni" href="#tile-richieste" data-count="${pendingAdult.length}"><b id="todo-n-maggiorenni">${pendingAdult.length}</b><span>Richieste 18+ in attesa</span></a>` +
+    `<a class="todo-item${reports.length ? ' hot' : ''}" id="todo-segnalazioni" href="#tile-segnalazioni" data-count="${reports.length}"><b id="todo-n-segnalazioni">${reports.length}</b><span>Segnalazioni aperte</span></a>` +
     `<a class="todo-item${outbox ? ' hot' : ''}" id="todo-outbox" href="#tile-posta" data-count="${outbox}"><b id="todo-n-outbox">${outbox}</b><span>Email non consegnate</span></a>` +
     `<a class="todo-item${mailSentToday >= mailDailyCap || mailSentMonth >= mailMonthlyCap ? ' hot' : ''}" id="todo-mail-info" href="#tile-posta" data-count="${mailSentToday}" data-month-count="${mailSentMonth}"><b id="todo-n-mail-info">${fmtN(mailSentToday)} / ${fmtN(mailDailyCap)} oggi</b><span>Email da info@</span><small class="todo-sub" id="todo-m-mail-info">${fmtN(mailSentMonth)} / ${fmtN(mailMonthlyCap)} nel mese</small></a>` +
     `<a class="todo-item${overdueSecrets ? ' hot' : ''}" id="todo-segreti" href="#tile-segreti" data-count="${overdueSecrets}"><b id="todo-n-segreti">${overdueSecrets}</b><span>Segreti scaduti</span></a>` +
@@ -300,6 +303,18 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
     return `<li class="r r-col" id="member-row-${esc(m.id)}" data-q="${esc(qText)}"><div class="r-main"><strong>${esc(m.v.nome)}${m.v.fondatore ? ' <em>fondatore</em>' : ''}</strong><span>${esc(sub)}</span></div><div class="acts">${acts}</div><p class="st" id="st-member-${esc(m.id)}" role="status"></p><div class="draft-out" id="mail-member-${esc(m.id)}" hidden></div><div class="draft-out" id="draft-member-${esc(m.id)}" hidden></div></li>`;
   }).join('');
 
+  // 3b. «Segnalazioni»: reports from «Segnala» on directory cards; «Archivia» closes one (deleted 12 months later)
+  const gone = ' (non è più iscritto)';
+  const repRows = reports.length
+    ? `<ul class="rows" id="rep-list">${reports.map(r => `<li class="r r-col" id="rep-row-${esc(r.id)}"><div class="r-main"><strong>${esc(r.target)}${r.targetId ? '' : esc(gone)}</strong>` +
+        `<span>${esc(store.REPORT_REASONS[r.motivo] || r.motivo)} · segnalata da ${esc(r.reporter)}${r.reporterId ? '' : esc(gone)} · ${esc(when(r.at))}</span>` +
+        `${r.nota ? `<span class="rep-nota">Nota: ${esc(r.nota)}</span>` : ''}</div>` +
+        `<div class="acts"><button type="button" class="b ghost" id="rep-archive-${esc(r.id)}" data-rep-archive="${esc(r.id)}" aria-label="Archivia la segnalazione su ${esc(r.target)}">Archivia</button></div><p class="st" id="st-rep-${esc(r.id)}" role="status"></p></li>`).join('')}</ul>`
+    : '';
+  const repEmpty = `<p class="q" id="rep-empty"${reports.length ? ' hidden' : ''}>Nessuna segnalazione aperta.</p>`;
+  const repSummary = `<p id="rep-summary">${reports.length === 0 ? 'Nessuna segnalazione aperta dalla directory.' : reports.length === 1 ? 'Una segnalazione aperta dalla directory.' : `${reports.length} segnalazioni aperte dalla directory.`}</p>`;
+  const repDetail = `${repRows}${repEmpty}<p class="q">Arrivano da «Segnala» sulle schede, con un avviso in casella. Leggetele in due; quando una è gestita, archiviatela: si cancella dopo 12 mesi. Chi è segnalato non sa chi l’ha segnalato.</p>`;
+
   // 4. Telegram tile
   const tgSummary = telegram.configured
     ? `<p>${TG_TAG}: ${telegram.botUsername ? `@${esc(telegram.botUsername)}` : 'bot configurato'}${telegram.chatTitle ? ` · ${esc(telegram.chatTitle)}` : ''}${telegram.memberCount !== null ? ` · ${telegram.memberCount} membri` : ''} · <strong id="tg-wh-summary">${telegram.webhookConnected ? 'webhook attivo' : 'webhook non collegato'}</strong>.</p>`
@@ -365,6 +380,7 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
           : '<p>Nessuna richiesta in attesa.</p>',
       `${reqRows}<p class="q">Prima di approvare controllate che abbia frequentato il Galilei e scegliete esplicitamente l’età verificata. Senza decisione una richiesta si cancella da sola dopo 60 giorni.</p>${adultReqBlock}${recReqBlock}`,
       totalRequests ? ' hot' : ''),
+    tile('segnalazioni', 'Segnalazioni', reports.length, repSummary, repDetail, reports.length ? ' hot' : ''),
     tile('iscritti', 'Iscritti', members.length,
       `<div class="kpi"><div><b>${ex.length}</b><span>ex studenti</span></div><div><b>${st.length}</b><span>studenti</span></div><div><b>${attivi}</b><span>hanno attivato l’accesso</span></div><div><b>${visibili}</b><span>schede visibili</span></div></div>${demo ? `<p class="q" id="demo-count">Dati di prova per i revisori: ${demo}</p>` : ''}`,
       `<div class="m-search"><label for="members-search" class="sr-only">Cerca tra gli iscritti</label><input id="members-search" type="search" placeholder="Cerca per nome, email, anno, sezione, ruolo…" autocomplete="off"><p class="hint" id="members-count" aria-live="polite">${members.length === 1 ? '1 iscritto' : `${members.length} iscritti`}</p></div><ul class="rows" id="members-list">${memberRows}</ul>`),
@@ -379,7 +395,7 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
       `<p class="q">Le email automatiche del sito (richieste, Collabora, segnalazioni, passaggi ai 18 anni, accessi dimenticati) vanno solo alla casella dell’associazione. Le email inviate dalla dashboard partono da <code>${INFO_ADDR}</code> (massimo ${fmtN(mailDailyCap)} al giorno UTC e ${fmtN(mailMonthlyCap)} nel mese); Gmail resta sempre disponibile come alternativa.</p>`, outbox ? ' hot' : ''),
     tile('promemoria', 'Come si fa', '',
       '<p>Approvare, rimandare un link d’accesso, rimuovere qualcuno: i passaggi in breve.</p>',
-      `<ol class="steps"><li><b>Approvare.</b> Apri «Richieste da decidere», scegli l’età verificata e premi «Approva»: controlla il benvenuto pronto e invialo da info@ (oppure da Gmail).</li><li><b>Link d’accesso perso.</b> Da «Iscritti» premi «Nuovo link» e poi «Invia per email» accanto al link (oppure copialo o usa Gmail).</li><li><b>Rimuovere qualcuno.</b> Da «Iscritti» premi «Rimuovi l’accesso» (richiede conferma identità); poi rimuovilo a mano da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni e regolamento.</b> Le segnalazioni arrivano in casella: leggetele in due, prima risposta entro 7 giorni. <a href="/regole">Regolamento</a>.</li></ol>`),
+      `<ol class="steps"><li><b>Approvare.</b> Apri «Richieste da decidere», scegli l’età verificata e premi «Approva»: controlla il benvenuto pronto e invialo da info@ (oppure da Gmail).</li><li><b>Link d’accesso perso.</b> Da «Iscritti» premi «Nuovo link» e poi «Invia per email» accanto al link (oppure copialo o usa Gmail).</li><li><b>Rimuovere qualcuno.</b> Da «Iscritti» premi «Rimuovi l’accesso» (richiede conferma identità); poi rimuovilo a mano da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni e regolamento.</b> Quelle dal modulo arrivano in casella, quelle da «Segnala» anche nel riquadro «Segnalazioni»: leggetele in due, prima risposta entro 7 giorni. <a href="/regole">Regolamento</a>.</li></ol>`),
   ];
   return `<div id="dash"><section class="hello"><div><h1>Dashboard fondatori</h1><p>Ciao ${esc(me.v.nome.split(/\s+/)[0])}, ecco il quadro della rete. Trascina un riquadro dalla maniglia per spostarlo (toccala per «Sposta su» e «Sposta giù»), aprilo per gestire tutto da qui.</p></div><svg class="net" id="net-chi" viewBox="0 0 360 170" aria-hidden="true">${STARS.chi}</svg></section>${todoStrip}${reauthPanel}<ul class="tiles" id="tiles">${tiles.join('')}</ul><p class="live" aria-live="polite"></p></div>`;
 }
@@ -413,7 +429,7 @@ export const CSS = `.todo-strip{display:grid;grid-template-columns:repeat(auto-f
 .rows{list-style:none;padding:0;margin:0}.r{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--r)}.r:last-child{border-bottom:0}
 .r.r-col{flex-direction:column;align-items:stretch;gap:8px}.r-main{min-width:0}
 .r strong{display:block;font:600 1rem Commissioner,system-ui,sans-serif}.r em{font:500 .75rem Commissioner,system-ui,sans-serif;color:var(--g);font-style:normal;margin-left:6px}.r span{display:block;font:400 .875rem/1.45 Commissioner,system-ui,sans-serif;color:var(--q);word-break:break-word;overflow-wrap:anywhere}
-.decl{margin-top:4px;color:var(--i)!important}.meta-extra{margin-top:2px;font-size:.84rem!important}
+.decl{margin-top:4px;color:var(--i)!important}.r span.rep-nota{margin-top:4px;color:var(--i);white-space:pre-line}.meta-extra{margin-top:2px;font-size:.84rem!important}
 .age-pick{border:1px solid var(--r);border-radius:8px;padding:8px 12px;margin:4px 0 0;background:var(--p);display:flex;flex-wrap:wrap;gap:10px 18px}
 .age-pick legend{padding:0 4px;font:600 .85rem Commissioner,system-ui,sans-serif;color:var(--q)}
 .rad{display:inline-flex;align-items:center;gap:8px;min-height:40px;margin:0;font:500 .9rem/1.3 Commissioner,system-ui,sans-serif;color:var(--i);cursor:pointer}.rad input{width:18px;height:18px;min-height:18px;margin:0;accent-color:var(--a);flex:none}
@@ -755,6 +771,22 @@ ${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('
 
 // ---- 2. Inline requests (approve / refuse) ----
 box.addEventListener('click',async e=>{
+  const repBtn=e.target.closest('[data-rep-archive]');
+  if(repBtn){
+    const id=repBtn.dataset.repArchive,stEl=document.getElementById('st-rep-'+id);
+    repBtn.disabled=true;repBtn.setAttribute('aria-busy','true');
+    try{
+      await post('/api/fondatori/segnalazioni/archivia',{id});
+      const row=document.getElementById('rep-row-'+id);if(row)row.remove();
+      decTodo('todo-n-segnalazioni','todo-segnalazioni');
+      const cnt=document.getElementById('cnt-segnalazioni'),left=Math.max(0,Number(cnt?cnt.textContent:0)-1);if(cnt)cnt.textContent=String(left);
+      const sum=document.getElementById('rep-summary');if(sum)sum.textContent=left===0?'Nessuna segnalazione aperta dalla directory.':left===1?'Una segnalazione aperta dalla directory.':left+' segnalazioni aperte dalla directory.';
+      if(!left){const em=document.getElementById('rep-empty');if(em)em.hidden=false;const t=document.getElementById('tile-segnalazioni');if(t)t.classList.remove('hot')}
+      say(live,'Segnalazione archiviata.');
+    }catch(x){repBtn.disabled=false;say(stEl,x.message==='mancante'?'Già archiviata.':'Non è stato possibile archiviarla. Riprova.')}
+    repBtn.removeAttribute('aria-busy');
+    return;
+  }
   const reqBtn=e.target.closest('[data-req-act]');
   if(reqBtn){
     const id=reqBtn.dataset.reqId,a=reqBtn.dataset.reqAct,row=document.getElementById('req-row-'+id),stEl=document.getElementById('st-req-'+id),draftEl=document.getElementById('draft-req-'+id);

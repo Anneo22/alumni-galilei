@@ -2,11 +2,9 @@
 
 > Alumni Galilei · Potenza. Versione Markdown della pagina https://alumnigalileipz.org/contatti. Indice per assistenti AI: https://alumnigalileipz.org/llms.txt
 
-Per domande, richieste sui tuoi dati o problemi con l'iscrizione scrivi a info@alumnigalileipz.org. La casella la leggono i due fondatori; rispondiamo di solito entro 7 giorni.
+Siamo Emanuele Russo e Vito Moliterni, ex studenti del Liceo Galilei (V D, 2018/2019). Alumni Galilei · Potenza la curiamo noi, e siamo anche i titolari del trattamento dei dati. I dettagli sono nell'informativa privacy.
 
-## Chi ne risponde
-
-Alumni Galilei · Potenza è curata da Emanuele Russo e Vito Moliterni, ex studenti del Liceo Galilei (V D, 2018/2019). Ne rispondono loro due: sono anche i titolari del trattamento dei dati. I dettagli sono nell'informativa privacy.
+Scrivici a info@alumnigalileipz.org per domande, richieste sui tuoi dati o problemi con l'iscrizione. La casella la leggiamo noi due e di solito rispondiamo entro 7 giorni.
 
 ## Segnalazioni
 

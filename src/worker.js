@@ -305,6 +305,15 @@ export const mails = {
     return {subject: `Accesso: ${v.nome}`, replyTo: v.email, text: `${title}\n${v.email}\n\nCrea il nuovo link: ${nuovo}\n\n${foot}`,
       html: letter({title, preview: 'Ha chiesto un nuovo link per entrare nell’area riservata.', lead: v.email, buttons: [{href: nuovo, label: 'Crea il nuovo link'}], foot})};
   },
+  // «Segnala» on a directory card: the report is already in the dashboard; this only tells the inbox.
+  segnala: (r, at) => {
+    const reason = store.REPORT_REASONS[r.motivo] || r.motivo, title = `${r.reporter} segnala ${r.target}`;
+    const rows = [['Chi segnala', r.reporter], ['Scheda segnalata', r.target], ['Motivo', reason]];
+    const foot = `Arrivata il ${when(at)} dalla directory. Leggetela in due e archiviatela dalla Dashboard fondatori quando è gestita: chi è segnalato non sa chi l’ha segnalato.`;
+    return {subject: `Segnalazione dalla directory: ${r.target}`, replyTo: r.reporterEmail,
+      text: `${title}\n${rows.map(([k, x]) => `${k}: ${x}`).join('\n')}${r.nota ? `\n\nNota: ${r.nota}` : ''}\n\nDashboard: ${SITE}/fondatori#tile-segnalazioni\n\n${foot}`,
+      html: letter({title, preview: `${reason}.`, lead: reason, rows, text: r.nota || '', buttons: [{href: `${SITE}/fondatori#tile-segnalazioni`, label: 'Apri la dashboard'}], foot})};
+  },
   segnalazione: (v, at, env) => {
     const title = v.nome ? `Segnalazione di ${v.nome}` : 'Nuova segnalazione', lead = v.contatto || 'Anonima: nessun contatto';
     const foot = `Arrivata il ${when(at)}. Leggetela in due e trattatela con discrezione: prima risposta entro 7 giorni. Procedura in registro-trattamenti.md.`;

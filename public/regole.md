@@ -9,5 +9,5 @@ L'associazione è volontaria e indipendente e non è ancora costituita formalmen
 - La community WhatsApp è aperta dai 14 anni: lì si parla solo in pubblico. Nessun adulto può contattare in privato un minorenne conosciuto tramite la rete; se succede, segnalalo e lo allontaniamo. Il gruppo Telegram e la directory delle schede sono dai 18 anni. Eventuali iniziative che coinvolgano la scuola richiedono un accordo esplicito con l'istituto, oggi non esistente.
 - Nessuno viene aggiunto a un gruppo senza averlo chiesto. I sottogruppi nascono su richiesta e seguono queste stesse regole.
 - Gli amministratori possono rimuovere contenuti, limitare o sospendere chi viola le regole, spiegando il motivo quando è possibile senza mettere a rischio nessuno. Puoi chiedere di riesaminare la decisione scrivendo a info@alumnigalileipz.org.
-- Entrambi i fondatori gestiscono iscrizioni e segnalazioni. Puoi uscire quando vuoi e chiedere di cancellare i tuoi dati; puoi smettere di ricevere gli aggiornamenti senza uscire dalla rete.
+- Iscrizioni e segnalazioni le gestiamo noi due, insieme. Puoi uscire quando vuoi e chiedere di cancellare i tuoi dati; puoi smettere di ricevere gli aggiornamenti senza uscire dalla rete.
 - L'associazione aiuta a creare contatti, ma non garantisce lavoro, ammissioni, risultati o la disponibilità di altre persone.

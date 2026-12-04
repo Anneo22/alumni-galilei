@@ -8,9 +8,9 @@ L'associazione nasce per tenere vivi i legami tra Alumni e studenti: mettere in 
 
 ## Chi siamo
 
-È un'iniziativa volontaria di due ex studenti, indipendente dal liceo. La portano avanti nel tempo libero, per chi è passato dal Galilei e per chi ci studia adesso.
+Siamo Emanuele Russo e Vito Moliterni, ex studenti del Galilei (V D, 2018/2019). È un'iniziativa volontaria, indipendente dal liceo e senza fini di lucro.
 
-Ne rispondono Emanuele Russo e Vito Moliterni (V D, 2018/2019): https://alumnigalileipz.org/contatti
+Per scriverci: https://alumnigalileipz.org/contatti
 
 ## Domande
 
@@ -44,7 +44,7 @@ Dall'area riservata, nelle Impostazioni con «Esci dalla rete», oppure scrivend
 
 ### Dove si trova il gruppo?
 
-Gli inviti arrivano dopo la verifica: la community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18. Non serve mostrare la scheda né recapiti. Su WhatsApp chiedi di entrare con lo stesso nome dell'iscrizione: un fondatore approva la richiesta.
+Gli inviti arrivano dopo la verifica: la community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18. Non serve mostrare la scheda né recapiti. Su WhatsApp chiedi di entrare con lo stesso nome dell'iscrizione: la richiesta la approva uno di noi.
 
 ## Unisciti
 
