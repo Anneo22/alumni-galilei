@@ -62,22 +62,38 @@ async function signUp(b, eng, who) {
   if (who.minor) { await p.click('input[name=ruolo][value=studente]'); await p.check('#f-14'); }
   await p.fill('#f-nome', who.nome); await p.fill('#f-anno', String(who.minor ? new Date().getFullYear() - 2 : new Date().getFullYear() - 6)); await p.fill('#f-sez', 'C'); await p.fill('#f-mail', who.email);
   if (!who.minor) {
-    need(await p.isVisible('#f-aiu'), 'tag picker missing on the homepage');
     await p.fill('#f-settore', 'Medicina'); await p.fill('#f-citta', 'Bologna');
-    await p.click('#f-aiu'); await p.fill('#f-aiu', 'medic');
-    await p.click('#f-tag-list button:text-is("Test di Medicina")');
-    await p.fill('#f-aiu', 'Vivere a Bol'); await p.click('#f-tag-list button:text-is("Vivere a Bologna")');
+    await p.locator('#f-aiu').tap();
+    const panel = p.locator('#f-tag-list'), options = panel.getByRole('button');
+    need(await options.count() === who.helpCount, 'not all help suggestions shown on focus');
+    need(await panel.evaluate(el => el.scrollHeight <= el.clientHeight + 1), 'suggestions scroll inside the panel');
+    await p.fill('#f-aiu', 'medic');
+    const medicine = panel.getByRole('button', {name: 'Test di Medicina', exact: true, pressed: false});
+    await medicine.tap();
+    need(await medicine.count() === 0, 'selected tag still offered');
+    await p.fill('#f-aiu', 'altra citta');
+    need(await options.count() === 1, 'accent-insensitive filtering did not narrow the options');
+    await p.press('#f-aiu', 'ArrowDown'); await p.keyboard.press('Space');
     await p.fill('#f-aiu', who.custom); await p.press('#f-aiu', 'Enter');
     const chips = await p.$$eval('#f-tags .help-chip', bs => bs.map(x => x.firstChild.textContent));
     need(JSON.stringify(chips) === JSON.stringify(who.tags), `chips ${JSON.stringify(chips)}`);
+    await p.locator('#fi-aiu').tap();
+    const interestPanel = p.locator('#fi-tag-list');
+    need(await interestPanel.getByRole('button').count() === who.interestCount, 'not all interest suggestions shown on focus');
+    await p.press('#fi-aiu', 'Escape');
+    need(!(await interestPanel.isVisible()), 'Escape did not close the panel');
+    await p.locator('#fi-aiu').tap();
+    await p.fill('#fi-aiu', 'foto');
+    await interestPanel.getByRole('button', {name: who.interest, exact: true}).tap();
+    need(await p.locator('#fi-tags').getByRole('button', {name: 'Rimuovi tag ' + who.interest, pressed: true}).count() === 1, 'interest was not selected');
     await p.check('#f-presenta');
-    await p.locator('#f-tag-editor').scrollIntoViewIfNeeded(); await shot(p, eng, who.minor ? 'signup-minor' : 'signup-tags');
-  } else need(!(await p.isVisible('#f-aiu')), 'tag picker shown to a minor');
+    await p.locator('#fi-tag-editor').scrollIntoViewIfNeeded(); await shot(p, eng, 'signup-tags');
+  } else need(!(await p.isVisible('#f-aiu')) && !(await p.isVisible('#fi-aiu')), 'tag picker shown to a minor');
   await p.check('#f-ok'); await p.check('#f-regole');
   await p.click('#form button[type=submit]');
   await p.waitForSelector('#form.sent', {timeout: 8000});
   clean(p); await c.close();
-  return who.minor ? 'studente 14–17, no profile fields' : `tags ${who.tags.join(' · ')}`;
+  return who.minor ? 'studente 14–17, no profile fields' : `tags ${who.tags.join(' · ')}; interest ${who.interest}`;
 }
 
 async function approve(founderPage, eng, who, eta) {
@@ -121,10 +137,11 @@ async function activate(b, eng, link) {
   const founderPw = randomBytes(9).toString('hex');
   const founder = await seedPerson({nome: 'Fondatrice Percorso', founder: true, password: founderPw});
   const viewer = await seedPerson({nome: 'Lettore Percorso', visible: true});
+  const {HELP_SUGGESTIONS, INTEREST_SUGGESTIONS} = await import(path.join(SITO, 'src/area.js'));
   for (const eng of engines) {
     const b = await pw[eng].launch(eng === 'chromium' && process.env.CHROME ? {executablePath: process.env.CHROME} : {});
     const tag = randomBytes(2).toString('hex');
-    const adult = {nome: `Adulta Percorso ${tag}`, email: `journey-adult-${tag}${eng[0]}@example.com`, custom: 'Cucina lucana', tags: ['Test di Medicina', 'Vivere a Bologna', 'Cucina lucana'], founderPw};
+    const adult = {nome: `Adulta Percorso ${tag}`, email: `journey-adult-${tag}${eng[0]}@example.com`, custom: 'Cucina lucana', tags: ['Test di Medicina', 'Trasferirsi in un’altra città', 'Cucina lucana'], interest: 'Fotografia', helpCount: HELP_SUGGESTIONS.length, interestCount: INTEREST_SUGGESTIONS.length, founderPw};
     const minor = {nome: `Minore Percorso ${tag}`, email: `journey-minor-${tag}${eng[0]}@example.com`, minor: true, founderPw};
     const F = await context(b, eng, founder.token);
     try {
@@ -140,13 +157,20 @@ async function activate(b, eng, link) {
       let adultLink, minorLink;
       await step(eng, 'Founder approves the adult in the dashboard', async () => { const r = await approve(F.p, eng, adult, 'adulto'); adultLink = r.invite; return r.note; });
       const A = await (async () => { let x; await step(eng, 'Access link signs the adult in', async () => { x = await activate(b, eng, adultLink); return 'password set, /area'; }); return x; })();
-      await step(eng, 'Profilo already shows the sign-up tags', async () => {
+      await step(eng, 'Profilo shows tags and can edit interests', async () => {
         await A.p.goto(U + '/area/profilo', {waitUntil: 'networkidle'});
         const chips = await A.p.$$eval('#p-tags .help-chip', bs => bs.map(x => x.firstChild.textContent));
         need(JSON.stringify(chips) === JSON.stringify(adult.tags), `chips ${JSON.stringify(chips)}`);
         need(await A.p.inputValue('#p-set') === 'Medicina' && await A.p.inputValue('#p-cit') === 'Bologna', 'sign-up fields not in Profilo');
-        await A.p.locator('#p-tag-editor').scrollIntoViewIfNeeded(); await shot(A.p, eng, 'profile-tags');
-        clean(A.p); return chips.join(' · ');
+        const interest = A.p.locator('#pi-tags').getByRole('button', {name: 'Rimuovi tag ' + adult.interest, pressed: true});
+        need(await interest.count() === 1, 'sign-up interest missing in Profilo');
+        await interest.tap();
+        need(await interest.count() === 0, 'interest chip could not be removed');
+        await A.p.fill('#pi-aiu', adult.interest); await A.p.tap('#pi-tag-add');
+        await A.p.click('#prof button[type=submit]');
+        await A.p.waitForFunction(() => document.getElementById('st-prof').textContent === 'Salvato.');
+        await A.p.locator('#pi-tag-editor').scrollIntoViewIfNeeded(); await shot(A.p, eng, 'profile-tags');
+        clean(A.p); return chips.join(' · ') + '; removed and saved interest';
       });
       await step(eng, 'Community: WhatsApp URL and Telegram invite', async () => {
         await A.p.goto(U + '/area', {waitUntil: 'networkidle'});
@@ -166,8 +190,11 @@ async function activate(b, eng, link) {
         need(await card.count() === 1, 'card missing from the directory');
         const text = await card.textContent();
         need(adult.tags.every(t => text.includes(t)), 'card lacks the tags');
+        need(await card.locator('.card-interests').textContent() === 'Interessi' + adult.interest, 'card lacks a separate interests row');
+        await V.p.fill('#f-q', adult.interest.toUpperCase());
+        need(await card.isVisible() && !(await V.p.locator(`#scheda-${viewer.id}`).isVisible()), 'directory text filter did not match the interest');
         await card.scrollIntoViewIfNeeded(); await shot(V.p, eng, 'directory-card');
-        clean(V.p); await V.c.close(); return 'card with its three tags';
+        clean(V.p); await V.c.close(); return 'card with its three tags and searchable interest';
       });
       await step(eng, 'Minor signs up on the homepage', () => signUp(b, eng, minor));
       await step(eng, 'Founder approves the minor', async () => { const r = await approve(F.p, eng, minor, 'minore'); minorLink = r.invite; return r.note; });

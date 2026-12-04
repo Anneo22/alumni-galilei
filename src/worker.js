@@ -59,11 +59,12 @@ export function validate(d, now = new Date()) {
     if (aiuto) profilo.aiuto = aiuto;
     if (linkedin) profilo.linkedin = linkedin;
     if (d.presentabile === true) profilo.presentabile = true;
-    const help = store.parseHelpFields(d);  // the same validator as Profilo (/api/area/profilo)
-    if (!help.ok) errors.push(help.error);
+    const tags = store.parseProfileTags(d);  // the same validator as Profilo (/api/area/profilo)
+    if (!tags.ok) errors.push(tags.error);
     else {
-      if (help.aiutoTags?.length) profilo.aiutoTags = help.aiutoTags;
-      if (help.aiutoModo) profilo.aiutoModo = help.aiutoModo;
+      if (tags.aiutoTags?.length) profilo.aiutoTags = tags.aiutoTags;
+      if (tags.interessi?.length) profilo.interessi = tags.interessi;
+      if (tags.aiutoModo) profilo.aiutoModo = tags.aiutoModo;
     }
   }
   if (errors.length) return errors;
@@ -130,6 +131,7 @@ export function profileRows(v) {
     v.citta ? ['Città o area', v.citta] : null,
     v.universita ? ['Università', v.universita] : null,
     v.aiutoTags?.length ? ['Può aiutare su', v.aiutoTags.join(' · ')] : null,
+    v.interessi?.length ? ['Interessi', v.interessi.join(' · ')] : null,
     v.aiutoModo && store.HELP_MODES[v.aiutoModo] ? ['Come preferisce aiutare', store.HELP_MODES[v.aiutoModo]] : null,
     v.aiuto ? ['Come può aiutare', v.aiuto] : null,
     v.linkedin ? ['LinkedIn', v.linkedin] : null,
@@ -398,7 +400,7 @@ export async function decideRequest(env, url, {id, a, eta}) {
   if (a === 'ok') {
     if (eta === 'minore') {
       v = {...v, maggiorenne: false};
-      delete v.settore; delete v.citta; delete v.universita; delete v.aiuto; delete v.aiutoTags; delete v.aiutoModo; delete v.linkedin; delete v.presentabile;
+      delete v.settore; delete v.citta; delete v.universita; delete v.aiuto; delete v.aiutoTags; delete v.interessi; delete v.aiutoModo; delete v.linkedin; delete v.presentabile;
     } else {
       v = {...v, maggiorenne: true};
     }
@@ -633,7 +635,7 @@ async function segnalazione(request, env, ctx) {
   return json({ok: true});
 }
 
-// The help-tag picker for the homepage sign-up: the same suggestions and code as Profilo (src/area.js).
+// The tag pickers for the homepage sign-up: the same suggestions and code as Profilo (src/area.js).
 function tagScript(request) {
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, {status: 405, headers: {Allow: 'GET, HEAD'}});
   const h = area.secHeaders({noStore: false});

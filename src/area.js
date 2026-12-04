@@ -17,22 +17,28 @@ const DAY = 24 * 3600, INVITE_TTL = 30 * DAY, SESSION_TTL = 30 * DAY, CHALLENGE_
 const MAX_CONTACTS = 7;
 const MAX_CONTACT_LABEL = 24, MAX_CONTACT_VALUE = 200;
 const CONTACT_TYPES = {email: 'Email', tel: 'Telefono', tg: 'Username Telegram', li: 'LinkedIn', custom: 'Altro recapito'};
-// What one member can really help another with, phrased as the thing you would ask a former classmate.
-// Most common needs first: the picker shows the first eight before anything is typed. Custom tags stay allowed.
-export const HELP_SUGGESTIONS = [
-  'Scegliere l’università', 'Test di Medicina', 'Trovare casa da fuorisede', 'Scegliere tra due università',
-  'Test d’ingresso e TOLC', 'Trovare il primo lavoro', 'Trasferirsi all’estero', 'Il primo anno fuori casa',
-  'Metodo di studio all’università', 'Borse di studio e ISEE', 'Cambiare corso di laurea', 'Scegliere la magistrale',
-  'Erasmus e scambi all’estero', 'Prepararsi alla maturità', 'Studiare all’estero', 'Lavorare all’estero',
-  'Documenti per vivere all’estero', 'Vivere a Milano', 'Vivere a Roma', 'Vivere a Torino', 'Vivere a Bologna',
-  'Vivere a Napoli', 'Vivere a Bari', 'Tornare in Basilicata', 'Lavorare restando in Basilicata',
-  'Scrivere il CV', 'Prepararsi a un colloquio', 'Colloquio di lavoro in inglese', 'Primo stipendio e contratto',
-  'Trovare uno stage', 'Cambiare lavoro', 'Usare bene LinkedIn', 'Concorsi pubblici',
-  'Medicina e professioni sanitarie', 'Ingegneria', 'Informatica e programmazione', 'Imparare a programmare da zero',
-  'Economia e finanza', 'Diritto e professioni legali', 'Architettura e design', 'Insegnamento', 'Psicologia',
-  'Dottorato e ricerca', 'Forze armate e polizia', 'Aprire partita IVA', 'Dichiarazione dei redditi',
-  'Gestire i soldi da studente', 'Avviare una startup', 'Avviare un progetto personale', 'Cucinare da fuorisede',
-];
+// Concrete things you could ask a former classmate. City names belong in the city field.
+const HELP_GROUPS = {
+  'Studio': ['Scelta dell’università', 'Test di Medicina', 'TOLC', 'Metodo di studio', 'Cambiare corso', 'Magistrale',
+    'Erasmus', 'Maturità', 'Studiare all’estero', 'Dottorato', 'Scrivere la tesi'],
+  'Lavoro': ['Primo lavoro', 'Scrivere il CV', 'Colloqui', 'Colloqui in inglese', 'Primo contratto', 'Trovare uno stage',
+    'Cambiare lavoro', 'LinkedIn', 'Concorsi pubblici', 'Lavorare all’estero', 'Fare un portfolio'],
+  'Trasferirsi': ['Trovare casa da fuorisede', 'Trasferirsi in un’altra città', 'Vivere all’estero', 'Fuori casa',
+    'Visti e documenti', 'Tornare in Basilicata', 'Cucinare da fuorisede', 'Cercare coinquilini'],
+  'Professioni': ['Professioni sanitarie', 'Ingegneria', 'Informatica', 'Finanza', 'Professioni legali', 'Architettura',
+    'Insegnamento', 'Psicologia', 'Forze armate e polizia'],
+  'Soldi e pratiche': ['Borse di studio', 'ISEE', 'Aprire partita IVA', 'Dichiarazione dei redditi', 'Spese da studente', 'Capire la busta paga'],
+  'Progetti': ['Programmare da zero', 'Avviare una startup', 'Progetti personali', 'Organizzare eventi', 'Creare un sito web'],
+};
+const INTEREST_GROUPS = {
+  'Arte e cultura': ['Fotografia', 'Musica', 'Cinema', 'Lettura', 'Scrittura', 'Teatro', 'Storia', 'Arte', 'Design', 'Danza'],
+  'Sport e natura': ['Montagna', 'Corsa', 'Ciclismo', 'Calcio', 'Pallavolo', 'Nuoto', 'Arrampicata', 'Cammini', 'Natura', 'Giardinaggio'],
+  'Scienza e tecnologia': ['Startup', 'Programmazione', 'Astronomia', 'Robotica', 'Ambiente', 'Intelligenza artificiale', 'Divulgazione scientifica', 'Stampa 3D'],
+  'Tempo libero e comunità': ['Volontariato', 'Viaggi', 'Cucina', 'Giochi da tavolo', 'Videogiochi', 'Lingue',
+    'Podcast', 'Fumetti', 'Scacchi', 'Artigianato', 'Animali', 'Educazione'],
+};
+export const HELP_SUGGESTIONS = Object.values(HELP_GROUPS).flat();
+export const INTEREST_SUGGESTIONS = Object.values(INTEREST_GROUPS).flat();
 const enc = new TextEncoder();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -339,6 +345,7 @@ export function card(m) {  // what other verified adults may see; nothing for mi
     ...(m.v.settore ? {set: String(m.v.settore).slice(0, 120)} : {}),
     ...(m.v.universita ? {uni: String(m.v.universita).slice(0, 100)} : {}),
     ...(help.tags.length ? {tags: help.tags} : {}),
+    ...(m.v.interessi?.length ? {interessi: m.v.interessi} : {}),
     ...(help.note ? {aiu: help.note.slice(0, 600)} : {}),
     ...(help.modo ? {modo: help.modo} : {}),
     ...(cts.length ? {cts} : {}),
@@ -366,7 +373,7 @@ export async function createMember(env, v) {  // called when the founders approv
     delete cleanV.linkedin;
   }
   if (!adult) {
-    delete cleanV.settore; delete cleanV.citta; delete cleanV.universita; delete cleanV.aiuto; delete cleanV.aiutoTags; delete cleanV.aiutoModo; delete cleanV.contatti; delete cleanV.presentabile;
+    delete cleanV.settore; delete cleanV.citta; delete cleanV.universita; delete cleanV.aiuto; delete cleanV.aiutoTags; delete cleanV.interessi; delete cleanV.aiutoModo; delete cleanV.contatti; delete cleanV.presentabile;
   }
   const m = {id, v: cleanV, maggiorenne: adult, dal: new Date().toISOString(), visibile: adult && cleanV.presentabile === true, keys: []};
   if (prev) {
@@ -382,6 +389,7 @@ export async function createMember(env, v) {  // called when the founders approv
         if (prev.v.aiutoTags?.length) m.v.aiutoTags = prev.v.aiutoTags;
       }
       if (prev.v.aiutoModo) m.v.aiutoModo = prev.v.aiutoModo;
+      if (prev.v.interessi?.length) m.v.interessi = prev.v.interessi;
       const merged = memberContacts(prev);
       for (const c of (Array.isArray(cleanV.contatti) ? cleanV.contatti : [])) {
         if (!merged.some(x => x.t === c.t && x.v === c.v) && merged.length < MAX_CONTACTS) merged.push(c);
@@ -650,7 +658,9 @@ svg.warn-ico{display:inline-block;width:1.05em;height:1.05em;flex:none}
 #directory>h2{font:600 1.65rem/1.2 Source,Georgia,serif;margin:0 0 12px}
 .fig .card-help{display:grid;gap:6px;margin-top:6px;padding-top:10px;border-top:1px solid var(--r);min-width:0}.fig .help-mode{font-size:1rem;line-height:1.4}.help-mode .help-caption{margin-right:6px}.fig .help-note{white-space:pre-line;overflow-wrap:anywhere;line-height:1.4}
 .help-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0;list-style:none}.help-chip,.plain-contact{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--r);border-radius:6px;background:var(--p);color:var(--i);font:550 .875rem/1.3 Commissioner,system-ui,sans-serif;overflow-wrap:anywhere}.help-chips li{max-width:100%}button.help-chip{cursor:pointer;text-align:left}button.help-chip:hover,button.help-chip[aria-pressed=true]{border-color:var(--a);background:color-mix(in srgb,var(--a) 10%,var(--c))}.chip-x{font-size:1.2em;line-height:1}
-.flt-tag{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.tag-editor .help-chips:not(:empty){margin-bottom:8px}.tag-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}.tag-editor .hint{margin:6px 0 0}.tag-status:empty{display:none}.tag-suggestions{list-style:none;padding:0;margin:6px 0 0;border:1px solid color-mix(in srgb,var(--a) 55%,var(--r));border-radius:8px;background:color-mix(in srgb,var(--a) 9%,var(--c));max-height:264px;overflow:auto;box-shadow:0 6px 18px rgba(17,25,30,.12)}.tag-suggestions li+li{border-top:1px solid var(--r)}.tag-suggestions button{display:block;width:100%;min-height:44px;padding:6px 12px;border:0;background:none;color:var(--i);text-align:left;overflow-wrap:anywhere;cursor:pointer;font:550 .9375rem/1.3 Commissioner,system-ui,sans-serif}.tag-suggestions button:is(:hover,:focus-visible){background:color-mix(in srgb,var(--a) 12%,var(--c))}.tag-suggestions button:focus-visible{outline-offset:-3px}
+.flt-tag{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.tag-editor .help-chips:not(:empty){margin-bottom:8px}.tag-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}.tag-editor .hint{margin:6px 0 0}.tag-status{margin:6px 0 0;font:500 .875rem/1.4 Commissioner,system-ui,sans-serif;color:var(--i)}.tag-status:empty{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;margin:0}
+.tag-suggestions{margin:6px 0 0;padding:8px;border:1px solid var(--r);border-radius:8px;background:color-mix(in srgb,var(--a) 5%,var(--c))}.tag-suggestions>div+div{margin-top:12px}.tag-suggestions .tag-heading{margin:0 0 5px;color:var(--q);font:650 .8125rem/1.4 Commissioner,system-ui,sans-serif}.tag-row{display:flex;flex-wrap:wrap;gap:5px 6px}
+.tag-editor .help-chip,.card-interests .help-chip{border-radius:999px}.tag-suggestions .help-chip{gap:5px;padding:5px 8px;min-height:40px}.tag-suggestions .help-chip>span:first-child{color:var(--a);font-weight:700}.tag-suggestions .help-chip:focus-visible{outline-offset:1px}.card-interests .help-chip{min-height:0;padding:4px 10px}
 .legacy-help{margin:10px 0;padding:10px 12px;border:1px solid var(--r);border-radius:6px}.legacy-help p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}.help-mode-choices{border:0;padding:0;margin:16px 0 0;min-width:0}.help-mode-choices legend{padding:0;font:600 .9375rem Commissioner,system-ui,sans-serif}.help-mode-choices .check{min-height:44px;padding-top:0;margin:0;align-items:center}.help-mode-choices .check input{margin-top:0}#prof .optional{font-weight:400;color:var(--q)}
 .fig .act{margin-top:auto;padding-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.fig .act .b{min-height:42px;font-size:.875rem;padding:0 12px;max-width:100%;overflow-wrap:anywhere}
 .self-cue{display:inline-flex;align-items:center;min-height:36px;font:600 .875rem Commissioner,system-ui,sans-serif;color:var(--a);text-decoration:underline;text-underline-offset:3px}
@@ -1001,13 +1011,17 @@ function cardMeta(c) {
 }
 
 function cardSearchText(c) {
-  return [c.n, cardMeta(c), ...(c.tags || []), c.aiu].filter(Boolean).join(' ');
+  return [c.n, cardMeta(c), ...(c.tags || []), c.aiu, ...(c.interessi || [])].filter(Boolean).join(' ');
 }
 
 function cardHelp(c) {
   const tags = c.tags?.length ? `<div class="help-chips" role="group" aria-label="Tag per filtrare la directory">${c.tags.map(t => `<button type="button" class="help-chip" data-tag="${esc(store.helpTagKey(t))}" aria-pressed="false" aria-label="Filtra per ${esc(t)}">${esc(t)}</button>`).join('')}</div>` : '';
   const note = c.aiu ? `<p class="help-note">${esc(c.aiu)}</p>` : '';
   return tags || note ? `<div class="card-help"><span class="help-caption">Può aiutare</span>${tags}${note}</div>` : '';
+}
+
+function cardInterests(c) {
+  return c.interessi?.length ? `<div class="card-help card-interests"><span class="help-caption">Interessi</span><div class="help-chips">${c.interessi.map(t => `<span class="help-chip">${esc(t)}</span>`).join('')}</div></div>` : '';
 }
 
 function areaPage(me, cards, env) {
@@ -1030,7 +1044,7 @@ function areaPage(me, cards, env) {
     const cts = cardContacts(c);
     const details = detailsList([...cardIdentityRows(c), ['Professione', c.set], ['Città', c.cit], ['Università', c.uni]]);
     const acts = `${isMe ? '<a class="self-cue" href="/area/profilo">La tua scheda · Modifica</a>' : ''}${cts.map(contactButton).join('')}`;
-    return `<li class="fig${isMe ? ' fig-me' : ''}" id="scheda-${esc(encodeURIComponent(id))}"${isMe ? ' data-self="/area/profilo"' : ''} data-anno="${c.r === 'st' ? '' : esc(c.a || '')}" data-sez="${esc(c.s || '')}" data-cit="${esc((c.cit || '').toLowerCase())}" data-q="${esc(cardSearchText(c))}"><div class="who">${FIG}<div><h2>${esc(c.n)}</h2></div></div>${details}${cardHelp(c)}${acts ? `<div class="act">${acts}</div>` : ''}</li>`;
+    return `<li class="fig${isMe ? ' fig-me' : ''}" id="scheda-${esc(encodeURIComponent(id))}"${isMe ? ' data-self="/area/profilo"' : ''} data-anno="${c.r === 'st' ? '' : esc(c.a || '')}" data-sez="${esc(c.s || '')}" data-cit="${esc((c.cit || '').toLowerCase())}" data-q="${esc(cardSearchText(c))}"><div class="who">${FIG}<div><h2>${esc(c.n)}</h2></div></div>${details}${cardHelp(c)}${cardInterests(c)}${acts ? `<div class="act">${acts}</div>` : ''}</li>`;
   }).join('')}</ul><p class="empty" id="f-empty" hidden>Nessuna scheda corrisponde ai filtri scelti. <button type="button" class="link-btn" id="f-empty-reset">Azzera i filtri</button></p></section>`
     : `<section id="directory">${dirHeading}<p class="empty">Nessuno ha ancora reso visibile la propria scheda. Puoi attivare la tua da <a href="/area/profilo">Profilo</a>.</p></section>`;
 
@@ -1130,73 +1144,115 @@ export const TAG_ERRORS = {
   aiuto_tag_lungo: `Usa al massimo ${store.MAX_HELP_TAG_LEN} caratteri per tag.`,
   aiuto_tag_troppi: `Puoi aggiungere fino a ${store.MAX_HELP_TAGS} tag.`,
   aiuto_modo: 'Scegli una delle preferenze proposte.',
+  interessi_tag: 'Scrivi un interesse senza link o recapiti.',
+  interessi_tag_lungo: `Usa al massimo ${store.MAX_HELP_TAG_LEN} caratteri per interesse.`,
+  interessi_tag_troppi: `Puoi aggiungere fino a ${store.MAX_HELP_TAGS} interessi.`,
 };
-// Markup of the editor; `p` prefixes every id (Profilo: p, homepage: f). `extra` goes inside, after the status line.
-export function tagEditorHtml(p, extra = '') {
+// The prefix is unique to each picker. `extra` is the legacy help note, when present.
+export function tagEditorHtml(p, field = 'aiuto', extra = '') {
+  const label = field === 'interessi' ? 'Interessi' : HELP_LABEL;
   return `<div class="tag-editor" id="${p}-tag-editor">
-<label for="${p}-aiu">${HELP_LABEL} <span class="optional">(facoltativo)</span></label>
-<ul class="help-chips" id="${p}-tags" aria-label="Tag aggiunti"></ul>
-<div class="tag-picker"><input id="${p}-aiu" maxlength="${store.MAX_HELP_TAG_LEN}" placeholder="Cerca o scrivi un tag" autocomplete="off" aria-describedby="${p}-tag-hint"><button class="b ghost sm" id="${p}-tag-add" type="button" disabled>Aggiungi</button></div>
-<ul class="tag-suggestions" id="${p}-tag-list" aria-label="Tag suggeriti" hidden></ul>
+<label for="${p}-aiu">${label} <span class="optional">(facoltativo)</span></label>
+<ul class="help-chips" id="${p}-tags" aria-label="Tag aggiunti: ${label}"></ul>
+<div class="tag-picker"><input id="${p}-aiu" maxlength="${store.MAX_HELP_TAG_LEN}" placeholder="Cerca o scrivi un tag" autocomplete="off" aria-describedby="${p}-tag-hint" aria-controls="${p}-tag-list"><button class="b ghost sm" id="${p}-tag-add" type="button" aria-label="Aggiungi tag: ${label}" disabled>Aggiungi</button></div>
+<div class="tag-suggestions" id="${p}-tag-list" role="group" aria-label="Suggerimenti: ${label}" hidden></div>
 <p class="hint" id="${p}-tag-hint">Fino a ${store.MAX_HELP_TAGS} tag da ${store.MAX_HELP_TAG_LEN} caratteri.</p>
-<p class="st tag-status" id="${p}-tag-status" role="status"></p>
+<p class="tag-status" id="${p}-tag-status" role="status"></p>
 ${extra}</div>`;
 }
 // The picker's behaviour (search, pick, add your own, chips with ×, same limits). Inlined in Profilo and served
 // to the homepage as /tag-aiuto.js, so both run this same text.
-export const TAG_PICKER_JS = `function agTagPicker(p,tags,onEdit){
-const g=id=>document.getElementById(p+'-'+id),root=g('tag-editor'),input=g('aiu'),chips=g('tags'),list=g('tag-list'),add=g('tag-add'),status=g('tag-status');
-const suggestions=${jsJson(HELP_SUGGESTIONS)},max=${store.MAX_HELP_TAGS},len=${store.MAX_HELP_TAG_LEN},edited=()=>{if(onEdit)onEdit()};
+export const TAG_PICKER_JS = `function agTagPicker(p,tags,onEdit,field='aiuto'){
+const g=id=>document.getElementById(p+'-'+id),root=g('tag-editor'),input=g('aiu'),chips=g('tags'),panel=g('tag-list'),add=g('tag-add'),status=g('tag-status');
+const groups=field==='interessi'?${jsJson(INTEREST_GROUPS)}:${jsJson(HELP_GROUPS)},suggestions=Object.values(groups).flat();
+const max=${store.MAX_HELP_TAGS},len=${store.MAX_HELP_TAG_LEN},edited=()=>{if(onEdit)onEdit()};
 const tagKey=s=>s.trim().replace(/\\s+/g,' ').replace(/[’‘]/g,"'").normalize('NFC').toLowerCase();
 const tagSearch=s=>tagKey(s).normalize('NFD').replace(/[\\u0300-\\u036f]/g,'');
-const close=()=>{list.hidden=true};
+let reportingSuggestions=false;
+const close=()=>{panel.hidden=true;if(reportingSuggestions)say('')};
+const mark=(b,value)=>b.setAttribute('aria-pressed',String(value));
+const say=t=>{reportingSuggestions=false;status.textContent=t};
+const limit='Hai raggiunto il limite di '+max+' tag. Rimuovine uno per aggiungerne un altro.';
 function draw(){
   chips.replaceChildren();
   tags.forEach((value,i)=>{
     const li=document.createElement('li'),b=document.createElement('button'),x=document.createElement('span');
-    b.type='button';b.className='help-chip';b.setAttribute('aria-label','Rimuovi tag '+value);x.className='chip-x';x.setAttribute('aria-hidden','true');x.textContent='×';b.append(value,x);
-    b.onclick=()=>{tags.splice(i,1);edited();draw();updateAdd();(chips.children[Math.min(i,tags.length-1)]?.firstElementChild||input).focus();close();status.textContent='Tag rimosso: '+value+'.'};
+    b.type='button';b.className='help-chip';b.setAttribute('aria-label','Rimuovi tag '+value);mark(b,true);x.className='chip-x';x.setAttribute('aria-hidden','true');x.textContent='×';b.append(value,x);
+    b.onclick=()=>{
+      const wasOpen=!panel.hidden;
+      tags.splice(i,1);edited();draw();updateAdd();
+      (chips.children[Math.min(i,tags.length-1)]?.firstElementChild||input).focus({preventScroll:true});
+      if(wasOpen)suggest(false);
+      say('Tag rimosso: '+value+'.');
+    };
     li.append(b);chips.append(li);
   });
 }
 function updateAdd(){add.disabled=!input.value.trim()||tags.length>=max}
-function addTag(raw){
+function addTag(raw,keepOpen=false,nextButton=-1,focus=true){
   const value=raw.trim().replace(/\\s+/g,' ').normalize('NFC');
   if(!value)return false;
-  if(tags.length>=max){status.textContent='Hai raggiunto il limite di '+max+' tag. Rimuovine uno per aggiungerne un altro.';return false}
-  if(value.length>len){status.textContent='Usa al massimo '+len+' caratteri per tag.';return false}
-  if(tags.some(t=>tagKey(t)===tagKey(value))){status.textContent='Hai già aggiunto questo tag.';return false}
-  tags.push(value);edited();input.value='';draw();updateAdd();input.focus();close();status.textContent='Tag aggiunto: '+value+'.';return true;
+  if(tags.length>=max){say(limit);return false}
+  if(value.length>len){say('Usa al massimo '+len+' caratteri per tag.');return false}
+  if(tags.some(t=>tagKey(t)===tagKey(value))){say('Hai già aggiunto questo tag.');return false}
+  tags.push(value);edited();input.value='';draw();updateAdd();
+  if(focus)input.focus({preventScroll:true});
+  if(keepOpen){
+    suggest(false);
+    if(nextButton>=0&&!panel.hidden){const bs=panel.querySelectorAll('button');bs[Math.min(nextButton,bs.length-1)].focus()}
+  }else close();
+  say('Tag aggiunto: '+value+'.'+(tags.length===max?' '+limit:''));return true;
 }
-function suggest(){
-  list.replaceChildren();
-  const q=tagSearch(input.value);
-  const hits=tags.length>=max?[]:suggestions.filter(t=>tagSearch(t).includes(q)&&!tags.some(v=>tagKey(v)===tagKey(t))).slice(0,8);
-  for(const t of hits){
-    const li=document.createElement('li'),b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=()=>addTag(t);
-    li.append(b);list.append(li);
+function suggest(announce=true){
+  const q=tagSearch(input.value),selected=new Set(tags.map(tagKey));
+  panel.replaceChildren();
+  let count=0;
+  if(tags.length<max)for(const [heading,values] of Object.entries(groups)){
+    const hits=values.filter(t=>tagSearch(t).includes(q)&&!selected.has(tagKey(t)));
+    if(!hits.length)continue;
+    const group=document.createElement('div'),label=document.createElement('p'),row=document.createElement('div');
+    group.setAttribute('role','group');group.setAttribute('aria-label',heading);
+    label.className='tag-heading';label.textContent=heading;row.className='tag-row';
+    for(const t of hits){
+      const b=document.createElement('button'),plus=document.createElement('span'),txt=document.createElement('span');
+      b.type='button';b.className='help-chip';mark(b,false);plus.setAttribute('aria-hidden','true');plus.textContent='+';txt.textContent=t;b.append(plus,txt);
+      b.onclick=e=>addTag(t,true,e.detail===0&&!q?[...panel.querySelectorAll('button')].indexOf(b):-1);
+      row.append(b);count++;
+    }
+    group.append(label,row);panel.append(group);
   }
-  list.hidden=!hits.length;
+  panel.hidden=!count;
+  if(announce){
+    say(tags.length>=max?limit:count===1?'1 suggerimento.':count?count+' suggerimenti.':'Nessun suggerimento. Puoi aggiungere il tuo tag.');
+    reportingSuggestions=true;
+  }
 }
-function addTyped(){const value=input.value;return addTag(suggestions.find(t=>tagSearch(t)===tagSearch(value))||value)}
-input.addEventListener('focus',suggest);
-input.addEventListener('input',()=>{status.textContent='';updateAdd();suggest()});
+function addTyped(focus=true){const value=input.value;return addTag(suggestions.find(t=>tagSearch(t)===tagSearch(value))||value,false,-1,focus)}
+input.addEventListener('focus',()=>suggest());
+input.addEventListener('click',()=>{if(panel.hidden)suggest()});
+input.addEventListener('input',()=>{updateAdd();suggest()});
 input.addEventListener('keydown',e=>{
   if(e.isComposing)return;
   if(e.key==='Enter'){e.preventDefault();addTyped()}
-  if(e.key==='ArrowDown'&&!list.hidden){e.preventDefault();list.querySelector('button').focus()}
+  if(e.key==='ArrowDown'&&!panel.hidden){e.preventDefault();panel.querySelector('button').focus()}
 });
-root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!list.hidden){e.preventDefault();if(list.contains(e.target))input.focus();close()}});
-// WebKit moves focus from the input to a focusable ancestor (tabindex=-1) when a suggestion is pressed: not a way out.
-root.addEventListener('focusout',e=>{const to=e.relatedTarget;if(to&&!root.contains(to)&&!to.contains(root))close()});
-document.addEventListener('click',e=>{if(!root.contains(e.target))close()});
-add.onclick=addTyped;
+root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden){e.preventDefault();input.focus({preventScroll:true});close();say('Suggerimenti chiusi.')}});
+// Keep pointer presses on the options from blurring the input before WebKit dispatches click.
+for(const type of ['pointerdown','mousedown'])panel.addEventListener(type,e=>{if(e.target.closest('button'))e.preventDefault()});
+// Collapsing on outside pointer blur would move the tapped control before its click lands.
+let outsidePress=false;
+document.addEventListener('pointerdown',e=>{outsidePress=!root.contains(e.target)},true);
+document.addEventListener('pointercancel',()=>{outsidePress=false},true);
+document.addEventListener('keydown',()=>{outsidePress=false},true);
+root.addEventListener('focusout',e=>{const to=e.relatedTarget;if(!outsidePress&&to&&!root.contains(to)&&!to.contains(root))close()});
+document.addEventListener('click',e=>{outsidePress=false;if(!e.composedPath().includes(root))close()});
+add.onclick=()=>addTyped();
 draw();
-return{tags,addTyped,close,input,say:t=>{status.textContent=t},pending:()=>input.value.trim()};
+return{tags,addTyped,close,input,say,pending:()=>input.value.trim()};
 }`;
 // /tag-aiuto.js: the homepage loads it (script-src 'self') and calls agTags.mount() on its empty slot.
 export function tagModule() {
-  return `(()=>{${TAG_PICKER_JS}\nconst html=${jsJson(tagEditorHtml('f'))};\nwindow.agTags={errors:${jsJson(TAG_ERRORS)},mount(slot){slot.innerHTML=html;return agTagPicker('f',[])}};})();\n`;
+  return `(()=>{${TAG_PICKER_JS}\nconst html={aiuto:${jsJson(tagEditorHtml('f'))},interessi:${jsJson(tagEditorHtml('fi', 'interessi'))}};\nwindow.agTags={errors:${jsJson(TAG_ERRORS)},mount(slot,field='aiuto'){slot.innerHTML=html[field];return agTagPicker(field==='interessi'?'fi':'f',[],null,field)}};})();\n`;
 }
 
 function profiloPage(me, env, cards = []) {
@@ -1215,7 +1271,8 @@ function profiloPage(me, env, cards = []) {
 <div class="id-bar">${FIG.replace('class="medal"', 'class="medal" style="width:48px;height:48px"')}<div><h3>${esc(v.nome)}</h3>${identity}</div></div>
 ${PROFILE_FIELDS.map(f => `<label for="p-${f.id}">${f.label} <span class="optional">(facoltativo)</span></label>
 <input id="p-${f.id}" maxlength="${f.max}" value="${esc(v[f.k] || '')}" placeholder="${esc(f.ph)}">${f.hint ? `\n<p class="hint">${f.hint}</p>` : ''}`).join('\n')}
-${tagEditorHtml('p', help.note ? `<div class="legacy-help" id="p-legacy-help"><strong class="help-caption">Nota precedente</strong><p>${esc(help.note)}</p><p class="hint">Resta sulla scheda finché non aggiungi un tag o rimuovi la nota.</p><button class="b ghost sm" type="button" id="p-legacy-remove">Rimuovi nota</button></div>\n` : '')}
+${tagEditorHtml('p', 'aiuto', help.note ? `<div class="legacy-help" id="p-legacy-help"><strong class="help-caption">Nota precedente</strong><p>${esc(help.note)}</p><p class="hint">Resta sulla scheda finché non aggiungi un tag o rimuovi la nota.</p><button class="b ghost sm" type="button" id="p-legacy-remove">Rimuovi nota</button></div>\n` : '')}
+${tagEditorHtml('pi', 'interessi')}
 <div id="recapiti" style="margin-top:20px;padding-top:16px;border-top:1px solid var(--r)">
 <h3 style="margin-bottom:4px">Recapiti sulla tua scheda</h3>
 <p class="hint" style="margin-top:0">Facoltativi. Togli la spunta a un recapito per tenerlo privato.</p>
@@ -1233,9 +1290,10 @@ ${tagEditorHtml('p', help.note ? `<div class="legacy-help" id="p-legacy-help"><s
   const script = `const COUNTRIES=${jsJson(COUNTRIES)};
 ${TAG_PICKER_JS}
 const legacyNote=document.getElementById('p-legacy-help');
-let tagsEdited=false;
+let tagsEdited=false,interestsEdited=false;
 const editTags=()=>{tagsEdited=true;if(legacyNote)legacyNote.hidden=true};
-const picker=agTagPicker('p',${jsJson(help.tags)},editTags),tags=picker.tags,tagInput=picker.input,addTyped=picker.addTyped;
+const picker=agTagPicker('p',${jsJson(help.tags)},editTags),tagInput=picker.input;
+const interests=agTagPicker('pi',${jsJson(v.interessi || [])},()=>{interestsEdited=true},'interessi');
 if(legacyNote)document.getElementById('p-legacy-remove').onclick=()=>{editTags();tagInput.focus();picker.close();picker.say('La nota sarà rimossa al salvataggio.')};
 const DIALS=[...new Set(COUNTRIES.map(c=>c[2]))].sort((a,b)=>b.length-a.length);
 const list=document.getElementById('ct-list'),addBtn=document.getElementById('ct-add'),st=document.getElementById('st-prof');
@@ -1336,12 +1394,12 @@ for(const c of ${jsJson(initialContacts)})makeRow(c);
 addBtn.addEventListener('click',()=>{if(list.children.length<${MAX_CONTACTS})makeRow({t:'custom',v:''}).focus()});
 document.getElementById('prof').onsubmit=async e=>{
   e.preventDefault();st.textContent='';
-  if(tagInput.value.trim()&&!addTyped()){tagInput.focus();return}
+  for(const field of [picker,interests])if(field.pending()&&!field.addTyped(false)){field.input.focus();return}
   const contatti=[...list.children].map(r=>r._read()).filter(x=>x.v||x.l);
   const b=e.submitter||e.target.querySelector('button[type=submit]');
   b.disabled=true;b.setAttribute('aria-busy','true');
   try{
-    await post('/api/area/profilo',{settore:document.getElementById('p-set').value,citta:document.getElementById('p-cit').value,universita:document.getElementById('p-uni').value,...(tagsEdited?{aiutoTags:tags}:{}),contatti,visibile:document.getElementById('p-vis').checked});
+    await post('/api/area/profilo',{settore:document.getElementById('p-set').value,citta:document.getElementById('p-cit').value,universita:document.getElementById('p-uni').value,...(tagsEdited?{aiutoTags:picker.tags}:{}),...(interestsEdited?{interessi:interests.tags}:{}),contatti,visibile:document.getElementById('p-vis').checked});
     st.textContent='Salvato.';
   }catch(x){
     const msg={linkedin:'Il link LinkedIn deve iniziare con https://www.linkedin.com/in/',email:'Inserisci un indirizzo email valido.',tel:'Numero di telefono non valido: controlla prefisso e cifre.',tg:'Lo username Telegram deve avere 5–32 caratteri (lettere, cifre o _).',contatto:'Uno dei recapiti non è valido: controlla tipo e formato.',custom:'Per il recapito personalizzato inserisci un nome breve e un link HTTPS o uno username.',contatti_troppi:'Puoi salvare fino a ${MAX_CONTACTS} recapiti.',...${jsJson(TAG_ERRORS)},troppe:'Troppi tentativi: riprova tra un minuto.'};
@@ -1895,11 +1953,11 @@ export async function handle(request, env, ctx, url, deps) {
     const settore = s(data.settore ?? me.v.settore).slice(0, 120), citta = s(data.citta ?? me.v.citta).slice(0, 60), universita = s(data.universita ?? me.v.universita).slice(0, 100);
     const nextV = {...me.v, settore, citta, universita};
     const invalid = error => json({ok: false, error}, 400);
-    const help = store.parseHelpFields(data);  // the same validator as the sign-up
-    if (!help.ok) return invalid(help.error);
-    if (help.aiutoTags !== undefined) {
+    const tags = store.parseProfileTags(data);  // the same validator as the sign-up
+    if (!tags.ok) return invalid(tags.error);
+    if (tags.aiutoTags !== undefined) {
       delete nextV.aiuto;
-      nextV.aiutoTags = help.aiutoTags;
+      nextV.aiutoTags = tags.aiutoTags;
     } else if (data.aiuto !== undefined && s(data.aiuto) !== s(me.v.aiuto)) {
       // Older open tabs may send text. Accept new values only if they convert to validated tags.
       const checked = store.migrateLegacyAiuto(s(data.aiuto));
@@ -1907,7 +1965,8 @@ export async function handle(request, env, ctx, url, deps) {
       delete nextV.aiuto;
       nextV.aiutoTags = checked.tags;
     }
-    if (help.aiutoModo !== undefined) nextV.aiutoModo = help.aiutoModo;
+    if (tags.aiutoModo !== undefined) nextV.aiutoModo = tags.aiutoModo;
+    if (tags.interessi !== undefined) nextV.interessi = tags.interessi;
     let contatti;
     if (data.contatti !== undefined) {
       if (!Array.isArray(data.contatti)) return invalid('contatto');

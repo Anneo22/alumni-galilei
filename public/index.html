@@ -198,23 +198,20 @@ details[open] summary .vertical{display:none}
 .profile[hidden]{display:none}
 .profile legend{font:600 .95rem/1.3 var(--ui);padding:0 6px}
 .form label .opt,.form label .optional,.profile legend .opt{font-weight:500;color:var(--quiet)}
-/* «In cosa puoi dare una mano»: markup and behaviour come from /tag-aiuto.js, the same picker as Profilo */
+/* Both tag editors use the same markup and behaviour as Profilo, from /tag-aiuto.js. */
 .field .hint{padding:0;margin:6px 0 0;font:500 .8125rem/1.4 var(--ui);color:var(--quiet)}
 .tag-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
 .tag-picker .b{min-height:46px;padding:0 14px;border:1px solid color-mix(in srgb,var(--quiet) 65%,var(--rule));border-radius:6px;background:none;color:var(--ink);font:600 .875rem var(--ui);cursor:pointer}
 .tag-picker .b:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 6%,transparent)}
 .tag-picker .b:disabled{opacity:.6;cursor:default}
 .help-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0;list-style:none}.help-chips:not(:empty){margin-bottom:8px}.help-chips li{max-width:100%}
-.help-chip{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--paper);color:var(--ink);font:550 .875rem/1.3 var(--ui);overflow-wrap:anywhere;cursor:pointer;text-align:left}
+.help-chip{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--rule);border-radius:999px;background:var(--paper);color:var(--ink);font:550 .875rem/1.3 var(--ui);overflow-wrap:anywhere;cursor:pointer;text-align:left}
 .help-chip:hover{border-color:var(--act);background:color-mix(in srgb,var(--act) 10%,var(--surface))}
 .chip-x{font-size:1.2em;line-height:1}
-.tag-suggestions{list-style:none;padding:0;margin:6px 0 0;border:1px solid color-mix(in srgb,var(--act) 55%,var(--rule));border-radius:8px;background:color-mix(in srgb,var(--act) 9%,var(--surface));max-height:264px;overflow:auto;box-shadow:0 6px 18px rgba(17,25,30,.12)}
-.tag-suggestions[hidden]{display:none}
-.tag-suggestions li+li{border-top:1px solid var(--rule)}
-.tag-suggestions button{display:block;width:100%;min-height:44px;padding:6px 12px;border:0;background:none;color:var(--ink);text-align:left;overflow-wrap:anywhere;cursor:pointer;font:550 .9375rem/1.3 var(--ui)}
-.tag-suggestions button:is(:hover,:focus-visible){background:color-mix(in srgb,var(--act) 12%,var(--surface))}
-.tag-suggestions button:focus-visible{outline-offset:-3px}
-.tag-status{margin:6px 0 0;font:500 .875rem/1.4 var(--ui);color:var(--ink)}.tag-status:empty{display:none}
+.tag-suggestions{margin:6px 0 0;padding:8px;border:1px solid var(--rule);border-radius:8px;background:color-mix(in srgb,var(--act) 5%,var(--surface))}
+.tag-suggestions>div+div{margin-top:12px}.tag-suggestions .tag-heading{margin:0 0 5px;color:var(--quiet);font:650 .8125rem/1.4 var(--ui)}
+.tag-row{display:flex;flex-wrap:wrap;gap:5px 6px}.tag-suggestions .help-chip{gap:5px;padding:5px 8px;min-height:40px}.tag-suggestions .help-chip>span:first-child{color:var(--act);font-weight:700}.tag-suggestions .help-chip:focus-visible{outline-offset:1px}
+.tag-status{margin:6px 0 0;font:500 .875rem/1.4 var(--ui);color:var(--ink)}.tag-status:empty{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;margin:0}
 .trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 .field input[aria-invalid=true]{border:2px solid var(--act);padding-inline:9px}
 .check{display:grid;grid-template-columns:18px 1fr;align-items:start;gap:11px;font:500 .9rem/1.4 var(--ui);min-height:44px;padding-block:8px 0;cursor:pointer}
@@ -490,6 +487,7 @@ body > .pvhub-bar { margin: 0 !important; width: auto !important; }
           <div class="field"><label for="f-citta">Città o area attuale <span class="opt">(facoltativo)</span></label><input id="f-citta" maxlength="60" placeholder="Es. Roma, Milano, Londra" aria-describedby="h-citta e-citta"><p class="hint" id="h-citta">Solo città o zona, mai l’indirizzo esatto.</p><p class="err" id="e-citta"></p></div>
           <div class="field"><label for="f-uni">Università che frequenti o hai frequentato <span class="opt">(facoltativo)</span></label><input id="f-uni" maxlength="100" placeholder="Es. Sapienza Università di Roma, Politecnico di Torino" aria-describedby="e-uni"><p class="err" id="e-uni"></p></div>
           <div class="field" id="f-aiuto-slot"></div>
+          <div class="field" id="f-interessi-slot"></div>
           <div class="field"><label for="f-linkedin">Profilo LinkedIn <span class="opt">(facoltativo)</span></label><input id="f-linkedin" type="url" inputmode="url" maxlength="200" placeholder="https://www.linkedin.com/in/…" aria-describedby="e-linkedin"><p class="err" id="e-linkedin"></p></div>
           <label class="check"><input type="checkbox" id="f-presenta"><span>Mostra la mia scheda agli altri iscritti maggiorenni nell’area riservata. Eventuali recapiti (incluso LinkedIn) si attivano dopo dal Profilo.</span></label>
         </fieldset>
@@ -606,7 +604,8 @@ const ENDPOINT = '/api/iscrizione';
     go(document.getElementById(id), ids.includes(id) && !reduce.matches ? 240 : 0);
     setTimeout(() => {
       const off = document.getElementById(id).getBoundingClientRect().top - shell.getBoundingClientRect().bottom;
-      if (Math.abs(off) > 2 && id !== 'top') scrollBy({top: off, behavior: reduce.matches ? 'auto' : 'smooth'});
+      // Settle at the section if WebKit interrupted the animated scroll; don't start a second animation.
+      if (Math.abs(off) > 2 && id !== 'top') scrollBy({top: off, behavior: 'instant'});
       lock = false; spy();
     }, 1400);
   };
@@ -954,9 +953,11 @@ const ENDPOINT = '/api/iscrizione';
   });
 
   const form = $('#form'), status = $('#status');
-  // «In cosa puoi dare una mano»: the same tag picker as Profilo, served by the site as /tag-aiuto.js.
-  const helpSlot = $('#f-aiuto-slot'), help = window.agTags && helpSlot ? window.agTags.mount(helpSlot) : null;
-  if (!help && helpSlot) helpSlot.hidden = true;
+  // The same tag editors as Profilo, served by the site as /tag-aiuto.js.
+  const helpSlot = $('#f-aiuto-slot'), interestsSlot = $('#f-interessi-slot');
+  const help = window.agTags?.mount(helpSlot), interests = window.agTags?.mount(interestsSlot, 'interessi');
+  if (!help) helpSlot.hidden = true;
+  if (!interests) interestsSlot.hidden = true;
   const role = () => $('input[name=ruolo]:checked').value;
   const isAdultChoice = () => role() === 'studente' ? $('#f-18').checked : !$('#f-under18').checked;
   const checks = {
@@ -985,6 +986,7 @@ const ENDPOINT = '/api/iscrizione';
     $('#w-under18').hidden = r !== 'ex';
     $('#n-studente').hidden = adult;
     $('#w-profilo').hidden = !adult;
+    if (!adult) { help?.close(); interests?.close(); }
     for (const id of ['f-anno', 'f-sez', 'f-14']) if ($('#' + id).hasAttribute('aria-invalid')) validate($('#' + id));
   };
   $$('input[name=ruolo]').forEach(r => r.addEventListener('change', () => { status.hidden = true; showRole(); }));
@@ -1009,13 +1011,15 @@ const ENDPOINT = '/api/iscrizione';
     status.classList.remove('fail');
     status.hidden = true;
     if (errors.length) {errors[0].focus(); return;}
-    if (help && isAdultChoice() && help.pending() && !help.addTyped()) { help.input.focus(); return; }
+    if (isAdultChoice()) for (const field of [help, interests]) {
+      if (field?.pending() && !field.addTyped(false)) { field.input.focus(); return; }
+    }
     {
       const r = role(), adult = isAdultChoice();
       const data = {ruolo: r, maggiorenne: adult, nome: $('#f-nome').value.trim(), anno: $('#f-anno').value.trim(), email: $('#f-mail').value.trim()};
       data.sezione = $('#f-sez').value.trim().toUpperCase(); data.informativa = true; data.regole = true; data.aggiornamenti = $('#f-news').checked;
       if (r === 'studente') data.almeno14 = true;
-      if (adult) { data.settore = $('#f-settore').value.trim(); data.citta = $('#f-citta').value.trim(); data.universita = $('#f-uni').value.trim(); if (help) data.aiutoTags = help.tags.slice(); data.linkedin = $('#f-linkedin').value.trim(); data.presentabile = $('#f-presenta').checked; }
+      if (adult) { data.settore = $('#f-settore').value.trim(); data.citta = $('#f-citta').value.trim(); data.universita = $('#f-uni').value.trim(); if (help) data.aiutoTags = help.tags.slice(); if (interests) data.interessi = interests.tags.slice(); data.linkedin = $('#f-linkedin').value.trim(); data.presentabile = $('#f-presenta').checked; }
       data.sito_web = $('#f-sito').value;
       submit.setAttribute('aria-busy', 'true'); submitLabel.textContent = 'Invio in corso… ';
       try {
@@ -1028,7 +1032,10 @@ const ENDPOINT = '/api/iscrizione';
       } catch (err) {
         submit.removeAttribute('aria-busy'); submitLabel.textContent = 'Invia la richiesta ';
         status.classList.add('fail'); status.hidden = false;
-        if (help && Object.hasOwn(window.agTags.errors, err.message)) { status.textContent = window.agTags.errors[err.message]; help.say(status.textContent); help.input.focus(); return; }
+        if (help && Object.hasOwn(window.agTags.errors, err.message)) {
+          const field = err.message.startsWith('interessi_') ? interests : help;
+          status.textContent = window.agTags.errors[err.message]; field.input.focus(); field.say(status.textContent); return;
+        }
         status.textContent = err.message === 'troppe' ? 'Troppe richieste in poco tempo. Riprova tra un minuto.' : err.message === 'limite' ? 'Oggi abbiamo ricevuto troppe richieste. Riprova domani o scrivici a info@alumnigalileipz.org.' : 'La richiesta non è partita. Controlla la connessione e riprova.';
         return;
       }

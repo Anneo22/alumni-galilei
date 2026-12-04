@@ -181,6 +181,7 @@ function requestDetails(v) {
   if (v.universita) parts.push(`Università: ${v.universita}`);
   if (v.aiutoTags?.length) parts.push(`Può aiutare su: ${v.aiutoTags.join(', ')}`);
   if (v.aiuto) parts.push(`Può aiutare: ${v.aiuto}`);
+  if (v.interessi?.length) parts.push(`Interessi: ${v.interessi.join(', ')}`);
   if (v.linkedin) parts.push(`LinkedIn: ${v.linkedin}`);
   if (isAdultV(v)) parts.push(`Scheda visibile richiesta: ${v.presentabile ? 'sì' : 'no'}`);
   parts.push(`Aggiornamenti: ${v.aggiornamenti ? 'sì' : 'no'}`);

@@ -412,11 +412,12 @@ await t(async () => {
   add.run('short', 'h1', 'short@example.it', 'ex', 'Breve', +diplomaYear, 'B', 1, 1, old, sampleTs, 1, 1);
   add.run('long', 'h2', 'long@example.it', 'ex', 'Nota', +diplomaYear, 'B', 1, 1, long, sampleTs, 1, 1);
   raw.exec("INSERT INTO contacts VALUES ('short',0,'email','directory@example.it',1),('short',1,'tel','+390971123456',0)");
-  raw.exec(MIGRATIONS.find(([f]) => f === job)[1]);
+  for (const [file, sql] of MIGRATIONS) if (file >= job) raw.exec(sql);
   const e = {...env, AREA: '1', DB: db};
   const cards = new Map((await S.listVisibleCards(e, 'short')).map(({id, c}) => [id, c]));
   assert.deepEqual(cards.get('short').tags, ['Test d’ingresso', 'Fisica', 'Studi all’estero']);
   assert.equal(cards.get('short').aiu, undefined);
+  assert.equal(cards.get('short').interessi, undefined);
   assert.equal(cards.get('long').aiu, long);
   assert.equal(cards.get('long').tags, undefined);
   assert.deepEqual((await S.getMember(e, 'short')).v.contatti, [
@@ -2572,29 +2573,36 @@ await t(() => {
     assert.doesNotMatch(tag, /'/, `straight apostrophe: ${tag}`);
     assert.doesNotMatch(tag, /\p{Extended_Pictographic}/u, `emoji: ${tag}`);
   }
-  for (const must of ['Trasferirsi all’estero', 'Trovare casa da fuorisede', 'Primo stipendio e contratto', 'Scegliere tra due università', 'Cambiare lavoro', 'Aprire partita IVA', 'Vivere a Milano', 'Vivere a Roma', 'Vivere a Torino', 'Vivere a Bologna', 'Tornare in Basilicata', 'Test di Medicina', 'Imparare a programmare da zero']) {
+  for (const must of ['Trasferirsi in un’altra città', 'Vivere all’estero', 'Trovare casa da fuorisede', 'Primo contratto', 'Cambiare lavoro', 'Aprire partita IVA', 'Tornare in Basilicata', 'Test di Medicina', 'Programmare da zero']) {
     assert.ok(list.includes(must), `missing: ${must}`);
   }
-  // most common needs first: the picker shows eight before anything is typed
-  assert.deepEqual(list.slice(0, 3), ['Scegliere l’università', 'Test di Medicina', 'Trovare casa da fuorisede']);
+  for (const tag of list) assert.doesNotMatch(tag, /\b(Milano|Roma|Torino|Bologna|Napoli|Bari)\b/i);
+  const interests = A.INTEREST_SUGGESTIONS;
+  assert.ok(interests.length >= 35 && interests.length <= 45);
+  assert.equal(new Set(interests.map(S.helpTagKey)).size, interests.length);
+  for (const tag of interests) assert.ok(S.validateHelpTag(tag).ok, `invalid: ${tag}`);
+  for (const must of ['Fotografia', 'Montagna', 'Musica', 'Startup', 'Volontariato']) assert.ok(interests.includes(must));
 });
 
 await t(async () => {
   // The sign-up accepts tags and a preference with the validator Profilo uses, and drops them for minors
   const tags = [' Test di Medicina ', 'Vivere a Roma', 'vivere a roma', 'Un tag mio'];
-  const s1 = validate({...ok, aiutoTags: tags, aiutoModo: 'chat'}, now);
+  const s1 = validate({...ok, aiutoTags: tags, aiutoModo: 'chat', interessi: [' Musica ', 'musica', 'Montagna']}, now);
   assert.deepEqual(s1.aiutoTags, ['Test di Medicina', 'Vivere a Roma', 'Un tag mio']);
+  assert.deepEqual(s1.interessi, ['Musica', 'Montagna']);
+  assert.equal(validate({...ok, interessi: []}, now).interessi, undefined);
   assert.equal(s1.aiutoModo, 'chat');
   assert.equal(validate({...ok, aiutoTags: []}, now).aiutoTags, undefined);
   for (const minor of [{...ok, maggiorenne: false}, {...ok, ruolo: 'studente', anno: studentStartYear, almeno14: true}]) {
-    const m = validate({...minor, aiutoTags: ['Vivere a Roma'], aiutoModo: 'chat'}, now);
-    assert.equal(m.aiutoTags, undefined); assert.equal(m.aiutoModo, undefined);
+    const m = validate({...minor, aiutoTags: ['Vivere a Roma'], aiutoModo: 'chat', interessi: ['Musica']}, now);
+    assert.equal(m.aiutoTags, undefined); assert.equal(m.aiutoModo, undefined); assert.equal(m.interessi, undefined);
   }
   const {db} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', DB: db, MESSAGGI: kv};
   const id = await A.createMember(e, {...v, email: 'same.validator@x.it'});
   await seedSession(e, 'SVAL', id);
   for (const body of [{aiutoTags: ['https://x.it']}, {aiutoTags: ['x'.repeat(33)]}, {aiutoTags: Array.from({length: 11}, (_, i) => `Tema ${i}`)},
-    {aiutoTags: 'Musica'}, {aiutoTags: ['a@b.it']}, {aiutoModo: 'constructor'}, {aiutoModo: 3}]) {
+    {aiutoTags: 'Musica'}, {aiutoTags: ['a@b.it']}, {aiutoModo: 'constructor'}, {aiutoModo: 3},
+    {interessi: 'Musica'}, {interessi: ['a@b.it']}, {interessi: ['x'.repeat(33)]}, {interessi: Array.from({length: 11}, (_, i) => `Tema ${i}`)}]) {
     const prof = await (await W.default.fetch(req('/api/area/profilo', {cookie: 'SVAL', body}), e, ctx)).json();
     assert.deepEqual(validate({...ok, ...body}, now), [prof.error], JSON.stringify(body));
     const r = await W.default.fetch(req('/api/iscrizione', {body: {...ok, ...body}}), {...e, MAIL: {send: async () => {}}}, ctx);
@@ -2602,20 +2610,34 @@ await t(async () => {
   }
   // Request -> founders' details -> approval: the member's profile already holds the sign-up tags
   const sent = [], e2 = {...env, AREA: '1', DB: mkD1().db, MESSAGGI: mkKv().kv, MAIL: {send: async msg => sent.push(msg)}};
-  assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {...ok, email: 'tags@x.it', aiutoTags: ['Test di Medicina', 'Vivere a Roma'], presentabile: true}}), e2, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {...ok, email: 'tags@x.it', aiutoTags: ['Test di Medicina', 'Vivere a Roma'], interessi: ['Montagna'], presentabile: true}}), e2, ctx)).status, 200);
   const pend = (await S.listPending(e2))[0];
   assert.deepEqual(pend.v.aiutoTags, ['Test di Medicina', 'Vivere a Roma']);
   assert.ok(profileRows(pend.v).some(([k, x]) => k === 'Può aiutare su' && x === 'Test di Medicina · Vivere a Roma'));
+  assert.deepEqual(pend.v.interessi, ['Montagna']);
   const res = await W.decideRequest(e2, new URL('https://alumnigalileipz.org/api/esito'), {id: pend.id, a: 'ok', eta: 'adulto'});
   assert.deepEqual((await S.getMember(e2, res.memberId)).v.aiutoTags, ['Test di Medicina', 'Vivere a Roma']);
   await seedSession(e2, 'STG', res.memberId);
   const prof = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'STG'}), e2, ctx)).text();
   assert.ok(prof.includes(`agTagPicker('p',${A.jsJson(['Test di Medicina', 'Vivere a Roma'])},editTags)`));
+  assert.deepEqual((await S.getMember(e2, res.memberId)).v.interessi, ['Montagna']);
+  assert.deepEqual((await S.listVisibleCards(e2, res.memberId))[0].c.interessi, ['Montagna']);
+  const save = body => W.default.fetch(req('/api/area/profilo', {cookie: 'STG', body}), e2, ctx);
+  assert.equal((await save({interessi: [' Musica ', 'musica']})).status, 200);
+  assert.deepEqual((await S.getMember(e2, res.memberId)).v.interessi, ['Musica']);
+  assert.equal((await save({visibile: false})).status, 200);
+  assert.deepEqual((await S.listVisibleCards(e2, res.memberId)), []);
+  assert.deepEqual((await S.getMember(e2, res.memberId)).v.interessi, ['Musica']);
+  assert.equal((await save({interessi: []})).status, 200);
+  assert.equal((await S.getMember(e2, res.memberId)).v.interessi, undefined);
   // ...and a request the founders verify as a minor keeps none of it
-  assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {...ok, email: 'young@x.it', aiutoTags: ['Vivere a Roma']}}), e2, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {...ok, email: 'young@x.it', aiutoTags: ['Vivere a Roma'], interessi: ['Montagna']}}), e2, ctx)).status, 200);
   const pm = (await S.listPending(e2)).find(x => x.v.email === 'young@x.it');
   const rm = await W.decideRequest(e2, new URL('https://alumnigalileipz.org/api/esito'), {id: pm.id, a: 'ok', eta: 'minore'});
   assert.equal((await S.getMember(e2, rm.memberId)).v.aiutoTags, undefined);
+  assert.equal((await S.getMember(e2, rm.memberId)).v.interessi, undefined);
+  await seedSession(e2, 'SYOUNG', rm.memberId);
+  assert.equal((await W.default.fetch(req('/api/area/profilo', {cookie: 'SYOUNG', body: {interessi: ['Musica']}}), e2, ctx)).status, 403);
 });
 
 await t(async () => {
@@ -2626,8 +2648,9 @@ await t(async () => {
   assert.equal(r.headers.get('X-Content-Type-Options'), 'nosniff');
   const js = await r.text();
   assert.ok(js.includes(A.TAG_PICKER_JS));
-  assert.ok(A.TAG_PICKER_JS.includes(A.jsJson(A.HELP_SUGGESTIONS)));
+  for (const tag of [...A.HELP_SUGGESTIONS, ...A.INTEREST_SUGGESTIONS]) assert.ok(A.TAG_PICKER_JS.includes(A.jsJson(tag)));
   assert.ok(js.includes(A.jsJson(A.tagEditorHtml('f'))));
+  assert.ok(js.includes(A.jsJson(A.tagEditorHtml('fi', 'interessi'))));
   assert.equal((await W.default.fetch(req('/tag-aiuto.js', {body: {}}), {...env}, ctx)).status, 405);
   new Function(js);  // it parses
   const toml = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
@@ -2638,13 +2661,16 @@ await t(async () => {
   const prof = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'SPK'}), e, ctx)).text();
   assert.ok(prof.includes(A.TAG_PICKER_JS));
   assert.ok(prof.includes(A.tagEditorHtml('p')));
+  assert.ok(prof.includes(A.tagEditorHtml('pi', 'interessi')));
   // The homepage: no free-text help box, the slot and the shared script, the same labels and placeholders
   const home = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.doesNotMatch(home, /id="f-aiuto"|<textarea/);
   assert.match(home, /<div class="field" id="f-aiuto-slot"><\/div>/);
   assert.match(home, /<script src="\/tag-aiuto\.js"><\/script>\n<script>/);
-  assert.match(home, /agTags\.mount\(helpSlot\)/);
+  assert.match(home, /agTags\?\.mount\(helpSlot\)/);
+  assert.match(home, /agTags\?\.mount\(interestsSlot, 'interessi'\)/);
   assert.match(home, /data\.aiutoTags = help\.tags\.slice\(\)/);
+  assert.match(home, /data\.interessi = interests\.tags\.slice\(\)/);
   for (const tag of A.HELP_SUGGESTIONS.slice(0, 5)) assert.ok(!home.includes(tag), `suggestion copied into index.html: ${tag}`);
   for (const [f, homeId] of A.PROFILE_FIELDS.map((f, i) => [f, ['f-settore', 'f-citta', 'f-uni'][i]])) {
     const m = home.match(new RegExp(`<label for="${homeId}">([^<]+) <span class="opt">\\(facoltativo\\)</span></label><input id="${homeId}" maxlength="(\\d+)" placeholder="([^"]+)"`));

@@ -49,14 +49,14 @@ export function normalizeHelpTags(rawList) {
   return {ok: true, tags: out};
 }
 
-// The help fields as the sign-up form and Profilo send them: one validator for both endpoints.
-// Returns {ok: true, aiutoTags?, aiutoModo?} with only the fields that were sent, or {ok: false, error}.
-export function parseHelpFields(d) {
+// Both endpoints use the same tag rules, with errors attributed to the right field.
+export function parseProfileTags(d) {
   const out = {ok: true};
-  if (d?.aiutoTags !== undefined) {
-    const checked = normalizeHelpTags(d.aiutoTags);
-    if (!checked.ok) return checked;
-    out.aiutoTags = checked.tags;
+  for (const [field, prefix] of [['aiutoTags', 'aiuto'], ['interessi', 'interessi']]) {
+    if (d?.[field] === undefined) continue;
+    const checked = normalizeHelpTags(d[field]);
+    if (!checked.ok) return {ok: false, error: checked.error.replace(/^aiuto/, prefix)};
+    out[field] = checked.tags;
   }
   if (d?.aiutoModo !== undefined) {
     const modo = helpModeKey(d.aiutoModo);
@@ -151,6 +151,8 @@ function hydrateMember(row, contacts = [], passkeys = [], tgJoined = false) {
   if (row.aiuto) v.aiuto = row.aiuto;
   const parsedTags = parseStoredTags(row.aiuto_tags);
   if (parsedTags && parsedTags.length) v.aiutoTags = parsedTags;
+  const interests = parseStoredTags(row.interessi);
+  if (row.adult === 1 && interests?.length) v.interessi = interests;
   if (helpModeKey(row.aiuto_modo)) v.aiutoModo = row.aiuto_modo;
   if (row.founder === 1) v.fondatore = true;
   if (contacts.length) {
@@ -227,15 +229,16 @@ export async function saveMember(env, m, nowMs = Date.now()) {
 
   const aiutoTagsJson = Array.isArray(m.v?.aiutoTags) && m.v.aiutoTags.length ? JSON.stringify(m.v.aiutoTags) : null;
   const aiutoModo = helpModeKey(m.v?.aiutoModo) || null;
+  const interests = adult === 1 && m.v?.interessi?.length ? JSON.stringify(m.v.interessi) : null;
 
   const stmts = [
     env.DB.prepare(
       `INSERT INTO members (
         id, email_hmac, email, ruolo, nome, anno, sezione, aggiornamenti,
-        settore, citta, universita, aiuto, aiuto_tags, aiuto_modo,
+        settore, citta, universita, aiuto, aiuto_tags, aiuto_modo, interessi,
         adult, founder, visible, dal,
         pw_hash, pw_salt, pw_iter, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         email_hmac = excluded.email_hmac,
         email = excluded.email,
@@ -250,6 +253,7 @@ export async function saveMember(env, m, nowMs = Date.now()) {
         aiuto = excluded.aiuto,
         aiuto_tags = excluded.aiuto_tags,
         aiuto_modo = excluded.aiuto_modo,
+        interessi = excluded.interessi,
         adult = excluded.adult,
         founder = excluded.founder,
         visible = excluded.visible,
@@ -262,7 +266,7 @@ export async function saveMember(env, m, nowMs = Date.now()) {
       m.id, h, email, m.v.ruolo, m.v.nome, Number(m.v.anno), m.v.sezione,
       m.v.aggiornamenti === true ? 1 : 0,
       m.v.settore || null, m.v.citta || null, m.v.universita || null, m.v.aiuto || null,
-      aiutoTagsJson, aiutoModo,
+      aiutoTagsJson, aiutoModo, interests,
       adult, founder, visible, dal,
       m.pw?.hash || null, m.pw?.salt || null, m.pw?.iter || (m.pw ? 100000 : null),
       ts, ts
@@ -336,7 +340,7 @@ export async function listMembers(env) {
 export async function listVisibleCards(env, meId) {
   const [mRes, cRes] = await env.DB.batch([
     env.DB.prepare(
-      'SELECT id, ruolo, nome, anno, sezione, citta, settore, universita, aiuto, aiuto_tags, aiuto_modo FROM members WHERE adult = 1 AND visible = 1'
+      'SELECT id, ruolo, nome, anno, sezione, citta, settore, universita, aiuto, aiuto_tags, aiuto_modo, interessi FROM members WHERE adult = 1 AND visible = 1'
     ),
     env.DB.prepare(
       `SELECT c.member_id, c.type, c.label, c.value
@@ -359,6 +363,7 @@ export async function listVisibleCards(env, meId) {
       aiutoTags: parseStoredTags(row.aiuto_tags),
       aiutoModo: row.aiuto_modo,
     });
+    const interests = parseStoredTags(row.interessi);
     const c = {
       n: String(row.nome || '').slice(0, 120),
       ...(isSt ? {r: 'st'} : {a: row.anno}),
@@ -367,6 +372,7 @@ export async function listVisibleCards(env, meId) {
       ...(row.settore ? {set: String(row.settore).slice(0, 120)} : {}),
       ...(row.universita ? {uni: String(row.universita).slice(0, 100)} : {}),
       ...(help.tags.length ? {tags: help.tags} : {}),
+      ...(interests?.length ? {interessi: interests} : {}),
       ...(help.note ? {aiu: String(help.note).slice(0, 600)} : {}),
       ...(help.modo ? {modo: help.modo} : {}),
       ...(cts.length ? {cts} : {}),
