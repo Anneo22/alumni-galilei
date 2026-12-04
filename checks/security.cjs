@@ -1,6 +1,6 @@
 // Local-only HTTP contract checks. No target URL, remote bindings, real accounts or real providers.
 const assert = require('node:assert/strict');
-const {randomUUID, randomBytes, createHmac} = require('node:crypto');
+const {randomUUID, randomBytes, createHmac, createHash} = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -26,9 +26,9 @@ async function check(label, run) {
   catch (err) { checks.push([label,'FAIL',err.message.split('\n')[0]]); }
 }
 function need(ok, msg) { if (!ok) throw Error(msg); }
-function http(route, {role, method='GET', origin=SITE, data}={}) {
+function http(route, {role, method='GET', origin=SITE, data, extra={}}={}) {
   need(route.startsWith('/') && !route.startsWith('//'), 'only loopback paths accepted');
-  const headers = {};
+  const headers = {...extra};
   if (role && cookies[role]) headers.Cookie = cookies[role];
   if (method === 'POST' && origin !== null) headers.Origin = origin;
   if (data !== undefined) headers['Content-Type'] = 'application/json';
@@ -203,9 +203,72 @@ async function contracts(dbEnv) {
     const sent = await post(pathOf('mail'),'founder',mail); need(JSON.parse(sent.body).id?.startsWith('dev-'),'expected fake mail provider');
     assert.equal(JSON.parse((await post(pathOf('mail'),'founder',mail,410)).body).error,'scaduto');
   });
+  await assistants();
   await check('Logout kills the old cookie server-side',async()=>{
     await response('/area',{role:'card'},200); await response('/esci',{role:'card',method:'POST'},303);
     const r = await response('/area',{role:'card'},303); assert.equal(r.headers.location,'/accedi'); denyBody(r);
+  });
+}
+// ---- AI assistants: /mcp (src/mcp.js) and its OAuth sign-in (src/oauth.js) ----
+const mcpCall = (name,args,token,origin=null) => http('/mcp',{method:'POST',origin,data:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}},extra:token?{Authorization:'Bearer '+token}:{}});
+const b64u = b => Buffer.from(b).toString('base64url');
+async function assistants() {
+  let client;
+  await check('AI assistants: discovery metadata and anonymous public tools carry no private data',async()=>{
+    for (const route of ['/.well-known/oauth-protected-resource/mcp','/.well-known/oauth-authorization-server']) {
+      const r = await http(route); need(r.status===200,'metadata missing: '+route); denyBody(r); absent(r.body,[signKey,hmacKey]);
+    }
+    const prm = JSON.parse((await http('/.well-known/oauth-protected-resource')).body);
+    assert.equal(prm.resource,SITE+'/mcp'); assert.deepEqual(prm.authorization_servers,[SITE]);
+    const list = await http('/mcp',{method:'POST',origin:null,data:{jsonrpc:'2.0',id:1,method:'tools/list'}}); guarded(list);
+    assert.deepEqual(JSON.parse(list.body).result.tools.map(t=>t.name),['regolamento','come_iscriversi','il_mio_profilo','modifica_profilo','cerca_persone']);
+    for (const name of ['regolamento','come_iscriversi']) { const r = await mcpCall(name,{}); need(r.status===200,'public tool failed'); guarded(r); denyBody(r); }
+  });
+  await check('AI assistants: member tools without a valid token get the 401 challenge, never data',async()=>{
+    for (const token of [null,'agt_'+'x'.repeat(43),'not-a-token']) for (const name of ['il_mio_profilo','modifica_profilo','cerca_persone']) {
+      const r = await mcpCall(name,{testo:'Fixture',citta:'x'},token); need(r.status===401,`${name}: expected 401, received ${r.status}`); guarded(r); denyBody(r);
+      need(/resource_metadata="https:\/\/alumnigalileipz\.org\/\.well-known\/oauth-protected-resource\/mcp"/.test(r.headers['www-authenticate']||''),'missing WWW-Authenticate challenge');
+    }
+    need((await http('/mcp',{method:'POST',origin:'https://foreign.example.com',data:{jsonrpc:'2.0',id:1,method:'tools/list'}})).status===403,'foreign Origin accepted on /mcp');
+  });
+  await check('AI assistants: registration refuses redirects outside the allowlist',async()=>{
+    const bad = await http('/oauth/register',{method:'POST',origin:null,data:{client_name:'x',redirect_uris:['https://foreign.example.com/cb']}});
+    need(bad.status===400,'foreign redirect registered');
+    const ok = await http('/oauth/register',{method:'POST',origin:null,data:{client_name:'Claude',redirect_uris:['https://claude.ai/api/mcp/auth_callback']}});
+    need(ok.status===201,'registration failed'); client = JSON.parse(ok.body);
+  });
+  const pk = () => { const verifier = b64u(randomBytes(32)); return {verifier, challenge: b64u(createHash('sha256').update(verifier).digest())}; };
+  const params = challenge => ({response_type:'code',client_id:client.client_id,redirect_uri:client.redirect_uris[0],code_challenge:challenge,code_challenge_method:'S256',state:'s1',resource:SITE+'/mcp'});
+  const authorizeRoute = challenge => '/oauth/authorize?'+new URLSearchParams(params(challenge));
+  await check('AI assistants: anonymous, pending and minor sessions never obtain a code',async()=>{
+    const p = pk();
+    for (const role of ['anonymous','unknown','expired']) {
+      const r = await response(authorizeRoute(p.challenge),{role},303); need(r.headers.location.startsWith('/accedi?next='),'no sign-in redirect'); denyBody(r);
+      errorJson(await post('/oauth/consenso',role,{params:params(p.challenge),consenti:true},401),'accesso');
+    }
+    const page = await response(authorizeRoute(p.challenge),{role:'minor'},200); need(page.body.includes('Riservato ai maggiorenni'),'minor consent page');
+    const d = JSON.parse((await post('/oauth/consenso','minor',{params:params(p.challenge),consenti:true})).body);
+    const u = new URL(d.redirect); need(u.searchParams.get('error')==='access_denied' && !u.searchParams.get('code'),'minor received a code');
+    for (const origin of [null,'https://foreign.example.com']) errorJson(await response('/oauth/consenso',{role:'adult',method:'POST',origin,data:{params:params(p.challenge),consenti:true}},403),'origin');
+  });
+  await check('AI assistants: adult flow; search shows visible cards without contacts, no minors; Revoca is immediate',async()=>{
+    const p = pk();
+    const page = await response(authorizeRoute(p.challenge),{role:'adult'},200);
+    need(page.body.includes('Collega Claude') && page.body.includes(names.adult),'consent page missing');
+    const d = JSON.parse((await post('/oauth/consenso','adult',{params:params(p.challenge),consenti:true})).body);
+    const code = new URL(d.redirect).searchParams.get('code'); need(code,'no code');
+    const tok = await http('/oauth/token',{method:'POST',origin:null,data:{grant_type:'authorization_code',code,code_verifier:p.verifier,client_id:client.client_id,redirect_uri:client.redirect_uris[0],resource:SITE+'/mcp'}});
+    need(tok.status===200,'token exchange failed: '+tok.status); const {access_token} = JSON.parse(tok.body);
+    const search = await mcpCall('cerca_persone',{testo:'Fixture'},access_token); guarded(search);
+    need(search.body.includes(names.card),'visible card not found');
+    absent(search.body,[cardEmail,...hiddenContacts,emails.card,emails.adult,names.minor,emails.minor,names.pending,meta,wa,signKey,hmacKey]);
+    const me = await mcpCall('il_mio_profilo',{},access_token); need(me.body.includes(names.adult),'own profile missing'); absent(me.body,[emails.adult,cardEmail]);
+    const settings = await response('/area/impostazioni',{role:'adult'},200); need(settings.body.includes('Assistenti collegati'),'Assistenti collegati missing');
+    const grant = (settings.body.match(/data-ai-revoke="([^"]+)"/)||[])[1]; need(grant,'no Revoca button');
+    errorJson(await response('/api/area/assistenti/revoca',{role:'adult',method:'POST',origin:'https://foreign.example.com',data:{id:grant}},403),'origin');
+    errorJson(await post('/api/area/assistenti/revoca','minor',{id:grant},404),'assistente');
+    await post('/api/area/assistenti/revoca','adult',{id:grant});
+    need((await mcpCall('il_mio_profilo',{},access_token)).status===401,'token alive after Revoca');
   });
 }
 async function main() {

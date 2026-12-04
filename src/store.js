@@ -170,6 +170,7 @@ function hydrateMember(row, contacts = [], passkeys = [], tgJoined = false) {
     m.pw = {salt: row.pw_salt, hash: row.pw_hash, iter: row.pw_iter || 100000};
   }
   if (tgJoined) m.tgJoined = true;
+  m.trovabileAI = row.ai_search !== 0;  // «Trovabile dagli assistenti AI» (migration 0006; default on)
   return m;
 }
 
@@ -813,6 +814,11 @@ export async function getMailToken(env, token, nowMs = Date.now()) {
 export async function deleteMailToken(env, token) {
   if (!token) return;
   await env.DB.prepare('DELETE FROM mail_tokens WHERE token_hash = ?').bind(await sha256Hex(token)).run();
+}
+
+// «Trovabile dagli assistenti AI»: saved apart from saveMember, which never touches the column.
+export async function setAiSearch(env, memberId, on) {
+  await env.DB.prepare('UPDATE members SET ai_search = ? WHERE id = ?').bind(on ? 1 : 0, memberId).run();
 }
 
 // ---- Scheduled expired-row cleanup ----

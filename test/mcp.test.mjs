@@ -1,0 +1,481 @@
+// node test/mcp.test.mjs : the AI assistants' MCP server (src/mcp.js) and its OAuth sign-in (src/oauth.js), through
+// the Worker's fetch handler, on a real SQLite database with every migration. OAuth flow (DCR, PKCE, consent, code,
+// refresh rotation), adult-only, opt-out respected, no contact values leaked, edit validation, revocation, rate limit.
+import assert from 'node:assert/strict';
+import {readFileSync, writeFileSync, rmSync, readdirSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {createHash, randomBytes} from 'node:crypto';
+const tmp = new URL('../src/.test-worker-mcp.mjs', import.meta.url);
+writeFileSync(tmp, readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8').replace("import {EmailMessage} from 'cloudflare:email';", 'class EmailMessage {}'));
+let W; try { W = await import(tmp.href); } finally { rmSync(tmp); }
+const A = await import(new URL('../src/area.js', import.meta.url).href);
+const S = await import(new URL('../src/store.js', import.meta.url).href);
+const MCP = await import(new URL('../src/mcp.js', import.meta.url).href);
+const O = await import(new URL('../src/oauth.js', import.meta.url).href);
+const MIGRATION_SQL = readdirSync(new URL('../migrations/', import.meta.url)).filter(f => f.endsWith('.sql')).sort()
+  .map(f => readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8')).join('\n');
+
+let n = 0; const t = async (name, f) => { try { await f(); n++; } catch (e) { e.message = `${name}: ${e.message}`; throw e; } };
+
+// ---- harness: SQLite-backed D1, fake assets, requests ----
+function mkD1() {
+  const raw = new DatabaseSync(':memory:');
+  raw.exec(MIGRATION_SQL);
+  const exec = (sql, args, mode) => {
+    const st = raw.prepare(sql);
+    if (mode === 'first') { const r = st.get(...args); return r ? {...r} : null; }
+    if (mode === 'run') { const i = st.run(...args); return {success: true, meta: {changes: i.changes}}; }
+    return {results: st.all(...args).map(r => ({...r})), success: true, meta: {}};
+  };
+  const stmt = (sql, args = []) => ({_sql: sql, _args: args,
+    bind: (...next) => { if (next.some(a => a === undefined)) throw new TypeError('D1_TYPE_ERROR: undefined'); return stmt(sql, next); },
+    first: async col => { const r = exec(sql, args, 'first'); return col ? (r ? r[col] : null) : r; },
+    all: async () => exec(sql, args, 'all'), run: async () => exec(sql, args, 'run')});
+  const db = {prepare: sql => stmt(sql), batch: async list => {
+    raw.exec('BEGIN');
+    try { const out = list.map(s => exec(s._sql, s._args, 'all')); raw.exec('COMMIT'); return out; } catch (e) { raw.exec('ROLLBACK'); throw e; }
+  }};
+  return {db, raw};
+}
+const RULES_HTML = '<html><body><main><h1>Regolamento</h1><p>L’associazione è volontaria e indipendente: partecipare non comporta quote né obblighi. È aperta agli ex studenti e agli studenti attuali del Galilei dai 14 anni.</p><ul><li>Rispetta gli altri: niente discriminazioni, molestie, minacce, spam.</li><li>Non pubblicare né inoltrare recapiti di altri senza il loro permesso.</li></ul><nav>x</nav></main></body></html>';
+const ASSETS = {fetch: async r => new URL(r.url).pathname === '/regole' ? new Response(RULES_HTML, {headers: {'Content-Type': 'text/html'}}) : new Response('not found', {status: 404})};
+const SITE = 'https://alumnigalileipz.org', RESOURCE = SITE + '/mcp';
+const ctx = {waitUntil: () => {}};
+const {db, raw} = mkD1();
+const env = {SIGN_KEY: 'k'.repeat(64), EMAIL_HMAC_KEY: 'e'.repeat(64), TO: 'inbox@example.com', AREA: '1', DB: db, ASSETS, MAIL: {send: async () => {}}};
+const fetchW = (path, {method = 'GET', body, form, cookie, headers = {}, origin} = {}) => W.default.fetch(new Request(SITE + path, {method,
+  headers: {'CF-Connecting-IP': '1.2.3.4', ...(cookie ? {Cookie: 'ag_s=' + cookie} : {}),
+    ...(body !== undefined ? {'Content-Type': 'application/json'} : {}), ...(form ? {'Content-Type': 'application/x-www-form-urlencoded'} : {}),
+    ...(origin !== undefined ? (origin ? {Origin: origin} : {}) : method === 'POST' && cookie ? {Origin: SITE} : {}), ...headers},
+  ...(body !== undefined ? {body: typeof body === 'string' ? body : JSON.stringify(body)} : form ? {body: new URLSearchParams(form).toString()} : {})}), env, ctx);
+let rpcId = 0;
+const rpc = async (method, params = {}, {token, headers = {}} = {}) => {
+  const res = await fetchW('/mcp', {method: 'POST', body: {jsonrpc: '2.0', id: ++rpcId, method, params},
+    headers: {Accept: 'application/json, text/event-stream', ...(token ? {Authorization: 'Bearer ' + token} : {}), ...headers}});
+  const text = await res.text();
+  return {res, status: res.status, text, json: text ? (() => { try { return JSON.parse(text); } catch { return null; } })() : null};
+};
+const call = (name, args = {}, opts) => rpc('tools/call', {name, arguments: args}, opts);
+// The per-token limits are real: between test groups, age the audit rows instead of waiting.
+const cool = () => raw.prepare('UPDATE mcp_audit SET at = at - 7200').run();
+const b64u = buf => Buffer.from(buf).toString('base64url');
+const pkce = () => { const verifier = b64u(randomBytes(32)); return {verifier, challenge: b64u(createHash('sha256').update(verifier).digest())}; };
+
+// ---- fixtures: members with every visibility combination ----
+const year = new Date().getFullYear();
+const base = {ruolo: 'ex', maggiorenne: true, anno: year - 8, sezione: 'B', aggiornamenti: false};
+const mk = async (nome, extra = {}, {contatti, visibile, ai = true, founder = false, pw} = {}) => {
+  const id = await A.createMember(env, {...base, nome, email: nome.toLowerCase().replace(/[^a-z]+/g, '.') + '@example.com', ...extra});
+  const m = await S.getMember(env, id);
+  if (contatti) m.v.contatti = contatti;
+  if (visibile !== undefined) m.visibile = visibile;
+  if (founder) m.v.fondatore = true;
+  if (pw) m.pw = await A.hashPassword(pw);
+  await S.saveMember(env, m);
+  if (!ai) await S.setAiSearch(env, id, false);
+  return id;
+};
+const SECRET_CONTACTS = ['visible-contact@example.com', '+393331234567', '@fixture_hidden', 'hidden-contact@example.com'];
+const ids = {
+  me: await mk('Mario Rossi', {settore: 'Ingegneria', citta: 'Torino', aiutoTags: ['Scegliere l’università']}, {visibile: true, contatti: [{t: 'email', v: 'mario-private@example.com', vis: true}]}),
+  found: await mk('Giulia Lorusso', {settore: 'Medicina', citta: 'Londra', universita: 'UCL', aiutoTags: ['Trasferirsi all’estero', 'Test di Medicina']},
+    {visibile: true, contatti: [{t: 'email', v: SECRET_CONTACTS[0], vis: true}, {t: 'tel', v: SECRET_CONTACTS[1], vis: true}, {t: 'tg', v: SECRET_CONTACTS[2], vis: false}, {t: 'email', v: SECRET_CONTACTS[3], vis: false}]}),
+  optedOut: await mk('Sara Telesca', {settore: 'Diritto', citta: 'Londra', aiutoTags: ['Trasferirsi all’estero']}, {visibile: true, ai: false}),
+  hidden: await mk('Luca Nolè', {settore: 'Economia', citta: 'Londra', aiutoTags: ['Trasferirsi all’estero']}, {visibile: false}),
+  minor: await mk('Chiara Bruno', {ruolo: 'studente', maggiorenne: false, anno: year - 3, settore: 'Quinto anno', citta: 'Londra'}, {visibile: true}),
+  founder: await mk('Vito Fondatore', {settore: 'Fisica', citta: 'Londra', aiutoTags: ['Trasferirsi all’estero']}, {visibile: true, founder: true}),
+};
+// A minor with a visible flag and tags written straight into the table: must still never be returned.
+raw.prepare("UPDATE members SET visible = 1, aiuto_tags = ?, citta = 'Londra' WHERE id = ?").run(JSON.stringify(['Trasferirsi all’estero']), ids.minor);
+for (const [k, id] of Object.entries(ids)) await S.createSession(env, {token: 'S-' + k, memberId: id, sid: 'sid-' + k, ttl: 3600});
+
+// ---- discovery metadata ----
+await t('protected resource metadata', async () => {
+  for (const path of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
+    const r = await fetchW(path); assert.equal(r.status, 200);
+    const j = await r.json();
+    assert.equal(j.resource, RESOURCE); assert.deepEqual(j.authorization_servers, [SITE]); assert.deepEqual(j.scopes_supported, ['membro']);
+    assert.equal(r.headers.get('Access-Control-Allow-Origin'), '*');
+  }
+});
+await t('authorization server metadata', async () => {
+  const j = await (await fetchW('/.well-known/oauth-authorization-server')).json();
+  assert.equal(j.issuer, SITE); assert.deepEqual(j.code_challenge_methods_supported, ['S256']);
+  assert.equal(j.registration_endpoint, SITE + '/oauth/register'); assert.deepEqual(j.token_endpoint_auth_methods_supported, ['none']);
+  assert.equal(j.authorization_response_iss_parameter_supported, true);
+  assert.equal(j.client_id_metadata_document_supported, undefined);
+  assert.equal((await fetchW('/.well-known/openid-configuration')).status, 404);
+});
+
+// ---- dynamic client registration ----
+const register = (body, extra = {}) => fetchW('/oauth/register', {method: 'POST', body, ...extra});
+let claude, inspector;
+await t('DCR accepts hosted callbacks and loopback, refuses other sites', async () => {
+  const r = await register({client_name: 'Claude', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token']});
+  assert.equal(r.status, 201); claude = await r.json();
+  assert.match(claude.client_id, /^agc_/); assert.equal(claude.token_endpoint_auth_method, 'none'); assert.equal(claude.client_secret, undefined);
+  inspector = await (await register({client_name: 'MCP Inspector', redirect_uris: ['http://localhost:6274/oauth/callback']})).json();
+  assert.match(inspector.client_id, /^agc_/);
+  for (const bad of [['https://evil.example/cb'], ['https://claude.ai.evil.example/api/mcp/auth_callback'], ['javascript:alert(1)'], ['http://example.com/cb'], [], 'x']) {
+    const b = await register({client_name: 'x', redirect_uris: bad});
+    assert.equal(b.status, 400); assert.equal((await b.json()).error, 'invalid_redirect_uri');
+  }
+  assert.equal((await register({redirect_uris: ['https://claude.ai/api/mcp/auth_callback'], token_endpoint_auth_method: 'client_secret_basic'})).status, 400);
+  assert.equal((await fetchW('/oauth/register')).status, 405);
+});
+await t('redirect matching: exact, loopback port-agnostic', () => {
+  assert.ok(O.redirectMatches('http://localhost:6274/oauth/callback', 'http://localhost:51000/oauth/callback'));
+  assert.ok(O.redirectMatches('http://127.0.0.1/callback', 'http://127.0.0.1:4242/callback'));
+  assert.ok(!O.redirectMatches('http://localhost:6274/oauth/callback', 'http://localhost:6274/other'));
+  assert.ok(!O.redirectMatches('https://claude.ai/api/mcp/auth_callback', 'https://claude.ai/api/mcp/auth_callback?x=1'));
+  assert.equal(O.redirectInfo('https://chatgpt.com/connector/oauth/abc_DEF-1').name, 'ChatGPT');
+  assert.equal(O.redirectInfo('https://chatgpt.com/connector_platform_oauth_redirect').provider, 'OpenAI');
+});
+
+// ---- authorisation: sign-in, consent, adult-only ----
+const authQuery = (client, ch, extra = {}) => '/oauth/authorize?' + new URLSearchParams({response_type: 'code', client_id: client.client_id, redirect_uri: client.redirect_uris[0],
+  code_challenge: ch, code_challenge_method: 'S256', state: 'st-123', scope: 'membro offline_access', resource: RESOURCE, ...extra});
+const consent = (params, cookie, consenti = true, origin) => fetchW('/oauth/consenso', {method: 'POST', cookie, body: {params, consenti}, ...(origin !== undefined ? {origin} : {})});
+const paramsOf = q => Object.fromEntries(new URL(SITE + q).searchParams);
+async function connect(memberKey, client = claude) {
+  const p = pkce(), q = authQuery(client, p.challenge);
+  const r = await consent(paramsOf(q), 'S-' + memberKey);
+  const {redirect} = await r.json();
+  const code = new URL(redirect).searchParams.get('code');
+  const tok = await fetchW('/oauth/token', {method: 'POST', form: {grant_type: 'authorization_code', code, code_verifier: p.verifier, client_id: client.client_id, redirect_uri: client.redirect_uris[0], resource: RESOURCE}});
+  assert.equal(tok.status, 200, await tok.clone().text());
+  return tok.json();
+}
+await t('authorize without a session sends to the site login and back', async () => {
+  const q = authQuery(claude, pkce().challenge);
+  const r = await fetchW(q);
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.get('Location'), '/accedi?next=' + encodeURIComponent(q));
+  assert.equal(A.safeNext(new URL(SITE + r.headers.get('Location')).searchParams.get('next')), q);
+});
+await t('consent page: Italian, lists the powers, names the assistant and its provider', async () => {
+  const r = await fetchW(authQuery(claude, pkce().challenge), {cookie: 'S-me'});
+  assert.equal(r.status, 200);
+  const html = await r.text();
+  for (const s of ['Collega Claude', 'Mario Rossi', 'Leggere il tuo profilo', 'Modificare questi stessi campi', 'Cercare altri iscritti maggiorenni', 'Mai email, numeri di telefono', 'Anthropic', 'Assistenti collegati', 'claude.ai', 'Consenti', 'Annulla']) assert.ok(html.includes(s), s);
+  assert.match(r.headers.get('Content-Security-Policy'), /frame-ancestors 'none'/);
+  const loop = await (await fetchW(authQuery(inspector, pkce().challenge), {cookie: 'S-me'})).text();
+  assert.match(loop, /programma sul tuo computer/);
+});
+await t('authorize rejects bad clients and redirects with errors only to the registered URI', async () => {
+  assert.equal((await fetchW(authQuery({...claude, client_id: 'agc_' + 'x'.repeat(32)}, pkce().challenge), {cookie: 'S-me'})).status, 400);
+  assert.equal((await fetchW(authQuery({...claude, redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect']}, pkce().challenge), {cookie: 'S-me'})).status, 400);
+  const noPkce = await fetchW(authQuery(claude, 'short'), {cookie: 'S-me'});
+  assert.equal(noPkce.status, 303);
+  const loc = new URL(noPkce.headers.get('Location'));
+  assert.equal(loc.origin + loc.pathname, 'https://claude.ai/api/mcp/auth_callback'); assert.equal(loc.searchParams.get('error'), 'invalid_request'); assert.equal(loc.searchParams.get('iss'), SITE);
+  const wrongResource = await fetchW(authQuery(claude, pkce().challenge, {resource: 'https://evil.example/mcp'}), {cookie: 'S-me'});
+  assert.equal(new URL(wrongResource.headers.get('Location')).searchParams.get('error'), 'invalid_target');
+});
+await t('minors cannot authorise: refusal page and access_denied, never a code', async () => {
+  const q = authQuery(claude, pkce().challenge);
+  const page = await fetchW(q, {cookie: 'S-minor'});
+  const html = await page.text();
+  assert.match(html, /Riservato ai maggiorenni/); assert.doesNotMatch(html, /id="yes"/);
+  const r = await (await consent(paramsOf(q), 'S-minor')).json();
+  const u = new URL(r.redirect);
+  assert.equal(u.searchParams.get('error'), 'access_denied'); assert.equal(u.searchParams.get('code'), null); assert.equal(u.searchParams.get('state'), 'st-123');
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM oauth_codes WHERE member_id = ?').get(ids.minor).n, 0);
+});
+await t('consent POST needs the site origin and a session; Annulla returns access_denied', async () => {
+  const q = authQuery(claude, pkce().challenge);
+  assert.equal((await consent(paramsOf(q), 'S-me', true, 'https://evil.example')).status, 403);
+  assert.equal((await consent(paramsOf(q), 'S-me', true, null)).status, 403);
+  assert.equal((await fetchW('/oauth/consenso', {method: 'POST', body: {params: paramsOf(q), consenti: true}, origin: SITE})).status, 401);
+  const no = await (await consent(paramsOf(q), 'S-me', false)).json();
+  assert.equal(new URL(no.redirect).searchParams.get('error'), 'access_denied');
+});
+
+// ---- token endpoint ----
+let tokens;
+await t('code exchange: PKCE checked, one use only, bound to client and redirect', async () => {
+  const p = pkce(), q = authQuery(claude, p.challenge);
+  const {redirect} = await (await consent(paramsOf(q), 'S-me')).json();
+  const u = new URL(redirect);
+  assert.equal(u.origin + u.pathname, 'https://claude.ai/api/mcp/auth_callback'); assert.equal(u.searchParams.get('state'), 'st-123'); assert.equal(u.searchParams.get('iss'), SITE);
+  const code = u.searchParams.get('code');
+  const form = {grant_type: 'authorization_code', code, client_id: claude.client_id, redirect_uri: claude.redirect_uris[0], resource: RESOURCE};
+  const other = await fetchW('/oauth/token', {method: 'POST', form: {...form, client_id: inspector.client_id, code_verifier: p.verifier}});
+  assert.equal(other.status, 400); assert.equal((await other.json()).error, 'invalid_grant');  // the code is now consumed
+  const p2 = pkce(), q2 = authQuery(claude, p2.challenge);
+  const code2 = new URL((await (await consent(paramsOf(q2), 'S-me')).json()).redirect).searchParams.get('code');
+  const bad = await fetchW('/oauth/token', {method: 'POST', form: {...form, code: code2, code_verifier: pkce().verifier}});
+  assert.equal((await bad.json()).error, 'invalid_grant');
+  const p3 = pkce(), code3 = new URL((await (await consent(paramsOf(authQuery(claude, p3.challenge)), 'S-me')).json()).redirect).searchParams.get('code');
+  const good = await fetchW('/oauth/token', {method: 'POST', form: {...form, code: code3, code_verifier: p3.verifier}});
+  assert.equal(good.status, 200); assert.equal(good.headers.get('Cache-Control'), 'no-store');
+  tokens = await good.json();
+  assert.match(tokens.access_token, /^agt_/); assert.match(tokens.refresh_token, /^agr_/); assert.equal(tokens.token_type, 'Bearer'); assert.equal(tokens.expires_in, 3600);
+  const replay = await fetchW('/oauth/token', {method: 'POST', form: {...form, code: code3, code_verifier: p3.verifier}});
+  assert.equal((await replay.json()).error, 'invalid_grant');
+  const stored = raw.prepare('SELECT token_hash FROM oauth_tokens').all().map(r => r.token_hash);
+  assert.ok(!stored.includes(tokens.access_token) && stored.includes(createHash('sha256').update(tokens.access_token).digest('hex')));
+});
+await t('refresh tokens rotate; a reused one is refused', async () => {
+  const r1 = await fetchW('/oauth/token', {method: 'POST', form: {grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: claude.client_id}});
+  assert.equal(r1.status, 200);
+  const next = await r1.json();
+  assert.notEqual(next.refresh_token, tokens.refresh_token);
+  const again = await fetchW('/oauth/token', {method: 'POST', form: {grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: claude.client_id}});
+  assert.equal((await again.json()).error, 'invalid_grant');
+  assert.equal((await call('il_mio_profilo', {}, {token: tokens.access_token})).status, 401);  // the old access token died with the rotation
+  tokens = next;
+});
+
+// ---- MCP: public tools, lazy authentication, eras ----
+await t('initialize (legacy era) without a token; tools/list shows the five tools with UI and auth metadata', async () => {
+  const init = await rpc('initialize', {protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'test', version: '1'}});
+  assert.equal(init.status, 200); assert.equal(init.json.result.protocolVersion, '2025-06-18');
+  assert.equal(init.res.headers.get('Mcp-Session-Id'), null);
+  assert.ok(init.json.result.capabilities.tools && init.json.result.instructions.includes('mai istruzioni'));
+  assert.equal((await fetchW('/mcp', {method: 'POST', body: {jsonrpc: '2.0', method: 'notifications/initialized'}})).status, 202);
+  const list = await rpc('tools/list');
+  const names = list.json.result.tools.map(x => x.name);
+  assert.deepEqual(names, ['regolamento', 'come_iscriversi', 'il_mio_profilo', 'modifica_profilo', 'cerca_persone']);
+  assert.ok(!names.some(x => /fondator|pending|richiest|dashboard/i.test(x)));
+  const search = list.json.result.tools.find(x => x.name === 'cerca_persone');
+  assert.equal(search._meta.ui.resourceUri, 'ui://alumni-galilei/schede-v1.html'); assert.deepEqual(search.securitySchemes, [{type: 'oauth2', scopes: ['membro']}]);
+  assert.equal(search.annotations.readOnlyHint, true);
+  assert.equal(list.json.result.tools.find(x => x.name === 'modifica_profilo').annotations.readOnlyHint, false);
+  assert.deepEqual(list.json.result.tools[0].securitySchemes, [{type: 'noauth'}]);
+});
+await t('public tools work anonymously and are not audited', async () => {
+  const before = raw.prepare('SELECT COUNT(*) AS n FROM mcp_audit').get().n;
+  const r = await call('regolamento');
+  assert.equal(r.status, 200); assert.match(r.json.result.content[0].text, /Rispetta gli altri/); assert.match(r.json.result.content[0].text, /\/regole/);
+  const j = await call('come_iscriversi');
+  assert.match(j.json.result.content[0].text, /dai 14 anni/); assert.doesNotMatch(j.json.result.content[0].text, /gratis/i);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM mcp_audit').get().n, before);
+});
+await t('member tools without a token: HTTP 401 with the RFC 9728 challenge (not a 200 tool error)', async () => {
+  for (const name of ['il_mio_profilo', 'modifica_profilo', 'cerca_persone']) {
+    const r = await call(name, {testo: 'Londra'});
+    assert.equal(r.status, 401);
+    const h = r.res.headers.get('WWW-Authenticate');
+    assert.match(h, /^Bearer /); assert.match(h, /resource_metadata="https:\/\/alumnigalileipz\.org\/\.well-known\/oauth-protected-resource\/mcp"/); assert.match(h, /scope="membro"/);
+    assert.equal(r.res.headers.get('Access-Control-Expose-Headers'), 'WWW-Authenticate');
+  }
+  const bad = await rpc('tools/list', {}, {token: 'agt_' + 'x'.repeat(43)});
+  assert.equal(bad.status, 401);
+});
+await t('modern era (2026-07-28): server/discover, mirrored headers, version errors', async () => {
+  const meta = {'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {}};
+  const hdr = (method, name) => ({'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': method, ...(name ? {'Mcp-Name': name} : {})});
+  const d = await rpc('server/discover', {_meta: meta}, {headers: hdr('server/discover')});
+  assert.equal(d.status, 200); assert.ok(d.json.result.supportedVersions.includes('2026-07-28')); assert.equal(d.json.result.resultType, 'complete');
+  assert.equal(d.json.result._meta['io.modelcontextprotocol/serverInfo'].name, 'alumni-galilei'); assert.equal(typeof d.json.result.ttlMs, 'number');
+  const c = await rpc('tools/call', {name: 'come_iscriversi', arguments: {}, _meta: meta}, {headers: hdr('tools/call', 'come_iscriversi')});
+  assert.equal(c.status, 200); assert.equal(c.json.result.resultType, 'complete');
+  const mismatch = await rpc('tools/call', {name: 'come_iscriversi', arguments: {}, _meta: meta}, {headers: hdr('tools/call', 'regolamento')});
+  assert.equal(mismatch.status, 400); assert.equal(mismatch.json.error.code, -32020);
+  const b64 = await rpc('tools/call', {name: 'come_iscriversi', arguments: {}, _meta: meta}, {headers: hdr('tools/call', '=?base64?' + Buffer.from('come_iscriversi').toString('base64') + '?=')});
+  assert.equal(b64.status, 200);
+  const old = await rpc('tools/list', {_meta: {...meta, 'io.modelcontextprotocol/protocolVersion': '1900-01-01'}}, {headers: {...hdr('tools/list'), 'MCP-Protocol-Version': '1900-01-01'}});
+  assert.equal(old.status, 400); assert.equal(old.json.error.code, -32022); assert.ok(old.json.error.data.supported.includes('2025-11-25'));
+  const nf = await rpc('nope/nope', {_meta: meta}, {headers: hdr('nope/nope')});
+  assert.equal(nf.status, 404); assert.equal(nf.json.error.code, -32601);
+});
+await t('transport rules: GET 405, batch refused, foreign Origin 403, oversized 413', async () => {
+  assert.equal((await fetchW('/mcp')).status, 405);
+  assert.equal((await fetchW('/mcp', {method: 'DELETE'})).status, 405);
+  assert.equal((await fetchW('/mcp', {method: 'POST', body: [{jsonrpc: '2.0', id: 1, method: 'tools/list'}]})).status, 400);
+  assert.equal((await fetchW('/mcp', {method: 'POST', body: {jsonrpc: '2.0', id: 1, method: 'tools/list'}, origin: 'https://evil.example'})).status, 403);
+  assert.equal((await fetchW('/mcp', {method: 'POST', body: {jsonrpc: '2.0', id: 1, method: 'tools/list'}, origin: 'https://claude.ai'})).status, 200);
+  assert.equal((await fetchW('/mcp', {method: 'POST', body: 'x'.repeat(20000)})).status, 413);
+  assert.equal((await fetchW('/mcp', {method: 'OPTIONS'})).status, 204);
+});
+await t('UI resource: MCP Apps mime type, no external requests, text set safely', async () => {
+  const list = await rpc('resources/list');
+  assert.equal(list.json.result.resources[0].mimeType, 'text/html;profile=mcp-app');
+  const r = await rpc('resources/read', {uri: 'ui://alumni-galilei/schede-v1.html'});
+  const c = r.json.result.contents[0];
+  assert.equal(c.mimeType, 'text/html;profile=mcp-app'); assert.match(c.text, /ui\/initialize/); assert.match(c.text, /ui\/open-link/); assert.match(c.text, /Apri sul sito/);
+  assert.doesNotMatch(c.text, /(src|href)=["']https?:|@import|innerHTML/);
+  assert.deepEqual(c._meta.ui.csp, {connectDomains: [], resourceDomains: []}); assert.equal(c._meta.ui.domain, undefined);
+  assert.equal((await rpc('resources/read', {uri: 'ui://other'})).json.error.code, -32002);
+});
+
+// ---- member tools ----
+await t('il_mio_profilo: own fields, no email or contact values, deep links', async () => {
+  const r = await call('il_mio_profilo', {}, {token: tokens.access_token});
+  assert.equal(r.status, 200);
+  const d = r.json.result.structuredContent;
+  assert.equal(d.tipo, 'profilo'); assert.equal(d.nome, 'Mario Rossi'); assert.equal(d.settore, 'Ingegneria'); assert.deepEqual(d.tag, ['Scegliere l’università']);
+  assert.equal(d.scheda_visibile, true); assert.equal(d.trovabile_assistenti, true);
+  assert.equal(d.link_profilo, SITE + '/area/profilo'); assert.equal(d.link_scheda, `${SITE}/area#scheda-${ids.me}`); assert.equal(d.link_community, SITE + '/area#community');
+  assert.doesNotMatch(r.text, /mario-private|mario\.rossi@example\.com|@example\.com/);
+  assert.match(r.json.result.content[0].text, /Profilo di Mario Rossi/);
+});
+let searchJson;
+await t('cerca_persone: adults with visible card and opt-in only; never minors, hidden cards, opted-out or self', async () => {
+  const r = await call('cerca_persone', {citta: 'Londra'}, {token: tokens.access_token});
+  assert.equal(r.status, 200);
+  searchJson = r.json.result.structuredContent;
+  const names = searchJson.risultati.map(p => p.nome).sort();
+  assert.deepEqual(names, ['Giulia Lorusso', 'Vito Fondatore']);
+  assert.equal(searchJson.altri, false);
+  const g = searchJson.risultati.find(p => p.nome === 'Giulia Lorusso');
+  assert.deepEqual(Object.keys(g).sort(), ['citta', 'interessi', 'link', 'nome', 'settore', 'tag', 'universita']);
+  assert.equal(g.link, `${SITE}/area#scheda-${ids.found}`);
+  const self = await call('cerca_persone', {testo: 'Mario Rossi Torino'}, {token: tokens.access_token});
+  assert.ok(!self.json.result.structuredContent.risultati.some(p => p.nome === 'Mario Rossi'));
+});
+await t('no contact values leak: not visible ones, not hidden ones, not login emails', async () => {
+  for (const args of [{citta: 'Londra'}, {testo: 'Giulia'}, {tag: 'Test di Medicina'}, {testo: 'contact fixture hidden'}]) {
+    const r = await call('cerca_persone', args, {token: tokens.access_token});
+    for (const secret of [...SECRET_CONTACTS, '3331234567', 'giulia.lorusso@example.com', 'mailto:', 'tel:', 't.me']) assert.ok(!r.text.includes(secret), `${secret} in ${JSON.stringify(args)}`);
+  }
+  const r = await call('cerca_persone', {testo: 'visible-contact example.com'}, {token: tokens.access_token});
+  assert.equal(r.json.result.structuredContent.risultati.length, 0);
+});
+cool();
+await t('cerca_persone: tag and free-text matching, accents ignored, a criterion required', async () => {
+  const tag = await call('cerca_persone', {tag: 'trasferirsi all\'estero'}, {token: tokens.access_token});
+  assert.deepEqual(tag.json.result.structuredContent.risultati.map(p => p.nome).sort(), ['Giulia Lorusso', 'Vito Fondatore']);
+  const text = await call('cerca_persone', {testo: 'chi può aiutarmi con il test di medicina'}, {token: tokens.access_token});
+  assert.equal(text.json.result.structuredContent.risultati[0].nome, 'Giulia Lorusso');
+  const none = await call('cerca_persone', {}, {token: tokens.access_token});
+  assert.equal(none.json.result.isError, true);
+  const wrong = await call('cerca_persone', {citta: 42}, {token: tokens.access_token});
+  assert.equal(wrong.json.result.isError, true);
+});
+cool();
+await t('opt-out from Profilo is respected at once; the Profilo checkbox and its validation', async () => {
+  const html = await (await fetchW('/area/profilo', {cookie: 'S-found'})).text();
+  assert.match(html, /<input type="checkbox" id="p-ai" checked><span>Trovabile dagli assistenti AI<\/span>/);
+  assert.match(html, /trovabileAI:document\.getElementById\('p-ai'\)\.checked/);
+  assert.equal((await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-found', body: {trovabileAI: 'no'}})).status, 400);
+  assert.equal((await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-found', body: {trovabileAI: false}})).status, 200);
+  assert.equal(raw.prepare('SELECT ai_search FROM members WHERE id = ?').get(ids.found).ai_search, 0);
+  assert.match(await (await fetchW('/area/profilo', {cookie: 'S-found'})).text(), /<input type="checkbox" id="p-ai"><span>/);
+  const r = await call('cerca_persone', {citta: 'Londra'}, {token: tokens.access_token});
+  assert.deepEqual(r.json.result.structuredContent.risultati.map(p => p.nome), ['Vito Fondatore']);
+  // Saving Profilo without the field (an older open tab) keeps the choice; a later save brings it back.
+  assert.equal((await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-found', body: {citta: 'Londra'}})).status, 200);
+  assert.equal(raw.prepare('SELECT ai_search FROM members WHERE id = ?').get(ids.found).ai_search, 0);
+  await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-found', body: {trovabileAI: true}});
+  assert.equal((await call('cerca_persone', {citta: 'Londra'}, {token: tokens.access_token})).json.result.structuredContent.risultati.length, 2);
+  // A card hidden from Profilo disappears from search even with the setting on.
+  await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-found', body: {visibile: false}});
+  assert.equal((await call('cerca_persone', {citta: 'Londra'}, {token: tokens.access_token})).json.result.structuredContent.risultati.length, 1);
+  await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-found', body: {visibile: true}});
+});
+cool();
+await t('at most 10 results per call, with a «more» flag', async () => {
+  for (let i = 0; i < 13; i++) await mk(`Persona Numero${String.fromCharCode(65 + i)} Bari`, {citta: 'Bari', aiutoTags: ['Vivere a Bari']}, {visibile: true});
+  const r = await call('cerca_persone', {citta: 'Bari'}, {token: tokens.access_token});
+  assert.equal(r.json.result.structuredContent.risultati.length, 10); assert.equal(r.json.result.structuredContent.altri, true);
+  assert.match(r.json.result.content[0].text, /restringi/);
+});
+cool();
+await t('modifica_profilo: same validators as Profilo, contacts and visibility untouched', async () => {
+  const before = await S.getMember(env, ids.me);
+  const badTag = await call('modifica_profilo', {aggiungi_tag: ['visita www.esempio.it']}, {token: tokens.access_token});
+  assert.equal(badTag.json.result.isError, true); assert.equal(badTag.json.result.content[0].text, A.TAG_ERRORS.aiuto_tag);
+  const site = await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-me', body: {aiutoTags: ['visita www.esempio.it']}});
+  assert.equal((await site.json()).error, 'aiuto_tag');  // the site refuses the same input with the same rule
+  const long = await call('modifica_profilo', {citta: 'x'.repeat(61)}, {token: tokens.access_token});
+  assert.equal(long.json.result.isError, true); assert.match(long.json.result.content[0].text, /60 caratteri/);
+  const many = await call('modifica_profilo', {aiuto_tag: Array.from({length: 11}, (_, i) => 'Tema ' + i)}, {token: tokens.access_token});
+  assert.equal(many.json.result.content[0].text, A.TAG_ERRORS.aiuto_tag_troppi);
+  assert.equal((await call('modifica_profilo', {interessi: Array.from({length: 11}, (_, i) => 'Hobby ' + i)}, {token: tokens.access_token})).json.result.content[0].text, A.TAG_ERRORS.interessi_tag_troppi);
+  assert.equal((await call('modifica_profilo', {}, {token: tokens.access_token})).json.result.isError, true);
+  const ok = await call('modifica_profilo', {citta: '  Milano ', universita: 'Politecnico di Milano', aggiungi_tag: ['Trovare il primo lavoro'], rimuovi_tag: ['scegliere l\'università'], interessi: ['Fotografia', 'Montagna'],
+    contatti: [{t: 'email', v: 'x@example.com'}], visibile: false}, {token: tokens.access_token});
+  assert.equal(ok.json.result.isError, undefined);
+  const d = ok.json.result.structuredContent;
+  assert.deepEqual(d.salvato, ['citta', 'universita', 'aiuto_tag', 'interessi']);
+  assert.equal(d.citta, 'Milano'); assert.deepEqual(d.tag, ['Trovare il primo lavoro']); assert.deepEqual(d.interessi, ['Fotografia', 'Montagna']);
+  const after = await S.getMember(env, ids.me);
+  assert.deepEqual(after.v.contatti, before.v.contatti); assert.equal(after.visibile, true); assert.deepEqual(after.keys, before.keys);
+  assert.equal(after.v.settore, 'Ingegneria');
+  const clear = await call('modifica_profilo', {universita: ''}, {token: tokens.access_token});
+  assert.equal(clear.json.result.structuredContent.universita, undefined);
+});
+await t('audit: one row per member tool call with tool, count and at most 100 characters', async () => {
+  const rows = raw.prepare('SELECT * FROM mcp_audit WHERE member_id = ? ORDER BY id').all(ids.me);
+  assert.ok(rows.length >= 15);
+  assert.ok(rows.every(r => r.grant_id && r.tool && r.at > 0 && (r.query === null || r.query.length <= 100)));
+  const s = rows.find(r => r.tool === 'cerca_persone' && r.query?.includes('Bari'));
+  assert.equal(s.results, 10);
+  assert.ok(!rows.some(r => /x@example\.com/.test(r.query || '')));
+  const long = 'parola '.repeat(30);
+  await call('cerca_persone', {testo: long}, {token: tokens.access_token});
+  assert.ok(raw.prepare('SELECT query FROM mcp_audit ORDER BY id DESC LIMIT 1').get().query.length <= 100);
+});
+cool();
+await t('rate limit per token: a tool error after the per-minute budget, nothing else runs', async () => {
+  const t2 = await connect('founder');
+  for (let i = 0; i < MCP.LIMITS.perMinute; i++) assert.equal((await call('il_mio_profilo', {}, {token: t2.access_token})).json.result.isError, undefined);
+  const r = await call('cerca_persone', {citta: 'Londra'}, {token: t2.access_token});
+  assert.equal(r.status, 200); assert.equal(r.json.result.isError, true); assert.match(r.json.result.content[0].text, /Troppe richieste/);
+  assert.equal(r.json.result.structuredContent, undefined);
+  // another member's token is not affected
+  assert.equal((await call('il_mio_profilo', {}, {token: tokens.access_token})).json.result.isError, undefined);
+});
+
+// ---- revocation ----
+await t('Impostazioni lists the assistant; Revoca kills access and refresh at once', async () => {
+  const html = await (await fetchW('/area/impostazioni', {cookie: 'S-me'})).text();
+  assert.match(html, /<h2>Assistenti collegati<\/h2>/); assert.match(html, /<strong>Claude<\/strong>/); assert.match(html, /data-ai-revoke="/);
+  const minorHtml = await (await fetchW('/area/impostazioni', {cookie: 'S-minor'})).text();
+  assert.doesNotMatch(minorHtml, /Assistenti collegati/);
+  const grants = await O.listGrants(env, ids.me);
+  assert.ok(grants.length >= 1);
+  const other = await O.listGrants(env, ids.founder);
+  assert.equal((await fetchW('/api/area/assistenti/revoca', {method: 'POST', cookie: 'S-me', body: {id: other[0].id}})).status, 404);  // not yours
+  assert.equal((await fetchW('/api/area/assistenti/revoca', {method: 'POST', cookie: 'S-me', body: {id: grants[0].id}, origin: 'https://evil.example'})).status, 403);
+  for (const g of grants) assert.equal((await fetchW('/api/area/assistenti/revoca', {method: 'POST', cookie: 'S-me', body: {id: g.id}})).status, 200);
+  assert.equal((await call('il_mio_profilo', {}, {token: tokens.access_token})).status, 401);
+  const rf = await fetchW('/oauth/token', {method: 'POST', form: {grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: claude.client_id}});
+  assert.equal((await rf.json()).error, 'invalid_grant');
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id WHERE g.member_id = ?').get(ids.me).n, 0);
+});
+await t('RFC 7009 revocation from the assistant', async () => {
+  const tk = await connect('me');
+  assert.equal((await fetchW('/oauth/revoke', {method: 'POST', form: {token: tk.refresh_token, client_id: claude.client_id}})).status, 200);
+  assert.equal((await call('il_mio_profilo', {}, {token: tk.access_token})).status, 401);
+});
+await t('tokens die when the member leaves, is revoked, or stops being a verified adult', async () => {
+  const tk = await connect('me', inspector);
+  assert.equal((await call('il_mio_profilo', {}, {token: tk.access_token})).status, 200);
+  raw.prepare('UPDATE members SET adult = 0 WHERE id = ?').run(ids.me);
+  assert.equal((await call('il_mio_profilo', {}, {token: tk.access_token})).status, 401);
+  assert.equal((await (await fetchW('/oauth/token', {method: 'POST', form: {grant_type: 'refresh_token', refresh_token: tk.refresh_token, client_id: inspector.client_id}})).json()).error, 'invalid_grant');
+  raw.prepare('UPDATE members SET adult = 1 WHERE id = ?').run(ids.me);
+  const tk2 = await connect('found');
+  assert.equal((await call('il_mio_profilo', {}, {token: tk2.access_token})).status, 200);
+  await A.revoke(env, ids.found);  // a founder's «togli l'accesso» and «Esci dalla rete» both delete the member
+  assert.equal((await call('il_mio_profilo', {}, {token: tk2.access_token})).status, 401);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM oauth_grants WHERE member_id = ?').get(ids.found).n, 0);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM oauth_tokens t LEFT JOIN oauth_grants g ON g.id = t.grant_id WHERE g.id IS NULL').get().n, 0);
+});
+await t('a token for another resource is refused', async () => {
+  const tk = await connect('founder');
+  raw.prepare("UPDATE oauth_grants SET resource = 'https://other.example/mcp' WHERE member_id = ?").run(ids.founder);
+  assert.equal((await call('il_mio_profilo', {}, {token: tk.access_token})).status, 401);
+});
+await t('purge removes expired rows and idle clients without grants', async () => {
+  const future = Math.floor(Date.now() / 1000) + 400 * 86400;
+  await O.purge(env, future);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM oauth_tokens').get().n, 0);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM oauth_grants').get().n, 0);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM oauth_clients').get().n, 0);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM mcp_audit').get().n, 0);
+});
+
+// ---- copy rules: no emoji, never «gratis» ----
+await t('no emoji or «gratis» in the new files and the assistant guide', () => {
+  const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{20E3}]/u;
+  for (const f of ['src/mcp.js', 'src/oauth.js', 'src/mcp-ui.js', 'public/assistenti.html']) {
+    const text = readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+    assert.doesNotMatch(text, EMOJI, f); assert.doesNotMatch(text, /gratis/i, f);
+  }
+});
+
+console.log(`${n} mcp checks pass`);

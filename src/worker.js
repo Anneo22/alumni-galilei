@@ -13,6 +13,8 @@
 import {EmailMessage} from 'cloudflare:email';
 import * as area from './area.js';
 import * as mailOut from './mail-out.js';
+import * as mcp from './mcp.js';
+import * as oauth from './oauth.js';
 import * as store from './store.js';
 
 const {SITE, originOk} = area;
@@ -655,7 +657,10 @@ export default {
     if (p === '/api/telegram/webhook') return telegramWebhook(request, env);
     if (env.AREA === '1') {
       if (p === '/api/dev/seed' && env.DEV === '1') { await area.seed(env); return json({ok: true}); }
-      const r = await area.handle(request, env, ctx, url, {readJson, queue, mails, LINKEDIN, link, kvBudget, telegramInvite, telegramInviteWithLabel, tgApi, TG_WEBHOOK_URL, decideRequest, performMemberAction, sendFromInfo: mailOut.sendFromInfo});
+      // AI assistants: the MCP server (src/mcp.js) and its OAuth sign-in (src/oauth.js).
+      const ai = await mcp.handle(request, env, ctx, url) || await oauth.handle(request, env, url);
+      if (ai) return ai;
+      const r = await area.handle(request, env, ctx, url, {readJson, queue, mails, LINKEDIN, link, kvBudget, telegramInvite, telegramInviteWithLabel, tgApi, TG_WEBHOOK_URL, decideRequest, performMemberAction, sendFromInfo: mailOut.sendFromInfo, ...oauth.areaDeps});
       if (r) return r;
     }
     if (p === '/api/segnalazione') return segnalazione(request, env, ctx);
@@ -666,5 +671,6 @@ export default {
     const ids = await store.listOutboxIds(env);
     for (const id of ids) await flush(env, id);
     await store.purgeExpired(env);
+    await oauth.purge(env);
   },
 };

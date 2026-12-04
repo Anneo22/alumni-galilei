@@ -1,0 +1,443 @@
+// OAuth 2.1 authorisation server for the AI assistants' connection (the MCP server is src/mcp.js).
+//
+//   GET  /.well-known/oauth-protected-resource[/mcp]   RFC 9728: the resource (/mcp) and its authorisation server
+//   GET  /.well-known/oauth-authorization-server        RFC 8414 metadata
+//   POST /oauth/register                                RFC 7591 dynamic client registration (public clients, PKCE only)
+//   GET  /oauth/authorize                               sign-in with the site's own login, then the consent page in Italian
+//   POST /oauth/consenso                                the consent decision (same-origin JSON, session cookie)
+//   POST /oauth/token                                   authorization_code (S256 PKCE) and rotating refresh_token
+//   POST /oauth/revoke                                  RFC 7009
+//
+// Only verified adult members can authorise. Every token is checked against the live member row on every call:
+// leaving the network, a founder's revocation (both delete the member, cascading grants and tokens) or a
+// disconnect from Impostazioni › Assistenti collegati stops access at once. Codes and tokens are stored hashed.
+// Redirects are limited to the hosted callbacks of Claude, ChatGPT and VS Code, and to loopback addresses
+// (desktop clients, Claude Code, the MCP Inspector): a registration naming any other site is refused.
+import * as area from './area.js';
+import * as store from './store.js';
+
+export const SCOPE = 'membro';
+const DAY = 24 * 3600;
+export const ACCESS_TTL = 3600, REFRESH_TTL = 30 * DAY, CODE_TTL = 300;
+const CLIENT_IDLE = 30 * DAY;          // unused registrations without grants are purged after this
+const MAX_CLIENTS_PER_DAY = 500;       // registration budget across everyone
+const MAX_BODY = 8000;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const randomToken = (bytes = 32) => b64u(crypto.getRandomValues(new Uint8Array(bytes)));
+const now = () => Math.floor(Date.now() / 1000);
+
+// The issuer and the resource. In production always the canonical site; in local dev (DEV=1) the local origin.
+export function base(env, url) {
+  return env.DEV === '1' ? area.siteOrigin(env, url) : area.SITE;
+}
+export const resourceOf = (env, url) => `${base(env, url)}/mcp`;
+export const prmUrl = (env, url) => `${base(env, url)}/.well-known/oauth-protected-resource/mcp`;
+
+// ---- Who may receive a code: hosted callbacks we know, plus loopback for local clients ----
+const HOSTED = [
+  {re: /^https:\/\/claude\.ai\/api\/mcp\/auth_callback$/, name: 'Claude', provider: 'Anthropic'},
+  {re: /^https:\/\/claude\.com\/api\/mcp\/auth_callback$/, name: 'Claude', provider: 'Anthropic'},
+  {re: /^https:\/\/chatgpt\.com\/connector_platform_oauth_redirect$/, name: 'ChatGPT', provider: 'OpenAI'},
+  {re: /^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]{1,128}$/, name: 'ChatGPT', provider: 'OpenAI'},
+  {re: /^https:\/\/vscode\.dev\/redirect$/, name: 'Visual Studio Code', provider: 'il servizio AI che usi in VS Code'},
+];
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+function parseUri(raw) {
+  if (typeof raw !== 'string' || raw.length > 300 || /[\s\\]/.test(raw)) return null;
+  try { const u = new URL(raw); return u.hash || u.username || u.password ? null : u; } catch { return null; }
+}
+// Returns {name, provider, loopback} for an acceptable redirect URI, or null.
+export function redirectInfo(raw) {
+  const u = parseUri(raw);
+  if (!u) return null;
+  if (u.protocol === 'http:' && LOOPBACK.has(u.hostname)) return {name: '', provider: '', loopback: true};
+  const hit = HOSTED.find(h => h.re.test(u.origin + u.pathname) && !u.search);
+  return hit ? {name: hit.name, provider: hit.provider, loopback: false} : null;
+}
+// Exact match, except loopback where the port is ignored (RFC 8252 §7.3; Claude Code and native apps pick a free port).
+export function redirectMatches(registered, requested) {
+  if (registered === requested) return true;
+  const a = parseUri(registered), b = parseUri(requested);
+  if (!a || !b || a.protocol !== 'http:' || !LOOPBACK.has(a.hostname)) return false;
+  return a.protocol === b.protocol && a.hostname === b.hostname && a.pathname === b.pathname && a.search === b.search;
+}
+
+// ---- HTTP helpers ----
+const CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, MCP-Protocol-Version, Mcp-Method, Mcp-Name', 'Access-Control-Expose-Headers': 'WWW-Authenticate', 'Access-Control-Max-Age': '600'};
+export function cors(res) {
+  for (const [k, v] of Object.entries(CORS)) res.headers.set(k, v);
+  return res;
+}
+export const preflight = methods => cors(new Response(null, {status: 204, headers: {'Access-Control-Allow-Methods': methods}}));
+const ojson = (body, status = 200, headers = {}) => {
+  const res = area.json(body, status, {Pragma: 'no-cache'});
+  for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
+  return cors(res);
+};
+const oerror = (error, description, status = 400) => ojson({error, error_description: description}, status);
+
+async function readBody(request) {
+  const text = await request.text();
+  if (text.length > MAX_BODY) return null;
+  const type = request.headers.get('Content-Type') || '';
+  if (type.includes('application/json')) { try { return JSON.parse(text); } catch { return null; } }
+  return Object.fromEntries(new URLSearchParams(text));
+}
+
+// ---- metadata ----
+export function protectedResource(env, url) {
+  return {
+    resource: resourceOf(env, url),
+    authorization_servers: [base(env, url)],
+    scopes_supported: [SCOPE],
+    bearer_methods_supported: ['header'],
+    resource_name: 'Alumni Galilei · Potenza',
+    resource_documentation: `${base(env, url)}/assistenti`,
+    resource_policy_uri: `${base(env, url)}/privacy`,
+  };
+}
+export function authorizationServer(env, url) {
+  const b = base(env, url);
+  return {
+    issuer: b,
+    authorization_endpoint: `${b}/oauth/authorize`,
+    token_endpoint: `${b}/oauth/token`,
+    registration_endpoint: `${b}/oauth/register`,
+    revocation_endpoint: `${b}/oauth/revoke`,
+    scopes_supported: [SCOPE, 'offline_access'],
+    response_types_supported: ['code'],
+    response_modes_supported: ['query'],
+    grant_types_supported: ['authorization_code', 'refresh_token'],
+    token_endpoint_auth_methods_supported: ['none'],
+    revocation_endpoint_auth_methods_supported: ['none'],
+    code_challenge_methods_supported: ['S256'],
+    authorization_response_iss_parameter_supported: true,
+    service_documentation: `${b}/assistenti`,
+    op_policy_uri: `${b}/privacy`,
+    ui_locales_supported: ['it'],
+  };
+}
+
+// ---- store ----
+export async function getClient(env, clientId) {
+  if (typeof clientId !== 'string' || !/^agc_[A-Za-z0-9_-]{20,60}$/.test(clientId)) return null;
+  const row = await env.DB.prepare('SELECT client_id, name, redirect_uris FROM oauth_clients WHERE client_id = ?').bind(clientId).first();
+  if (!row) return null;
+  let uris = [];
+  try { uris = JSON.parse(row.redirect_uris); } catch {}
+  return {id: row.client_id, name: row.name, redirectUris: Array.isArray(uris) ? uris : []};
+}
+
+export async function listGrants(env, memberId) {
+  const {results} = await env.DB.prepare(
+    'SELECT id, label, created, last_used FROM oauth_grants WHERE member_id = ? AND expires > ? ORDER BY created DESC'
+  ).bind(memberId, now()).all();
+  return results || [];
+}
+
+export async function revokeGrant(env, memberId, grantId) {
+  if (!memberId || typeof grantId !== 'string' || !grantId) return false;
+  const row = await env.DB.prepare('DELETE FROM oauth_grants WHERE id = ? AND member_id = ? RETURNING id').bind(grantId, memberId).first();
+  if (row) await env.DB.prepare('DELETE FROM oauth_tokens WHERE grant_id = ?').bind(grantId).run();  // belt and braces if FKs were off
+  return Boolean(row);
+}
+
+// The live check behind every assistant call: token not expired, grant alive, resource right, member still a verified adult.
+export async function verifyAccess(env, token, resource) {
+  if (typeof token !== 'string' || !/^agt_[A-Za-z0-9_-]{40,60}$/.test(token)) return null;
+  const row = await env.DB.prepare(
+    `SELECT g.id AS grant_id, g.member_id, g.client_id, g.scope, g.resource, g.label, m.adult
+     FROM oauth_tokens t
+     JOIN oauth_grants g ON g.id = t.grant_id
+     JOIN members m ON m.id = g.member_id
+     WHERE t.token_hash = ? AND t.kind = 'access' AND t.expires > ? AND g.expires > ?`
+  ).bind(await store.sha256Hex(token), now(), now()).first();
+  if (!row || row.adult !== 1 || row.resource !== resource) return null;
+  return {grantId: row.grant_id, memberId: row.member_id, clientId: row.client_id, scope: row.scope, label: row.label};
+}
+
+async function issueTokens(env, grantId, stmts = []) {
+  const access = 'agt_' + randomToken(), refresh = 'agr_' + randomToken();
+  const t = now();
+  await env.DB.batch([
+    ...stmts,
+    env.DB.prepare('INSERT INTO oauth_tokens (token_hash, grant_id, kind, expires) VALUES (?, ?, ?, ?)').bind(await store.sha256Hex(access), grantId, 'access', t + ACCESS_TTL),
+    env.DB.prepare('INSERT INTO oauth_tokens (token_hash, grant_id, kind, expires) VALUES (?, ?, ?, ?)').bind(await store.sha256Hex(refresh), grantId, 'refresh', t + REFRESH_TTL),
+    env.DB.prepare('UPDATE oauth_grants SET expires = ?, last_used = ? WHERE id = ?').bind(t + REFRESH_TTL, t, grantId),
+  ]);
+  return {access_token: access, token_type: 'Bearer', expires_in: ACCESS_TTL, refresh_token: refresh, scope: SCOPE};
+}
+
+export async function purge(env, t = now()) {
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM oauth_codes WHERE expires <= ?').bind(t),
+    env.DB.prepare('DELETE FROM oauth_tokens WHERE expires <= ?').bind(t),
+    env.DB.prepare('DELETE FROM oauth_grants WHERE expires <= ?').bind(t),
+    env.DB.prepare('DELETE FROM oauth_clients WHERE last_used <= ? AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = oauth_clients.client_id)').bind(t - CLIENT_IDLE),
+    env.DB.prepare('DELETE FROM mcp_audit WHERE at <= ?').bind(t - 90 * DAY),
+  ]);
+}
+
+// ---- registration ----
+async function register(request, env) {
+  if (request.method !== 'POST') return oerror('invalid_request', 'POST only', 405);
+  if (!(await rateOk(request, env.AREA_LIMITER, 'reg'))) return oerror('slow_down', 'Too many registrations', 429);
+  const d = await readBody(request);
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return oerror('invalid_client_metadata', 'JSON body required');
+  const uris = d.redirect_uris;
+  if (!Array.isArray(uris) || !uris.length || uris.length > 5 || !uris.every(u => redirectInfo(u))) {
+    return oerror('invalid_redirect_uri', 'Redirect URIs must be the hosted callback of a supported assistant or a loopback address');
+  }
+  if (d.token_endpoint_auth_method !== undefined && d.token_endpoint_auth_method !== 'none') {
+    return oerror('invalid_client_metadata', 'Only public clients (token_endpoint_auth_method "none") are supported');
+  }
+  const grants = d.grant_types ?? ['authorization_code'];
+  if (!Array.isArray(grants) || grants.some(g => !['authorization_code', 'refresh_token'].includes(g))) return oerror('invalid_client_metadata', 'Unsupported grant_types');
+  const name = String(d.client_name ?? '').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, 60) || 'Assistente';
+  const t = now();
+  const today = await env.DB.prepare('SELECT COUNT(*) AS n FROM oauth_clients WHERE created > ?').bind(t - DAY).first('n');
+  if (Number(today) >= MAX_CLIENTS_PER_DAY) return oerror('slow_down', 'Registration budget reached, retry later', 429);
+  const clientId = 'agc_' + randomToken(24);
+  await env.DB.prepare('INSERT INTO oauth_clients (client_id, name, redirect_uris, created, last_used) VALUES (?, ?, ?, ?, ?)')
+    .bind(clientId, name, JSON.stringify(uris), t, t).run();
+  return ojson({
+    client_id: clientId, client_id_issued_at: t, client_name: name, redirect_uris: uris,
+    token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'],
+  }, 201);
+}
+
+async function rateOk(request, limiter, prefix) {
+  if (!limiter) return true;
+  const {success} = await limiter.limit({key: `${prefix}:${request.headers.get('CF-Connecting-IP') || 'local'}`});
+  return success;
+}
+
+// ---- authorisation: validate, sign in, consent ----
+// Returns {fatal} (show a page, never redirect), {redirectError} (send the error back to the client), or {req}.
+async function checkAuthorizeParams(env, url, p) {
+  const client = await getClient(env, p.client_id);
+  if (!client) return {fatal: 'Questo assistente non è registrato o la registrazione è scaduta. Ricollegalo dall’assistente.'};
+  const redirectUri = typeof p.redirect_uri === 'string' && p.redirect_uri ? p.redirect_uri : (client.redirectUris.length === 1 ? client.redirectUris[0] : '');
+  const info = redirectInfo(redirectUri);
+  if (!info || !client.redirectUris.some(r => redirectMatches(r, redirectUri))) return {fatal: 'L’indirizzo di ritorno dell’assistente non corrisponde a quello registrato.'};
+  const back = {redirectUri, state: typeof p.state === 'string' ? p.state.slice(0, 500) : ''};
+  if (p.response_type !== 'code') return {redirectError: {...back, error: 'unsupported_response_type'}};
+  if (p.code_challenge_method !== 'S256' || typeof p.code_challenge !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(p.code_challenge)) {
+    return {redirectError: {...back, error: 'invalid_request', description: 'PKCE with S256 is required'}};
+  }
+  const resource = resourceOf(env, url);
+  if (p.resource !== undefined && p.resource !== '' && p.resource.replace(/\/$/, '') !== resource) {
+    return {redirectError: {...back, error: 'invalid_target', description: 'Unknown resource'}};
+  }
+  return {req: {client, redirectUri, info, state: back.state, challenge: p.code_challenge, resource}};
+}
+
+export function backUrl(env, url, {redirectUri, state, code, error, description}) {
+  const u = new URL(redirectUri);
+  if (code) u.searchParams.set('code', code);
+  if (error) u.searchParams.set('error', error);
+  if (description) u.searchParams.set('error_description', description);
+  if (state) u.searchParams.set('state', state);
+  u.searchParams.set('iss', base(env, url));
+  return u.toString();
+}
+
+const ASK = ['client_id', 'redirect_uri', 'response_type', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource'];
+const pick = src => Object.fromEntries(ASK.filter(k => typeof src[k] === 'string').map(k => [k, src[k].slice(0, 600)]));
+
+export function assistantLabel(req) {
+  return req.info.loopback ? `${req.client.name} (programma sul tuo computer)` : req.info.name;
+}
+
+async function authorize(request, env, url) {
+  if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, {status: 405, headers: {Allow: 'GET'}});
+  if (!(await rateOk(request, env.AREA_LIMITER, 'auth'))) return errorPage('Troppi tentativi', 'Hai fatto troppe richieste: riprova tra un minuto.', 429);
+  const params = pick(Object.fromEntries(url.searchParams));
+  const checked = await checkAuthorizeParams(env, url, params);
+  if (checked.fatal) return errorPage('Collegamento non valido', checked.fatal, 400);
+  if (checked.redirectError) return area.redirect(backUrl(env, url, checked.redirectError), {}, {referrer: 'no-referrer'});
+  const info = await area.sessionInfo(request, env);
+  if (!info) return area.redirect(`/accedi?next=${encodeURIComponent(url.pathname + url.search)}`, {}, {referrer: 'no-referrer'});
+  const {req} = checked, me = info.me;
+  if (!area.isAdult(me)) return minorPage(env, url, req);
+  return consentPage(me, req, params);
+}
+
+async function decide(request, env, url) {
+  if (request.method !== 'POST') return area.json({ok: false, error: 'method'}, 405);
+  if (!area.originOk(request, env)) return area.json({ok: false, error: 'origin'}, 403);
+  if (!(await rateOk(request, env.AREA_LIMITER, 'auth'))) return area.json({ok: false, error: 'troppe'}, 429);
+  const d = await readBody(request);
+  if (!d || typeof d !== 'object' || typeof d.params !== 'object' || d.params === null) return area.json({ok: false, error: 'json'}, 400);
+  const info = await area.sessionInfo(request, env);
+  if (!info) return area.json({ok: false, error: 'accesso'}, 401);
+  const checked = await checkAuthorizeParams(env, url, pick(d.params));
+  if (checked.fatal) return area.json({ok: false, error: 'client'}, 400);
+  if (checked.redirectError) return area.json({ok: true, redirect: backUrl(env, url, checked.redirectError)});
+  const {req} = checked;
+  if (d.consenti !== true || !area.isAdult(info.me)) {
+    return area.json({ok: true, redirect: backUrl(env, url, {redirectUri: req.redirectUri, state: req.state, error: 'access_denied'})});
+  }
+  const code = randomToken();
+  await env.DB.prepare('INSERT INTO oauth_codes (code_hash, client_id, member_id, redirect_uri, challenge, scope, resource, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(await store.sha256Hex(code), req.client.id, info.me.id, req.redirectUri, req.challenge, SCOPE, req.resource, now() + CODE_TTL).run();
+  return area.json({ok: true, redirect: backUrl(env, url, {redirectUri: req.redirectUri, state: req.state, code})});
+}
+
+// ---- token endpoint ----
+async function pkceOk(verifier, challenge) {
+  if (typeof verifier !== 'string' || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) return false;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  return b64u(digest) === challenge;
+}
+function clientIdOf(request, d) {
+  if (typeof d.client_id === 'string') return d.client_id;
+  const auth = request.headers.get('Authorization') || '';
+  if (auth.startsWith('Basic ')) { try { return decodeURIComponent(atob(auth.slice(6)).split(':')[0]); } catch {} }
+  return '';
+}
+
+async function token(request, env, url) {
+  if (request.method !== 'POST') return oerror('invalid_request', 'POST only', 405);
+  const d = await readBody(request);
+  if (!d || typeof d !== 'object') return oerror('invalid_request', 'Form body required');
+  const clientId = clientIdOf(request, d);
+  const client = await getClient(env, clientId);
+  if (!client) return oerror('invalid_client', 'Unknown client', 401);
+  const t = now();
+  if (d.grant_type === 'authorization_code') {
+    if (typeof d.code !== 'string' || d.code.length > 100) return oerror('invalid_grant', 'Missing code');
+    const row = await env.DB.prepare('DELETE FROM oauth_codes WHERE code_hash = ? AND expires > ? RETURNING client_id, member_id, redirect_uri, challenge, scope, resource')
+      .bind(await store.sha256Hex(d.code), t).first();
+    if (!row || row.client_id !== client.id) return oerror('invalid_grant', 'Invalid or expired code');
+    if (typeof d.redirect_uri === 'string' && d.redirect_uri !== row.redirect_uri) return oerror('invalid_grant', 'redirect_uri mismatch');
+    if (!(await pkceOk(d.code_verifier, row.challenge))) return oerror('invalid_grant', 'PKCE verification failed');
+    if (typeof d.resource === 'string' && d.resource && d.resource.replace(/\/$/, '') !== row.resource) return oerror('invalid_target', 'Unknown resource');
+    const member = await env.DB.prepare('SELECT adult FROM members WHERE id = ?').bind(row.member_id).first();
+    if (!member || member.adult !== 1) return oerror('invalid_grant', 'Not eligible');
+    const req = {client, info: redirectInfo(row.redirect_uri) || {loopback: true, name: ''}};
+    const grantId = randomToken(12);
+    const res = await issueTokens(env, grantId, [
+      env.DB.prepare('INSERT INTO oauth_grants (id, member_id, client_id, label, scope, resource, created, last_used, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(grantId, row.member_id, client.id, assistantLabel(req), row.scope, row.resource, t, t, t + REFRESH_TTL),
+      env.DB.prepare('UPDATE oauth_clients SET last_used = ? WHERE client_id = ?').bind(t, client.id),
+    ]);
+    return ojson(res);
+  }
+  if (d.grant_type === 'refresh_token') {
+    if (typeof d.refresh_token !== 'string' || !/^agr_[A-Za-z0-9_-]{40,60}$/.test(d.refresh_token)) return oerror('invalid_grant', 'Invalid refresh token');
+    // Rotation: the old refresh token is consumed atomically; a replay finds nothing.
+    const row = await env.DB.prepare(
+      `DELETE FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh' AND expires > ? RETURNING grant_id`
+    ).bind(await store.sha256Hex(d.refresh_token), t).first();
+    if (!row) return oerror('invalid_grant', 'Invalid or expired refresh token');
+    const g = await env.DB.prepare('SELECT g.client_id, g.expires, m.adult FROM oauth_grants g JOIN members m ON m.id = g.member_id WHERE g.id = ?').bind(row.grant_id).first();
+    if (!g || g.client_id !== client.id || g.expires <= t || g.adult !== 1) return oerror('invalid_grant', 'Grant revoked');
+    return ojson(await issueTokens(env, row.grant_id, [env.DB.prepare('DELETE FROM oauth_tokens WHERE grant_id = ? AND kind = ?').bind(row.grant_id, 'access')]));
+  }
+  return oerror('unsupported_grant_type', 'Use authorization_code or refresh_token');
+}
+
+async function revoke(request, env) {
+  if (request.method !== 'POST') return oerror('invalid_request', 'POST only', 405);
+  const d = await readBody(request);
+  if (d && typeof d.token === 'string' && d.token.length < 100) {
+    const row = await env.DB.prepare('SELECT grant_id FROM oauth_tokens WHERE token_hash = ?').bind(await store.sha256Hex(d.token)).first();
+    if (row) await env.DB.batch([
+      env.DB.prepare('DELETE FROM oauth_tokens WHERE grant_id = ?').bind(row.grant_id),
+      env.DB.prepare('DELETE FROM oauth_grants WHERE id = ?').bind(row.grant_id),
+    ]);
+  }
+  return cors(new Response(null, {status: 200, headers: area.secHeaders()}));
+}
+
+// ---- pages ----
+const PAGE_CSS = `<style>.consent h1{margin-bottom:8px}.consent .as{margin:0 0 18px;color:var(--q)}.consent ul.can{list-style:none;padding:0;margin:14px 0 0}.consent ul.can li{position:relative;padding:12px 0 12px 30px;border-top:1px solid var(--r)}.consent ul.can li:first-child{border-top:0}.consent ul.can li:before{content:"";position:absolute;left:4px;top:19px;width:12px;height:7px;border-left:2px solid var(--a);border-bottom:2px solid var(--a);transform:rotate(-45deg)}.consent ul.can strong{display:block;font:650 .98rem/1.35 Commissioner,system-ui,sans-serif;color:var(--i)}.consent ul.can span{display:block;margin-top:2px;font:500 .9rem/1.45 Commissioner,system-ui,sans-serif;color:var(--q)}.consent .never{margin:16px 0 0;padding:12px 14px;border-radius:8px;background:color-mix(in srgb,var(--a) 8%,var(--c));font:500 .9rem/1.5 Commissioner,system-ui,sans-serif}.consent .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}.consent .acts .b{flex:1 1 180px}.consent .back{margin:14px 0 0;font:500 .85rem/1.45 Commissioner,system-ui,sans-serif;color:var(--q);overflow-wrap:anywhere}.consent .warn{color:var(--d)}</style>`;
+
+function errorPage(title, text, status) {
+  return area.shell(title, {main: `<h1>${esc(title)}</h1><div class="box"><p>${esc(text)}</p><p><a href="/assistenti">Come collegare un assistente</a></p></div>`}, {door: true, status, referrer: 'no-referrer'});
+}
+
+function minorPage(env, url, req) {
+  const back = backUrl(env, url, {redirectUri: req.redirectUri, state: req.state, error: 'access_denied', description: 'Riservato ai soci maggiorenni verificati'});
+  return area.shell('Riservato ai maggiorenni', {main: `<h1>Riservato ai maggiorenni</h1><div class="box"><p>Collegare un assistente AI al tuo account è possibile solo per i soci maggiorenni verificati. Puoi continuare a usare l’area riservata come sempre; il regolamento e le informazioni pubbliche restano consultabili anche dall’assistente senza collegare l’account.</p><a class="b wide" href="${esc(back)}" rel="noreferrer">Torna all’assistente</a></div>`},
+    {door: true, referrer: 'no-referrer'});
+}
+
+function consentPage(me, req, params) {
+  const name = assistantLabel(req);
+  const provider = req.info.loopback ? 'chi gestisce quel programma e il servizio AI che usa' : req.info.provider;
+  const host = new URL(req.redirectUri).host;
+  const main = `<div class="consent"><h1>Collega ${esc(name)}</h1><p class="as">Hai effettuato l’accesso come <strong>${esc(me.v.nome)}</strong>. Non sei tu? <a href="/esci">Esci</a>.</p>
+<div class="box"><p style="margin:0;color:var(--i)"><strong>${esc(name)}</strong> chiede di usare il tuo account Alumni Galilei. Se consenti, quando glielo chiedi in chat potrà:</p>
+<ul class="can">
+<li><strong>Leggere il tuo profilo</strong><span>Di cosa ti occupi, città, università e i tag su cui puoi dare una mano, più se la tua scheda è visibile.</span></li>
+<li><strong>Modificare questi stessi campi</strong><span>Solo quelli elencati qui sopra. Recapiti e visibilità della scheda si cambiano solo sul sito.</span></li>
+<li><strong>Cercare altri iscritti maggiorenni</strong><span>Tra chi ha la scheda visibile e non ha escluso gli assistenti: nome, tag, città, settore, università e il link alla scheda sul sito. Al massimo 10 risultati per volta.</span></li>
+<li><strong>Leggere le informazioni pubbliche</strong><span>Il regolamento e come ci si iscrive.</span></li>
+</ul>
+<p class="never">Mai email, numeri di telefono o altri recapiti, tuoi o degli altri. Le richieste e le risposte passano da ${esc(provider)}, secondo le impostazioni del tuo account con loro. Puoi scollegare l’assistente quando vuoi da Impostazioni › Assistenti collegati.</p>
+<div class="acts"><button class="b" id="yes" type="button">Consenti</button><button class="b ghost" id="no" type="button">Annulla</button></div>
+<p class="st" id="st" role="status"></p>
+<p class="back">${req.info.loopback ? '<span class="warn">Il ritorno va a un programma sul tuo computer: consenti solo se l’hai avviato tu.</span> ' : ''}Dopo la scelta tornerai a ${esc(host)}. <a href="/assistenti">Come funziona</a> · <a href="/privacy">Privacy</a></p></div></div>`;
+  const script = `const P=${area.jsJson(params)},st=document.getElementById('st');
+const go=async ok=>{document.querySelectorAll('.acts .b').forEach(b=>b.disabled=true);st.textContent='';
+try{const r=await post('/oauth/consenso',{params:P,consenti:ok});location.href=r.redirect}catch(x){document.querySelectorAll('.acts .b').forEach(b=>b.disabled=false);st.textContent=x.message==='accesso'?'La sessione è scaduta: ricarica la pagina e accedi di nuovo.':'Non è andata. Riprova.'}};
+document.getElementById('yes').onclick=()=>go(true);document.getElementById('no').onclick=()=>go(false);`;
+  return area.shell('Collega un assistente', {main}, {door: true, referrer: 'no-referrer', head: PAGE_CSS, script});
+}
+
+// ---- Impostazioni › Assistenti collegati ----
+const when = sec => { try { return new Date(sec * 1000).toLocaleString('it-IT', {timeZone: 'Europe/Rome', dateStyle: 'medium', timeStyle: 'short'}); } catch { return ''; } };
+const day = sec => { try { return new Date(sec * 1000).toLocaleDateString('it-IT', {timeZone: 'Europe/Rome', dateStyle: 'medium'}); } catch { return ''; } };
+export function assistantsSection(grants) {
+  const list = grants.length
+    ? `<ul class="rows" id="ai-list">${grants.map(g => `<li><div style="flex:1 1 0;min-width:0"><strong>${esc(g.label)}</strong><span>Collegato il ${esc(day(g.created))} · ultimo uso ${esc(when(g.last_used))}</span></div><button type="button" class="b ghost sm" data-ai-revoke="${esc(g.id)}">Revoca</button></li>`).join('')}</ul>`
+    : '<p style="margin:0">Nessun assistente collegato.</p>';
+  return `<section class="part" id="assistenti"><header><h2>Assistenti collegati</h2><p>Gli assistenti AI, come Claude o ChatGPT, che hai collegato al tuo account. Se ne revochi uno, perde subito l’accesso.</p></header><div><div class="box">${list}<p class="st" id="st-ai" role="status"></p><p class="hint">Per collegarne uno: <a href="/assistenti">Usa Alumni Galilei dal tuo assistente AI</a>.</p></div></div></section>`;
+}
+export const ASSISTANTS_JS = `document.querySelectorAll('[data-ai-revoke]').forEach(b=>b.onclick=async()=>{b.disabled=true;const s=document.getElementById('st-ai');try{await post('/api/area/assistenti/revoca',{id:b.dataset.aiRevoke});const li=b.closest('li'),ul=li.parentElement;li.remove();if(!ul.children.length)ul.outerHTML='<p style="margin:0">Nessun assistente collegato.</p>';s.textContent='Assistente scollegato: non ha più accesso.'}catch(x){b.disabled=false;s.textContent='Non riuscito. Riprova.'}});`;
+
+async function revokeFromSite(request, env) {
+  if (request.method !== 'POST') return area.json({ok: false, error: 'method'}, 405);
+  if (!area.originOk(request, env)) return area.json({ok: false, error: 'origin'}, 403);
+  if (!(await rateOk(request, env.AREA_LIMITER, 'area'))) return area.json({ok: false, error: 'troppe'}, 429);
+  const d = await readBody(request);
+  const info = await area.sessionInfo(request, env);
+  if (!info) return area.json({ok: false, error: 'accesso'}, 401);
+  if (!d || typeof d.id !== 'string') return area.json({ok: false, error: 'json'}, 400);
+  return (await revokeGrant(env, info.me.id, d.id)) ? area.json({ok: true}) : area.json({ok: false, error: 'assistente'}, 404);
+}
+
+// Profilo: «Trovabile dagli assistenti AI», saved with the rest of the card.
+export function profileAiField(me) {
+  return `<label class="check" style="margin-top:10px"><input type="checkbox" id="p-ai"${me.trovabileAI !== false ? ' checked' : ''}><span>Trovabile dagli assistenti AI</span></label>
+<p class="hint">Con la scheda visibile, gli altri soci maggiorenni possono trovarti anche dal loro assistente AI: nome, tag, città, settore e università, mai i recapiti. <a href="/assistenti">Come funziona</a></p>`;
+}
+// What area.js needs from here, passed in its deps (no import cycle).
+export const areaDeps = {
+  profileAiField,
+  assistants: async (env, me) => ({html: assistantsSection(await listGrants(env, me.id)), js: ASSISTANTS_JS}),
+};
+
+// ---- router ----
+export async function handle(request, env, url) {
+  const p = url.pathname;
+  if (p === '/.well-known/oauth-protected-resource' || p === '/.well-known/oauth-protected-resource/mcp') {
+    if (request.method === 'OPTIONS') return preflight('GET');
+    return ojson(protectedResource(env, url), 200, {'Cache-Control': 'public, max-age=300'});
+  }
+  if (p === '/.well-known/oauth-authorization-server') {
+    if (request.method === 'OPTIONS') return preflight('GET');
+    return ojson(authorizationServer(env, url), 200, {'Cache-Control': 'public, max-age=300'});
+  }
+  if (p === '/oauth/register') return request.method === 'OPTIONS' ? preflight('POST') : register(request, env);
+  if (p === '/oauth/token') return request.method === 'OPTIONS' ? preflight('POST') : token(request, env, url);
+  if (p === '/oauth/revoke') return request.method === 'OPTIONS' ? preflight('POST') : revoke(request, env);
+  if (p === '/oauth/authorize') return authorize(request, env, url);
+  if (p === '/oauth/consenso') return decide(request, env, url);
+  if (p === '/api/area/assistenti/revoca') return revokeFromSite(request, env);
+  return null;
+}

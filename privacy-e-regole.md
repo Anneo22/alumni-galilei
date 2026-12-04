@@ -13,6 +13,7 @@ Testi pubblicati sul sito (pagine Privacy, Cookie, Regolamento, Segnalazioni), g
 - *Aggiornamenti facoltativi.* Se lo scegli, usiamo la tua email per mandarti notizie e inviti sulle iniziative dell'associazione.
 - *Segnalazioni e messaggi.* Se ci scrivi o usi il modulo delle segnalazioni, usiamo quello che ci mandi per rispondere, tutelare le persone coinvolte e far rispettare le regole. La segnalazione può essere anonima.
 - *Area riservata.* Se la tua richiesta è approvata, conserviamo in un database Cloudflare D1 situato nell'Unione europea (giurisdizione UE) nome, ruolo, maggiore età verificata, anno, sezione, email e il profilo facoltativo, per farti entrare nell'area riservata. Per l'accesso conserviamo solo quello che serve a riconoscerti: la parte pubblica della tua chiave d'accesso (passkey), oppure la tua password in forma cifrata e non recuperabile, i codici tecnici di sessione e di invito solo in forma di impronta crittografica (hash, non recuperabili in chiaro) e l'elenco delle sessioni attive (data e tipo di browser/dispositivo, senza indirizzo IP) così puoi chiuderle subito dalle Impostazioni. Prima di aggiungere o cambiare la password chiediamo una nuova autenticazione. Se entri con Google, Google ci conferma soltanto il tuo indirizzo email. Gli altri iscritti maggiorenni vedono la tua scheda (nome, diploma o stato studente, sezione, attività, città, università, come puoi aiutare, interessi) solo se scegli di mostrarla dal Profilo, e vedono solo i recapiti che attivi esplicitamente: possono allora scriverti direttamente. Se una scheda non mostra recapiti non ha azioni di contatto e non sono previste presentazioni mediate dai fondatori. L'email con cui ti sei iscritto non è mai visibile, se non la aggiungi tu come recapito. Gli iscritti minorenni non compaiono nella directory, non vedono le schede e non possono mostrare recapiti; al compimento dei 18 anni possono chiedere la verifica della maggiore età dalle Impostazioni.
+- *Assistenti AI, facoltativo e solo per iscritti maggiorenni.* Puoi collegare al tuo account un assistente AI, per esempio Claude (Anthropic) o ChatGPT (OpenAI), dopo aver letto una pagina di consenso sul sito. Quando glielo chiedi in chat, l'assistente può leggere e modificare il tuo profilo facoltativo (di cosa ti occupi, città, università, tag su cui puoi aiutare e interessi; recapiti e visibilità della scheda si cambiano solo sul sito) e cercare tra gli altri iscritti maggiorenni che hanno la scheda visibile e l'opzione «Trovabile dagli assistenti AI» attiva. Per ogni persona trovata riceve nome, tag, città, settore, università e il link alla scheda sul sito, al massimo 10 persone per ricerca: mai email, numeri di telefono o altri recapiti, mai iscritti minorenni. Per gestire il collegamento conserviamo l'elenco degli assistenti collegati (nome dell'assistente, data del collegamento e dell'ultimo uso), i codici di accesso solo come impronta crittografica (hash) e, per ogni uso, una riga di registro con chi, quale funzione, quanti risultati e quando, più al massimo 100 caratteri della richiesta. Le istruzioni per collegare un assistente sono nella pagina «Usa Alumni Galilei dal tuo assistente AI».
 - *Candidature.* Se usi Collabora nell'area riservata o ci scrivi per aiutare a costruire l'associazione, usiamo nome, email e messaggio per conoscerti e risponderti.
 - *Dati tecnici.* Il sito non registra le visite e non tiene log. Per proteggere il modulo dagli abusi, Cloudflare conta per un minuto le richieste che arrivano da uno stesso indirizzo IP, senza conservarlo e senza che noi lo vediamo. Come ogni servizio di rete, Cloudflare tratta l'indirizzo IP per consegnare le pagine e difenderle dagli attacchi, secondo la propria informativa.
 
@@ -20,19 +21,23 @@ Testi pubblicati sul sito (pagine Privacy, Cookie, Regolamento, Segnalazioni), g
 
 - Richiesta di partecipazione, verifica, gestione dell'adesione, canali e risposte ai messaggi: la tua richiesta e l'accordo di partecipazione che ne nasce (art. 6.1.b GDPR).
 - Profilo facoltativo, recapiti sulla scheda e aggiornamenti: il tuo consenso (art. 6.1.a), che puoi revocare quando vuoi senza conseguenze sulla partecipazione. Profilo e recapiti sulla scheda sono riservati agli iscritti maggiorenni verificati.
+- Collegamento del tuo account a un assistente AI: il tuo consenso (art. 6.1.a), dato nella pagina di consenso e revocabile in qualsiasi momento da Impostazioni › Assistenti collegati.
+- Presenza della tua scheda nelle ricerche fatte dagli assistenti AI degli altri soci maggiorenni: il legittimo interesse degli iscritti a trovare chi può aiutarli (art. 6.1.f), limitato ai dati che hai già scelto di mostrare agli iscritti maggiorenni, senza recapiti. Puoi opporti in qualsiasi momento togliendo la spunta «Trovabile dagli assistenti AI» dal Profilo; la ricerca non ti trova comunque se la tua scheda è nascosta.
+- Registro degli usi degli assistenti: il nostro legittimo interesse a prevenire abusi e raccolte massive di dati (art. 6.1.f).
 - Sicurezza del sito, prevenzione degli abusi e gestione delle segnalazioni: il nostro legittimo interesse, e quello degli iscritti, a una rete sicura (art. 6.1.f).
 - Eventuali obblighi di legge, per esempio una richiesta dell'autorità: art. 6.1.c.
 
-Gli studenti dai 14 anni possono chiedere da soli di partecipare e dare il consenso agli aggiornamenti (art. 8 GDPR e art. 2-quinquies del Codice privacy). Sotto i 14 anni non accettiamo richieste. Le caselle facoltative non sono mai preselezionate e non condizionano la partecipazione.
+Gli studenti dai 14 anni possono chiedere da soli di partecipare e dare il consenso agli aggiornamenti (art. 8 GDPR e art. 2-quinquies del Codice privacy). Sotto i 14 anni non accettiamo richieste. Le caselle di consenso non sono mai preselezionate e non condizionano la partecipazione. Due opzioni del Profilo partono attive ma valgono solo dopo una tua scelta precedente, cioè se rendi visibile la scheda: la spunta «Mostra sulla scheda» accanto a un nuovo recapito e «Trovabile dagli assistenti AI». Puoi toglierle quando vuoi.
 
 **Chi riceve i dati.** Solo i due titolari. Nessuno vende, pubblica o usa i dati per pubblicità. Non esiste un elenco pubblico degli iscritti. Usiamo questi fornitori:
 
 - *Cloudflare, Inc.* ospita il sito e l'area riservata, riceve i moduli, conserva in un database Cloudflare D1 in giurisdizione UE le richieste in attesa di verifica e i dati degli iscritti (vedi sotto) e ce li inoltra per email; agisce come nostro responsabile del trattamento secondo il suo accordo sul trattamento dei dati.
 - *Resend (Plus Five Five, Inc., USA; server nella regione UE, Irlanda)*: servizio usato per inviare le email dell'associazione da info@alumnigalileipz.org (benvenuto, rifiuti, nuovi link d'accesso e risposte). Attraverso Resend passano indirizzo email del destinatario, nome, testo del messaggio ed eventuali link d'accesso; agisce come nostro responsabile del trattamento secondo il proprio Data Processing Addendum (DPA).
 - *Google*: la casella Gmail dell'associazione, dove arrivano e restano le richieste e i messaggi e dove li gestiamo; Google tratta i dati secondo i propri termini.
+- *Il fornitore dell'assistente AI che scegli tu (per esempio Anthropic per Claude, OpenAI per ChatGPT)*: riceve quello che l'assistente legge per conto tuo o del socio che fa una ricerca, oltre a quello che scrivete in chat. Non è un nostro fornitore: tratta i dati come titolare autonomo, secondo i termini e le impostazioni dell'account di chi usa l'assistente (per esempio cronologia delle chat ed eventuale uso per migliorare i modelli). Revocare il collegamento blocca gli accessi futuri, ma non cancella le chat già fatte: quelle si gestiscono nell'account dell'assistente.
 - *WhatsApp (Meta) e Telegram*: la community WhatsApp della rete, per tutti gli iscritti dai 14 anni, e il gruppo Telegram per i maggiorenni. Entri con il tuo account e sei tu a scegliere di farlo. Nei gruppi gli altri membri vedono il tuo nome e, su WhatsApp, il tuo numero di telefono; nel gruppo Annunci della community scrivono solo i fondatori e il numero resta visibile solo a loro.
 
-**Trasferimenti fuori dall'Unione europea.** Cloudflare, Google e WhatsApp sono società statunitensi certificate nel EU-U.S. Data Privacy Framework, che la Commissione europea riconosce come garanzia adeguata (art. 45 GDPR); dove non basta, si applicano le clausole contrattuali tipo. Per l'invio delle email da info@alumnigalileipz.org, Resend (Plus Five Five, Inc., USA) elabora i messaggi sui server della regione UE (Irlanda) e, per eventuali trasferimenti verso gli Stati Uniti, il suo DPA (https://resend.com/legal/dpa) incorpora le clausole contrattuali standard approvate dalla Commissione europea (Decisione 2021/914, Modulo 2) oltre alla certificazione EU-U.S. Data Privacy Framework. Nei gruppi Telegram entri direttamente con il tuo account, senza che noi trasferiamo dati.
+**Trasferimenti fuori dall'Unione europea.** Cloudflare, Google e WhatsApp sono società statunitensi certificate nel EU-U.S. Data Privacy Framework, che la Commissione europea riconosce come garanzia adeguata (art. 45 GDPR); dove non basta, si applicano le clausole contrattuali tipo. Per l'invio delle email da info@alumnigalileipz.org, Resend (Plus Five Five, Inc., USA) elabora i messaggi sui server della regione UE (Irlanda) e, per eventuali trasferimenti verso gli Stati Uniti, il suo DPA (https://resend.com/legal/dpa) incorpora le clausole contrattuali standard approvate dalla Commissione europea (Decisione 2021/914, Modulo 2) oltre alla certificazione EU-U.S. Data Privacy Framework. Nei gruppi Telegram entri direttamente con il tuo account, senza che noi trasferiamo dati. I fornitori degli assistenti AI possono trattare i dati anche fuori dall'Unione europea, per esempio negli Stati Uniti, con le garanzie indicate nelle loro informative: i dati arrivano a loro perché un socio usa il loro servizio, non perché li scegliamo noi come fornitori.
 
 **Per quanto tempo.**
 
@@ -41,21 +46,22 @@ Gli studenti dai 14 anni possono chiedere da soli di partecipare e dare il conse
 - Dati dei partecipanti: finché fai parte della rete. Una volta l'anno controlliamo che l'elenco sia aggiornato. Quando uno studente si diploma gli chiediamo se vuole restare come ex studente.
 - Profilo facoltativo e aggiornamenti: finché non revochi il consenso o lasci la rete.
 - Quando lasci la rete o ce lo chiedi, cancelliamo i tuoi dati entro 30 giorni e te lo confermiamo, salvo quanto eventualmente necessario per obblighi di legge o per la gestione di segnalazioni a tutela delle persone.
+- Assistenti AI: il collegamento resta finché non lo revochi, esci dalla rete o perdi l'accesso, e scade da solo dopo 30 giorni senza uso; i codici di accesso durano un'ora (quelli di rinnovo 30 giorni). Il registro degli usi si conserva 90 giorni, anche dopo l'uscita dalla rete, solo per controllare eventuali abusi.
 - Candidature: 12 mesi.
 - Segnalazioni: 12 mesi dalla chiusura, più a lungo solo se serve per tutelare qualcuno o per obblighi di legge.
 - Non teniamo copie di sicurezza separate. Il fornitore del database (Cloudflare D1) mantiene automaticamente una cronologia tecnica di ripristino (Time Travel) per 7 giorni sul piano gratuito (30 giorni sul piano a pagamento), che si sovrascrive a rotazione e che non usiamo per altri scopi.
 
 **I tuoi diritti.** Puoi chiedere di vedere i tuoi dati, correggerli, cancellarli, limitarne l'uso, riceverli in un formato leggibile, opporti agli usi basati sul legittimo interesse e revocare il consenso, senza effetto su quanto fatto prima. Scrivi a info@alumnigalileipz.org; rispondiamo entro un mese. Se pensi che non abbiamo rispettato le regole, puoi presentare reclamo al Garante per la protezione dei dati personali (https://www.garanteprivacy.it/).
 
-**Decisioni automatiche.** Non prendiamo decisioni automatiche su di te e non proponiamo contatti in automatico: le schede le consulti tu e i contatti diretti avvengono solo tramite i recapiti scelti volontariamente dagli iscritti maggiorenni. Se un giorno useremo strumenti automatici per proporre contatti, lo diremo prima in questa pagina, spiegando come funzionano, e chiederemo il consenso; una persona controllerà sempre ogni proposta.
+**Decisioni automatiche.** Non prendiamo decisioni automatiche su di te e non proponiamo contatti in automatico: le schede le consulti tu e i contatti diretti avvengono solo tramite i recapiti scelti volontariamente dagli iscritti maggiorenni. Anche la ricerca dagli assistenti AI restituisce solo le schede che corrispondono ai criteri scritti dal socio che cerca: non dà punteggi alle persone e non propone contatti di sua iniziativa. Se un giorno useremo strumenti automatici per proporre contatti, lo diremo prima in questa pagina, spiegando come funzionano, e chiederemo il consenso; una persona controllerà sempre ogni proposta.
 
 **Modifiche.** Se cambiamo questa informativa aggiorniamo la data qui sotto e, per i cambiamenti importanti, lo scriviamo a chi è iscritto.
 
-Ultimo aggiornamento: 3 dicembre 2026.
+Ultimo aggiornamento: 4 dicembre 2026.
 
 ## 2. Informativa breve per studenti
 
-Hai almeno 14 anni e frequenti il Galilei? Puoi chiedere di far parte della rete. Ti chiediamo nome, anno in cui hai iniziato, sezione ed email, solo per controllare che frequenti la scuola e per scriverti. Le leggiamo soltanto noi due fondatori. Non pubblichiamo il tuo nome o la tua email e non li diamo agli altri membri. Ricevi notizie e inviti via email e, se vuoi, puoi entrare nella community WhatsApp della rete, aperta a tutti gli iscritti dai 14 anni: lì gli altri membri vedono il tuo nome e il tuo numero di telefono. L'accesso agli spazi dipende dall'età verificata: finché sei minorenne non entri su Telegram, non compari nella directory e non vedi le schede degli altri iscritti; se hai già 18 anni (o quando li compi, chiedendo la conferma dalle Impostazioni) puoi accedere alle funzioni per maggiorenni scegliendo tu se mostrare la tua scheda. Puoi smettere di ricevere le email o cancellare i tuoi dati quando vuoi, dalle Impostazioni con «Esci dalla rete» o scrivendo a info@alumnigalileipz.org. Se qualcosa ti mette a disagio o viola le regole, parlane con un adulto di cui ti fidi e segnalacelo. Se hai meno di 14 anni, non mandarci i tuoi dati. Tutti i dettagli sono nell'informativa completa qui sopra.
+Hai almeno 14 anni e frequenti il Galilei? Puoi chiedere di far parte della rete. Ti chiediamo nome, anno in cui hai iniziato, sezione ed email, solo per controllare che frequenti la scuola e per scriverti. Le leggiamo soltanto noi due fondatori. Non pubblichiamo il tuo nome o la tua email e non li diamo agli altri membri. Ricevi notizie e inviti via email e, se vuoi, puoi entrare nella community WhatsApp della rete, aperta a tutti gli iscritti dai 14 anni: lì gli altri membri vedono il tuo nome e il tuo numero di telefono. L'accesso agli spazi dipende dall'età verificata: finché sei minorenne non entri su Telegram, non compari nella directory e non vedi le schede degli altri iscritti; se hai già 18 anni (o quando li compi, chiedendo la conferma dalle Impostazioni) puoi accedere alle funzioni per maggiorenni scegliendo tu se mostrare la tua scheda. Finché sei minorenne non puoi collegare un assistente AI al tuo account e gli assistenti degli altri non trovano mai i tuoi dati. Puoi smettere di ricevere le email o cancellare i tuoi dati quando vuoi, dalle Impostazioni con «Esci dalla rete» o scrivendo a info@alumnigalileipz.org. Se qualcosa ti mette a disagio o viola le regole, parlane con un adulto di cui ti fidi e segnalacelo. Se hai meno di 14 anni, non mandarci i tuoi dati. Tutti i dettagli sono nell'informativa completa qui sopra.
 
 ## 3. Cookie e tecnologie simili
 
@@ -100,3 +106,53 @@ Modulo: «Ho letto l'informativa privacy» (presa visione, non consenso); «Ho l
 Sezione Collabora (nell'area riservata): candidatura per il gruppo che guiderà l'associazione o disponibilità ad aiutare in altri modi.
 
 Fonti ufficiali controllate il 2 dicembre 2026 (WhatsApp, età minima UE 13 anni: https://www.whatsapp.com/legal/terms-of-service-eea , ricontrollata il 3 dicembre): GDPR https://eur-lex.europa.eu/eli/reg/2016/679/oj/?locale=it ; Garante, minori https://www.garanteprivacy.it/temi/minori ; cookie https://www.garanteprivacy.it/faq/Cookie ; Data Privacy Framework (Cloudflare, Google, WhatsApp attivi) https://www.dataprivacyframework.gov/list ; Telegram https://telegram.org/tos/eu ; WhatsApp https://www.whatsapp.com/legal/terms-of-service-eea ; Resend DPA https://resend.com/legal/dpa .
+
+## 7. Usa Alumni Galilei dal tuo assistente AI
+
+Se sei un socio maggiorenne verificato puoi collegare il tuo account Alumni Galilei a un assistente AI come Claude o ChatGPT. In chat puoi chiedere, per esempio, «chi della rete può aiutarmi a trasferirmi a Londra?» oppure «aggiorna il mio profilo: ora lavoro a Milano». Il collegamento usa l'indirizzo `https://alumnigalileipz.org/mcp`, un server MCP (Model Context Protocol, lo standard con cui gli assistenti si collegano ai servizi).
+
+### Cosa può fare l'assistente
+
+- Leggere il regolamento e spiegare come ci si iscrive, anche senza collegare l'account.
+- Leggere il tuo profilo: di cosa ti occupi, città, università, i tag su cui puoi dare una mano e se la tua scheda è visibile.
+- Modificare questi stessi campi quando glielo chiedi. Recapiti e visibilità della scheda si cambiano solo sul sito.
+- Cercare tra gli iscritti maggiorenni con la scheda visibile e l'opzione «Trovabile dagli assistenti AI» attiva, per tag, settore, città, università o parole libere. Per ognuno vede nome, tag, città, settore, università e il link alla scheda sul sito, al massimo 10 persone per volta.
+- Dove l'assistente lo permette, mostrare i risultati come schede con il pulsante «Apri sul sito».
+
+### Cosa non può fare
+
+- Vedere email, numeri di telefono o altri recapiti, tuoi o degli altri: per scrivere a qualcuno apri la sua scheda sul sito.
+- Vedere gli iscritti minorenni o le schede nascoste. Gli iscritti minorenni non possono collegare un assistente.
+- Fare quello che fanno i fondatori: approvare iscrizioni, vedere le richieste o gestire i gruppi.
+
+### Con Claude
+
+Secondo la documentazione di Anthropic, controllata il 4 dicembre 2026, i connettori personalizzati si possono aggiungere con i piani Free (un solo connettore personalizzato), Pro, Max, Ultra, Team ed Enterprise. Con Team ed Enterprise il connettore lo aggiunge prima un Owner dell'organizzazione; poi ognuno si collega con il proprio account.
+
+1. Su claude.ai o nell'app desktop apri Customize › Connectors (le voci per personalizzare Claude e i connettori).
+2. Premi «+ Add», poi «Add custom connector».
+3. Incolla `https://alumnigalileipz.org/mcp` e premi «Continue». Non servono altri campi.
+4. Alla prima richiesta che riguarda il tuo account Claude mostra «Connect»: si apre il sito, accedi come sempre e premi «Consenti».
+
+Una volta aggiunto, il connettore funziona anche nell'app di Claude sul telefono. Da Claude Code basta il comando `claude mcp add --transport http alumni-galilei https://alumnigalileipz.org/mcp`.
+
+### Con ChatGPT
+
+Secondo la documentazione di OpenAI, controllata il 4 dicembre 2026, un server MCP personalizzato si aggiunge solo da ChatGPT sul web: con i piani Business ed Enterprise/Edu, dove lo crea un amministratore dell'area di lavoro (con Enterprise/Edu anche chi ha il permesso), tutte le funzioni sono disponibili; con il piano Pro solo la lettura, quindi la modifica del profilo non funziona. Per i piani Free, Go e Plus OpenAI non documenta questa possibilità.
+
+1. Su chatgpt.com apri Plugins, premi «+» e scegli «Add custom MCP server».
+2. Incolla `https://alumnigalileipz.org/mcp` come indirizzo e scegli OAuth come autenticazione.
+3. Premi «Scan Tools»: si apre il sito, accedi come sempre e premi «Consenti».
+4. Installa il plugin, apri una nuova chat, scrivi @ e scegli Alumni Galilei.
+
+### Altri programmi
+
+Altri programmi compatibili con MCP, come Visual Studio Code, usano lo stesso indirizzo. Per sicurezza il sito accetta il ritorno dopo il consenso solo verso Claude, ChatGPT, Visual Studio Code o un programma sul tuo computer.
+
+### Privacy e controllo
+
+- Quello che l'assistente legge e quello che scrivi in chat passano al fornitore dell'assistente, secondo le impostazioni del tuo account con lui.
+- Puoi scollegare un assistente quando vuoi da Impostazioni › Assistenti collegati, con «Revoca»: perde subito l'accesso. Le chat già fatte restano nel tuo account dell'assistente.
+- Se non vuoi che gli assistenti degli altri soci ti trovino, togli la spunta «Trovabile dagli assistenti AI» nel Profilo. Se la tua scheda è nascosta, nessuno ti trova comunque.
+- Ogni uso lascia una riga nel nostro registro (chi, quale funzione, quanti risultati, quando), conservata 90 giorni. Ci sono limiti al numero di richieste per evitare raccolte massive.
+- I dettagli sono nell'informativa privacy.

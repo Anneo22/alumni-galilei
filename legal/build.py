@@ -21,6 +21,9 @@ def inline(t):
     t = re.sub(r'\((https://www\.garanteprivacy\.it/)\)', r'(<a href="\1">garanteprivacy.it</a>)', t)
     t = re.sub(r'\((https://resend\.com/legal/dpa)\)', r'(<a href="\1">resend.com/legal/dpa</a>)', t)
     t = re.sub(r'\b(112|114|19696)\b', r'<a href="tel:\1">\1</a>', t)
+    t = re.sub(r'`([^`]+)`', r'<code>\1</code>', t)
+    t = t.replace('«Usa Alumni Galilei dal tuo assistente AI»', '<a href="assistenti">Usa Alumni Galilei dal tuo assistente AI</a>')
+    t = t.replace("I dettagli sono nell'informativa privacy.", 'I dettagli sono nell\'<a href="privacy">informativa privacy</a>.')
     return t
 
 def body(text):
@@ -30,7 +33,11 @@ def body(text):
         if not b:
             continue
         lines = b.splitlines()
-        if all(l.startswith('- ') for l in lines):
+        if b.startswith('### '):
+            out.append(f'<h2>{inline(b[4:])}</h2>')
+        elif all(re.match(r'\d+\. ', l) for l in lines):
+            out.append('<ol>' + ''.join(f'<li>{inline(l.split(". ", 1)[1])}</li>' for l in lines) + '</ol>')
+        elif all(l.startswith('- ') for l in lines):
             out.append('<ul>' + ''.join(f'<li>{inline(l[2:])}</li>' for l in lines) + '</ul>')
         else:
             out.append(f'<p>{inline(" ".join(lines))}</p>')
@@ -76,6 +83,8 @@ pages = {
     'regole': ('Regolamento', body(sec['4'])),
     'segnalazioni': ('Segnalazioni', body(sec['5']) + '\n' + FORM),
 }
+if '7' in sec:  # the guide to the AI assistants' connection (src/mcp.js), linked from Profilo, Impostazioni and the consent page
+    pages['assistenti'] = ('Usa Alumni Galilei dal tuo assistente AI', body(sec['7']))
 
 TPL = '''<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · Alumni Galilei · Potenza</title><meta name="description" content="{title} di AG · Alumni Galilei · Potenza.">
@@ -91,7 +100,7 @@ body{{margin:0;background:var(--paper);color:var(--ink);font:400 1.0625rem/1.6 G
 main{{max-width:68ch;margin:0 auto;padding:28px 20px 72px}}
 .top{{display:inline-flex;align-items:center;gap:10px;color:inherit;text-decoration:none;font:500 1.375rem/1 Garamond,Georgia,serif;margin-bottom:36px;min-height:44px}}.top img{{width:36px;height:36px}}
 h1{{font:500 clamp(2rem,6vw,2.75rem)/1.1 Garamond,Georgia,serif;margin:0 0 18px}}h2{{font:500 1.6rem/1.2 Garamond,Georgia,serif;margin:40px 0 10px}}
-li{{margin:6px 0}}a{{color:var(--petrol);text-underline-offset:3px}}
+li{{margin:6px 0}}a{{color:var(--petrol);text-underline-offset:3px}}code{{font:500 .92em/1.4 ui-monospace,Menlo,monospace;background:color-mix(in srgb,var(--rule) 45%,transparent);border-radius:4px;padding:1px 5px;overflow-wrap:anywhere}}
 .report{{display:grid;gap:6px;margin-top:8px;font:500 .95rem/1.4 system-ui,sans-serif}}.report label{{margin-top:10px;font-weight:600}}.report label span{{font-weight:500;color:var(--quiet)}}
 .report input,.report textarea{{font:500 1rem/1.45 system-ui,sans-serif;color:var(--ink);background:var(--field);border:1px solid var(--quiet);border-radius:6px;padding:9px 10px;min-height:44px;box-sizing:border-box;width:100%}}
 .report button{{justify-self:start;margin-top:14px;min-height:46px;padding:0 18px;border:0;border-radius:6px;background:var(--act);color:var(--on-act);font:600 1rem system-ui,sans-serif;cursor:pointer}}
@@ -114,7 +123,7 @@ html[data-vt-swap]::view-transition-old(ag-name){{animation-name:ag-name-out}}ht
 const names=()=>document.querySelectorAll('.vt-mark,.vt-name'),off=e=>{{const r=e.getBoundingClientRect();return r.bottom<0||r.top>innerHeight}};
 addEventListener('pageswap',e=>{{if(e.viewTransition)names().forEach(n=>{{if(off(n))n.style.viewTransitionName='none'}})}});
 addEventListener('pagereveal',e=>{{const t=e.viewTransition;names().forEach(n=>n.style.viewTransitionName='');if(!t){{done();return}}
-const a=window.navigation&&navigation.activation,legal=u=>['privacy','cookie','regole','segnalazioni'].includes(new URL(u,location.href).pathname.slice(1).replace('.html',''));if(a&&a.navigationType==='traverse')d.dataset.vtBack='';if(a&&a.from&&legal(a.from.url)!==legal(location.href))d.dataset.vtSwap='';names().forEach(n=>{{if(off(n))n.style.viewTransitionName='none'}});
+const a=window.navigation&&navigation.activation,legal=u=>['privacy','cookie','regole','segnalazioni','assistenti'].includes(new URL(u,location.href).pathname.slice(1).replace('.html',''));if(a&&a.navigationType==='traverse')d.dataset.vtBack='';if(a&&a.from&&legal(a.from.url)!==legal(location.href))d.dataset.vtSwap='';names().forEach(n=>{{if(off(n))n.style.viewTransitionName='none'}});
 t.finished.finally(()=>{{delete d.dataset.vtBack;delete d.dataset.vtSwap;names().forEach(n=>n.style.viewTransitionName='');done()}})}})}})()</script></head><body><main>
 <a class="top" href="/"><img src="mark.svg" alt=""><span>Alumni Galilei · Potenza</span></a>
 <h1>{title}</h1>

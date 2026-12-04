@@ -886,7 +886,7 @@ for(const el of targets){const b=document.createElement('button');b.type='button
 
 const cspHash = async s => `'sha256-${btoa(String.fromCharCode(...(await sha256(enc.encode(s)))))}'`;
 
-async function shell(title, body, {script = '', wide = false, door = false, head = '', home = '/', nets = '', status = 200, google = false, referrer = 'strict-origin-when-cross-origin', headers = {}, search = null} = {}) {
+export async function shell(title, body, {script = '', wide = false, door = false, head = '', home = '/', nets = '', status = 200, google = false, referrer = 'strict-origin-when-cross-origin', headers = {}, search = null} = {}) {
   const logo = (w) => `<a class="name" id="ag-logo" href="${home}" aria-label="Alumni Galilei"><img class="vt-mark" src="/mark.svg" alt="" width="${w}" height="${w}"><span class="vt-name">Alumni <i>Galilei</i></span></a>`;
   const top = door ? `<header class="door">${logo(56)}</header>` : `<header class="shell"><div class="frame mast">${logo(40)}${body.nav ? `<nav class="tools" aria-label="Area riservata">${body.nav}</nav>` : ''}</div><span id="progress" aria-hidden="true"></span></header>`;
   const headJs = `try{const t=localStorage.getItem('alumni-theme');if(t==='light'||t==='dark'){document.documentElement.dataset.theme=t;document.documentElement.dataset.themeChoice=t}}catch{}\n${TURN}`;
@@ -1255,7 +1255,7 @@ export function tagModule() {
   return `(()=>{${TAG_PICKER_JS}\nconst html={aiuto:${jsJson(tagEditorHtml('f'))},interessi:${jsJson(tagEditorHtml('fi', 'interessi'))}};\nwindow.agTags={errors:${jsJson(TAG_ERRORS)},mount(slot,field='aiuto'){slot.innerHTML=html[field];return agTagPicker(field==='interessi'?'fi':'f',[],null,field)}};})();\n`;
 }
 
-function profiloPage(me, env, cards = []) {
+function profiloPage(me, env, cards = [], deps = {}) {
   const adult = isAdult(me), v = me.v;
   const idLine = v.ruolo === 'studente'
     ? `Studente · sezione ${esc(v.sezione || '')}${adult ? ' · 18+ verificato' : ''}`
@@ -1282,6 +1282,7 @@ ${tagEditorHtml('pi', 'interessi')}
 </div>
 <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--r)">
 <label class="check"><input type="checkbox" id="p-vis"${me.visibile ? ' checked' : ''}><span>Mostra la mia scheda agli altri iscritti maggiorenni nell’area riservata</span></label>
+${deps.profileAiField ? deps.profileAiField(me) : ''}
 </div>
 <button class="b" type="submit" style="margin-top:18px">Salva profilo</button>
 <p class="st" id="st-prof" role="status"></p>
@@ -1399,7 +1400,7 @@ document.getElementById('prof').onsubmit=async e=>{
   const b=e.submitter||e.target.querySelector('button[type=submit]');
   b.disabled=true;b.setAttribute('aria-busy','true');
   try{
-    await post('/api/area/profilo',{settore:document.getElementById('p-set').value,citta:document.getElementById('p-cit').value,universita:document.getElementById('p-uni').value,...(tagsEdited?{aiutoTags:picker.tags}:{}),...(interestsEdited?{interessi:interests.tags}:{}),contatti,visibile:document.getElementById('p-vis').checked});
+    await post('/api/area/profilo',{settore:document.getElementById('p-set').value,citta:document.getElementById('p-cit').value,universita:document.getElementById('p-uni').value,...(tagsEdited?{aiutoTags:picker.tags}:{}),...(interestsEdited?{interessi:interests.tags}:{}),contatti,visibile:document.getElementById('p-vis').checked,...(document.getElementById('p-ai')?{trovabileAI:document.getElementById('p-ai').checked}:{})});
     st.textContent='Salvato.';
   }catch(x){
     const msg={linkedin:'Il link LinkedIn deve iniziare con https://www.linkedin.com/in/',email:'Inserisci un indirizzo email valido.',tel:'Numero di telefono non valido: controlla prefisso e cifre.',tg:'Lo username Telegram deve avere 5–32 caratteri (lettere, cifre o _).',contatto:'Uno dei recapiti non è valido: controlla tipo e formato.',custom:'Per il recapito personalizzato inserisci un nome breve e un link HTTPS o uno username.',contatti_troppi:'Puoi salvare fino a ${MAX_CONTACTS} recapiti.',...${jsJson(TAG_ERRORS)},troppe:'Troppi tentativi: riprova tra un minuto.'};
@@ -1415,7 +1416,7 @@ function formatWhen(iso) {
   try { return new Date(iso).toLocaleString('it-IT', {timeZone: 'Europe/Rome', dateStyle: 'medium', timeStyle: 'short'}); } catch { return ''; }
 }
 
-function impostazioniPage(me, curSid, env, sessions = [], cards = []) {
+function impostazioniPage(me, curSid, env, sessions = [], cards = [], assistants = null) {
   const googleId = env.GOOGLE_CLIENT_ID;
   const adult = isAdult(me);
   const otherSessions = sessions.filter(s => s.sid && s.sid !== curSid);
@@ -1471,7 +1472,7 @@ const lok=document.getElementById('leave-ok'),lgo=document.getElementById('leave
 lok.addEventListener('change',()=>{lgo.disabled=!lok.checked});
 lgo.onclick=async()=>{if(!lok.checked)return;say('st-leave','');lgo.setAttribute('aria-busy','true');try{await post('/api/area/cancella',lpw&&lpw.value?{currentPw:lpw.value}:{});location.href='/'}catch(x){lgo.removeAttribute('aria-busy');say('st-leave',x.message==='riautentica'?'Conferma prima la tua identità (password attuale, chiave d’accesso o Google).':x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Non è andata. Scrivici a info@alumnigalileipz.org.')}};`;
 
-  return shell('Impostazioni', {nav: accountNav(me, 'impostazioni'), main: `<a class="crumb" href="/area">← Torna all’area</a><h1>Impostazioni</h1>${pwSection}${sessSection}${adultSection}${exitSection}`}, {wide: true, home: '/area', head: hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', script, google: hasGoogle, search: {items: areaSearchItems(me, env, cards), adult}});
+  return shell('Impostazioni', {nav: accountNav(me, 'impostazioni'), main: `<a class="crumb" href="/area">← Torna all’area</a><h1>Impostazioni</h1>${pwSection}${sessSection}${assistants ? assistants.html : ''}${adultSection}${exitSection}`}, {wide: true, home: '/area', head: hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', script: script + (assistants ? assistants.js : ''), google: hasGoogle, search: {items: areaSearchItems(me, env, cards), adult}});
 }
 
 export const siteOrigin = (env, url) => env.DEV === '1' && env.DEV_ORIGIN ? env.DEV_ORIGIN : url.origin;
@@ -1539,14 +1540,14 @@ export async function handle(request, env, ctx, url, deps) {
     const me = await sessionMember(request, env);
     if (!me) return redirect('/accedi');
     const [cards, wa] = await Promise.all([listVisibleCards(env, me), getWhatsAppConfig(env)]);
-    return profiloPage(me, {...env, WHATSAPP_URL: wa.url}, cards);
+    return profiloPage(me, {...env, WHATSAPP_URL: wa.url}, cards, deps);
   }
   if (p === '/area/impostazioni') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const info = await sessionInfo(request, env);
     if (!info) return redirect('/accedi');
-    const [sessions, cards, wa] = await Promise.all([store.listMemberSessions(env, info.me.id), listVisibleCards(env, info.me), getWhatsAppConfig(env)]);
-    return impostazioniPage(info.me, info.ses.sid, {...env, WHATSAPP_URL: wa.url}, sessions, cards);
+    const [sessions, cards, wa, assistants] = await Promise.all([store.listMemberSessions(env, info.me.id), listVisibleCards(env, info.me), getWhatsAppConfig(env), isAdult(info.me) && deps.assistants ? deps.assistants(env, info.me) : null]);
+    return impostazioniPage(info.me, info.ses.sid, {...env, WHATSAPP_URL: wa.url}, sessions, cards, assistants);
   }
 
   // JSON APIs
@@ -2016,8 +2017,10 @@ export async function handle(request, env, ctx, url, deps) {
     else delete nextV.contatti;
     me.v = nextV;
     if (data.visibile !== undefined) me.visibile = data.visibile === true;
+    if (data.trovabileAI !== undefined && typeof data.trovabileAI !== 'boolean') return invalid('trovabile');
     delete me.contattoVisibile;
     await saveMember(env, me);
+    if (typeof data.trovabileAI === 'boolean') await store.setAiSearch(env, me.id, data.trovabileAI);
     return json({ok: true});
   }
 
