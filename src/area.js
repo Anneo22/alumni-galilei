@@ -13,6 +13,7 @@ import * as F from './fondatori.js';
 import {AGENT_CSS, AGENT_INTRO, AGENT_TITLE, agentCard} from './agente.js';
 import * as peer from './peer.js';
 import * as mailOut from './mail-out.js';
+import * as search from './search.js';
 import * as store from './store.js';
 
 const DAY = 24 * 3600, INVITE_TTL = 30 * DAY, SESSION_TTL = 30 * DAY, CHALLENGE_TTL = 300, REAUTH_MS = 5 * 60 * 1000;
@@ -356,6 +357,7 @@ export function card(m) {  // what other verified adults may see; nothing for mi
 
 async function saveMember(env, m) {
   await store.saveMember(env, m);
+  await search.indexMember(env, m.id);  // the assistants' search vectors follow the card (src/search.js)
 }
 
 async function clearFail(env, email) {
@@ -574,7 +576,7 @@ export const TURN = `(()=>{const d=document.documentElement;let done;window.agTu
 const names=()=>document.querySelectorAll('.vt-mark,.vt-name'),off=e=>{const r=e.getBoundingClientRect();return r.bottom<0||r.top>innerHeight};
 addEventListener('pageswap',e=>{if(e.viewTransition)names().forEach(n=>{if(off(n))n.style.viewTransitionName='none'})});
 addEventListener('pagereveal',e=>{const t=e.viewTransition;names().forEach(n=>n.style.viewTransitionName='');if(!t){done();return}
-const a=window.navigation&&navigation.activation,legal=u=>['privacy','cookie','regole','segnalazioni'].includes(new URL(u,location.href).pathname.slice(1).replace('.html',''));if(a&&a.navigationType==='traverse')d.dataset.vtBack='';if(a&&a.from&&legal(a.from.url)!==legal(location.href))d.dataset.vtSwap='';names().forEach(n=>{if(off(n))n.style.viewTransitionName='none'});
+const a=window.navigation&&navigation.activation,legal=u=>['privacy','cookie','regole','segnalazioni','assistenti','contatti'].includes(new URL(u,location.href).pathname.slice(1).replace('.html',''));if(a&&a.navigationType==='traverse')d.dataset.vtBack='';if(a&&a.from&&legal(a.from.url)!==legal(location.href))d.dataset.vtSwap='';names().forEach(n=>{if(off(n))n.style.viewTransitionName='none'});
 t.finished.finally(()=>{delete d.dataset.vtBack;delete d.dataset.vtSwap;names().forEach(n=>n.style.viewTransitionName='');done()})})})()`;
 
 const LIGHT = `--p:#F6F3EC;--c:#FFFDF9;--i:#17222A;--q:#56616A;--r:#DCD6CA;--a:#1C5D78;--o:#FFFDF9;--g:#C08A14;--d:#B42318;--d-bg:#B42318;--d-fg:#FFFDF9;--chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%2356616A' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")`;
@@ -732,7 +734,7 @@ input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 .foot{flex:none;background:color-mix(in srgb,#1C5D78 38%,#11191E);color:#F6F3EC;border-top:1px solid color-mix(in srgb,currentColor 24%,transparent);padding-block:34px}:root[data-theme=dark] .foot{background:color-mix(in srgb,#1C5D78 17%,#11191E);color:#E8E4DC}@media(prefers-color-scheme:dark){:root:not([data-theme]) .foot{background:color-mix(in srgb,#1C5D78 17%,#11191E);color:#E8E4DC}}
 .foot-in{display:grid;grid-template-columns:minmax(min(100%,18rem),1fr) minmax(0,auto);gap:20px 48px;align-items:end}.foot :focus-visible{outline-color:#E3B54A}
 .foot-brand{display:flex;align-items:center;gap:12px;margin:0 0 12px;font:500 1.625rem/1.1 Garamond,Georgia,serif;letter-spacing:-.02em;color:inherit}.foot-brand img{width:40px;height:40px;flex:none}
-.foot-line{margin:0;font-size:1rem;color:color-mix(in srgb,currentColor 85%,transparent)}
+.foot-line{margin:0;font-size:1rem;color:color-mix(in srgb,currentColor 85%,transparent)}.foot-by{margin:4px 0 0;font:500 .875rem/1.4 Commissioner,system-ui,sans-serif;color:color-mix(in srgb,currentColor 85%,transparent)}.foot-by a{color:inherit;text-underline-offset:3px}
 .foot .legal{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 16px;max-width:46rem;font:500 .875rem/1.4 Commissioner,system-ui,sans-serif}.foot .legal a{color:inherit;text-underline-offset:3px;min-height:32px;display:inline-flex;align-items:center;gap:6px}.foot svg.ig{width:1.05em;height:1.05em;flex:none}
 @media(max-width:760px){.foot-in{grid-template-columns:1fr;gap:12px}.foot .legal{justify-content:flex-start}.foot-brand{display:block}.foot-brand img{display:inline-block;vertical-align:middle;margin-right:12px}}
 /* Phones: a double tap on the bar's gaps, the footer's logo or an icon lands on the full-width block behind it (Safari fits the tapped block to the screen). */
@@ -762,7 +764,6 @@ html{touch-action:manipulation}
 @media(max-width:400px){.seg{font-size:.78rem}.seg a{padding-inline:6px}}@media(max-width:340px){.seg a{padding-inline:5px}}
 /* «Per il tuo agente» (src/agente.js) */
 ${AGENT_CSS}
-.agent-door{margin-top:56px;padding-top:40px;border-top:1px solid var(--r)}.agent-door h2{margin-bottom:10px}.agent-door>p{margin-bottom:18px}
 ${MORPH}`;
 
 const SEGJS = `{const nav=document.querySelector('.shell .seg');if(nav){const links=[...nav.querySelectorAll('a')],pill=nav.querySelector('.pill'),hov=nav.querySelector('.hov'),reduce=matchMedia('(prefers-reduced-motion: reduce)'),fine=matchMedia('(hover: hover) and (pointer: fine)');
@@ -814,8 +815,9 @@ else window.agTurn.then(()=>new Promise(r=>setTimeout(r,200))).then(async()=>{fo
 seat.g.classList.add('taken');seat.fill.animate([{opacity:0},{opacity:1}],{duration:640,easing:E,fill:'forwards'});seat.head.animate([{fillOpacity:.25},{fillOpacity:1}],{duration:640,easing:E,fill:'forwards'})})}}`;
 const CHIJS = `{const svg=document.getElementById('net-chi');if(svg)drawNet(svg,${jsJson(NETS.chi)})}`;
 
-// The site's footer, the same as the homepage's and the legal pages': one line about the association and the legal links.
-export const FOOTER = `<footer class="foot"><div class="frame foot-in"><div><p class="foot-brand"><img src="/mark.svg" alt="" width="36" height="36"><span>Alumni Galilei · Potenza</span></p><p class="foot-line">Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo.</p></div><nav class="legal" aria-label="Informazioni legali"><a href="/privacy">Privacy</a><a href="/cookie">Cookie</a><a href="/regole">Regolamento</a><a href="/segnalazioni">Segnalazioni</a><a href="mailto:info@alumnigalileipz.org">Contatti</a><a href="/#agente">Per il tuo agente</a><a href="https://www.instagram.com/alumnigalileipz/" rel="noopener"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17.3" cy="6.7" r="1.15" fill="currentColor"/></svg>Instagram</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><path d="m8.5 7-5 5 5 5m7-10 5 5-5 5m-2-12.5-3 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Codice aperto</a></nav></div></footer>`;
+// The site's footer, the same as the homepage's and the legal pages': one line about the association, who runs it (to Contatti) and the legal links.
+// «Per il tuo agente» here is /llms.txt, the Markdown page for AI assistants visiting the site; the connector card is the area's #agente.
+export const FOOTER = `<footer class="foot"><div class="frame foot-in"><div><p class="foot-brand"><img src="/mark.svg" alt="" width="36" height="36"><span>Alumni Galilei · Potenza</span></p><p class="foot-line">Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo.</p><p class="foot-by">A cura di <a href="/contatti">Emanuele Russo e Vito Moliterni</a></p></div><nav class="legal" aria-label="Informazioni legali"><a href="/privacy">Privacy</a><a href="/cookie">Cookie</a><a href="/regole">Regolamento</a><a href="/segnalazioni">Segnalazioni</a><a href="/contatti">Contatti</a><a href="/llms.txt">Per il tuo agente</a><a href="https://www.instagram.com/alumnigalileipz/" rel="noopener"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17.3" cy="6.7" r="1.15" fill="currentColor"/></svg>Instagram</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><path d="m8.5 7-5 5 5 5m7-10 5 5-5 5m-2-12.5-3 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Codice aperto</a></nav></div></footer>`;
 const SEARCH_DIALOG = `<dialog class="search" id="search" aria-label="Cerca nell’area riservata"><div class="search-head"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.25"/><path d="m15.2 15.2 5.3 5.3"/></svg><input id="q" type="search" aria-label="Cerca nell’area riservata" placeholder="Cerca nell’area riservata" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list"><button class="icon" id="close-search" type="button" aria-label="Chiudi la ricerca"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="results" id="results" role="listbox" aria-label="Risultati"></div><p id="search-note" aria-live="polite" class="sr-only"></p></dialog>`;
 
 function searchScript(items, adult) {
@@ -947,7 +949,7 @@ export async function shell(title, body, {script = '', wide = false, door = fals
 <link rel="preload" href="/fonts/wm-ebg.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/wm-ebgi.woff2" as="font" type="font/woff2" crossorigin><link rel="expect" href="#ag-logo" blocking="render">${head}
 <script>${headJs}</script>
 <style>${CSS}</style></head>
-<body>${top}<main class="${wide || !door ? 'frame wide' : 'narrow'}">${body.main}</main>${agent ? FOOTER.replace('href="/#agente"', 'href="#agente"') : FOOTER}${search ? SEARCH_DIALOG : ''}
+<body>${top}<main class="${wide || !door ? 'frame wide' : 'narrow'}">${body.main}</main>${FOOTER}${search ? SEARCH_DIALOG : ''}
 <script>${bodyJs}</script>${agent ? '<script src="/agente.js" defer></script>' : ''}</body></html>`, {status, headers: h});
 }
 const rateOk = async (r, lim) => !lim || (await lim.limit({key: r.headers.get('CF-Connecting-IP') || 'local'})).success;
@@ -991,8 +993,7 @@ function loginPage(googleId, next = '/area') {
   const google = googleId ? `<div id="gbtn" class="gbtn"></div><p class="hint google-note">Google può usare cookie tecnici propri per l’accesso. <a href="/cookie">Cookie</a></p><p class="st" id="st3" role="status"></p>` : '';
   return shell('Accedi', {main: `<h1>Accedi</h1><div class="box"><button class="b wide" id="go">Accedi con la chiave d’accesso</button><p class="st" id="st" role="status"></p>${google}
 <p class="or"><span>oppure con email e password</span></p><form id="pw"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required><label for="pp">Password</label><input id="pp" type="password" autocomplete="current-password" required><button class="b ghost wide" style="margin-top:16px">Accedi con la password</button><p class="st" id="st2" role="status"></p></form></div>
-<details class="help"><summary>Password dimenticata o telefono nuovo?</summary><form id="aiuto"><p>Scrivi l’email con cui ti sei iscritto: avvisiamo i fondatori, che ti mandano un nuovo link d’accesso.</p><label for="ae">Email</label><input id="ae" type="email" autocomplete="email" required><button class="b ghost" style="margin-top:14px">Chiedi un nuovo link</button><p class="st" id="st4" role="status"></p></form></details>
-<section class="agent-door" id="agente" aria-labelledby="agente-h"><h2 id="agente-h">${AGENT_TITLE}</h2><p>${AGENT_INTRO}</p>${agentCard()}</section>`},
+<details class="help"><summary>Password dimenticata o telefono nuovo?</summary><form id="aiuto"><p>Scrivi l’email con cui ti sei iscritto: avvisiamo i fondatori, che ti mandano un nuovo link d’accesso.</p><label for="ae">Email</label><input id="ae" type="email" autocomplete="email" required><button class="b ghost" style="margin-top:14px">Chiedi un nuovo link</button><p class="st" id="st4" role="status"></p></form></details>`},
     {script: `const NEXT=${jsJson(dest)},st=document.getElementById('st'),go=document.getElementById('go');
 go.onclick=async()=>{st.textContent='';if(!window.PublicKeyCredential){st.textContent=${jsJson(NOKEY)};return}go.setAttribute('aria-busy','true');
 try{const o=await post('/api/chiave/sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
@@ -1003,7 +1004,7 @@ try{await post('/api/chiave/entra-password',{email:document.getElementById('em')
 document.getElementById('aiuto').onsubmit=async e=>{e.preventDefault();const s4=document.getElementById('st4'),b=e.target.querySelector('button');b.setAttribute('aria-busy','true');
 try{await post('/api/chiave/aiuto',{email:document.getElementById('ae').value.trim()});s4.textContent='Fatto. Se l’email è di un iscritto, ti arriva un nuovo link appena uno dei fondatori lo vede.';b.disabled=true}catch(x){s4.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Non è partita. Riprova.'}b.removeAttribute('aria-busy')};
 ${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('gbtn');google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{const s3=document.getElementById('st3');s3.textContent='';try{await post('/api/chiave/google',{credential:r.credential});location.href=NEXT}catch(x){s3.textContent='Questo account Google non corrisponde a nessun iscritto. Usa l’email con cui ti sei iscritto.'}}});
-google.accounts.id.renderButton(el,{type:'standard',theme:(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',size:'large',text:'signin_with',shape:'rectangular',logo_alignment:'center',width:Math.min(400,Math.round(el.clientWidth)),locale:'it'})};` : ''}`, door: true, google: Boolean(googleId), agent: true});
+google.accounts.id.renderButton(el,{type:'standard',theme:(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',size:'large',text:'signin_with',shape:'rectangular',logo_alignment:'center',width:Math.min(400,Math.round(el.clientWidth)),locale:'it'})};` : ''}`, door: true, google: Boolean(googleId)});
 }
 
 function cardContacts(c) {
@@ -2131,7 +2132,7 @@ export async function handle(request, env, ctx, url, deps) {
     if (data.trovabileAI !== undefined && typeof data.trovabileAI !== 'boolean') return invalid('trovabile');
     delete me.contattoVisibile;
     await saveMember(env, me);
-    if (typeof data.trovabileAI === 'boolean') await store.setAiSearch(env, me.id, data.trovabileAI);
+    if (typeof data.trovabileAI === 'boolean') { await store.setAiSearch(env, me.id, data.trovabileAI); await search.indexMember(env, me.id); }
     return json({ok: true});
   }
 
@@ -2184,3 +2185,9 @@ export async function seed(env) {
     }
   }
 }
+
+// The member card's look (medal, rows, chips, buttons and the yellow own card), taken line by line from the page CSS for
+// the assistants' in-chat view (src/mcp-ui.js), so the card in Claude or ChatGPT stays identical to the directory's.
+const CARD_RULES = ['.grid{', '.fig{background', '.fig.fig-me{', '.who{', '.fig h2{', '.card-details{', '.fig .card-help{', '.help-chips{', '.fig .help-chip,', '.fig .act{', '.self-cue{', '.b{', '.stars,.medal .spark{', '.medal .spark{display:none'];
+export const CARD_CSS = CSS.split('\n').filter(l => CARD_RULES.some(r => l.startsWith(r))).join('\n');
+export {FIG, HATCH, LIGHT, DARK};

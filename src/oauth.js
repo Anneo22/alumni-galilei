@@ -535,6 +535,11 @@ export async function handle(request, env, url) {
     if (request.method === 'OPTIONS') return preflight('GET');
     return ojson(protectedResource(env, url), 200, {'Cache-Control': 'public, max-age=300'});
   }
+  // Domain check for the ChatGPT plugin directory: the token the OpenAI portal shows, as plain text (not a secret).
+  if (p === '/.well-known/openai-apps-challenge') {
+    const t = String(env.OPENAI_APPS_CHALLENGE || '').trim();
+    return t ? new Response(t, {headers: {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store'}}) : new Response('Not found', {status: 404});
+  }
   if (p === '/.well-known/oauth-authorization-server') {
     if (request.method === 'OPTIONS') return preflight('GET');
     return ojson(authorizationServer(env, url), 200, {'Cache-Control': 'public, max-age=300'});

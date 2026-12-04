@@ -5,3 +5,11 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
   X-Frame-Options: DENY
+/*.md
+  Content-Type: text/markdown; charset=utf-8
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
+
+# The site's fonts, for the member cards shown inside Claude and ChatGPT (src/mcp-ui.js): public files, read-only.
+/fonts/*
+  Access-Control-Allow-Origin: *

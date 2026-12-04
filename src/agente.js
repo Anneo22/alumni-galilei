@@ -1,13 +1,13 @@
 // «Per il tuo agente»: how to use Alumni Galilei from an AI assistant (Claude, ChatGPT or any MCP client).
-// One card, shown at the bottom of the homepage, on /accedi and as a section of the reserved area.
-// The homepage is a static file: public/index.html carries a copy of agentCard() and AGENT_CSS, and a test
-// (test/worker.test.mjs) fails if the copy drifts. The copy buttons work through /agente.js (public/agente.js),
-// a served file, because the reserved pages only run inline scripts with a known hash.
+// One card, shown only after sign-in, as a section of the reserved area (/area#agente); not on the homepage or /accedi.
+// (The footer's «Per il tuo agente» is a different thing: /llms.txt, the Markdown page for assistants visiting the site.)
+// The copy buttons work through /agente.js (public/agente.js), a served file, because the reserved pages only
+// run inline scripts with a known hash.
 
 export const MCP_URL = 'https://alumnigalileipz.org/mcp';
 
 // What the person pastes into their assistant. Names the five tools so the assistant knows what to call.
-export const AGENT_PROMPT = `Aiutami con Alumni Galilei · Potenza, la rete di ex studenti e studenti del Liceo Galilei di Potenza. Usa il connettore Alumni Galilei, cioè il server MCP remoto ${MCP_URL}; se non è ancora collegato, dimmi di aggiungerlo tra i connettori e di accedere con il mio account. Con cerca_persone trova chi nella rete può aiutarmi su quello che ti chiedo e dimmi perché; con il_mio_profilo leggi il mio profilo e con modifica_profilo aggiornalo, ma prima mostrami cosa cambi e aspetta la mia conferma. Per le regole e l’iscrizione usa regolamento e come_iscriversi. Non chiedere né cercare recapiti: per scrivere a qualcuno apro la sua scheda sul sito.`;
+export const AGENT_PROMPT = `Aiutami con Alumni Galilei · Potenza, la rete di ex studenti e studenti del Liceo Galilei di Potenza. Usa il connettore Alumni Galilei, cioè il server MCP remoto ${MCP_URL}; se non è ancora collegato, dimmi di aggiungerlo tra i connettori e di accedere con il mio account. Con cerca_persone trova chi nella rete può aiutarmi su quello che ti chiedo e dimmi perché; con il_mio_profilo leggi il mio profilo e con modifica_profilo aggiornalo, ma prima mostrami cosa cambi e aspetta la mia conferma. Per le regole e l’iscrizione usa regolamento e come_iscriversi. Sui dati: il connettore non dà mai email, numeri di telefono o altri recapiti, né dati di iscritti minorenni; mostra solo quello che ogni socio ha scelto di far vedere nella sua scheda, e solo a soci verificati che hanno fatto l’accesso. Non serve cercare recapiti: per scrivere a qualcuno apro la sua scheda sul sito.`;
 
 // Unchanged Simple Icons paths (CC0), the same marks Borgo uses:
 // https://github.com/simple-icons/simple-icons/blob/14.15.0/icons/openai.svg
@@ -22,6 +22,8 @@ export const CHATGPT_HREF = `https://chatgpt.com/?q=${enc(AGENT_PROMPT)}`;
 export const CLAUDE_HREF = `https://claude.ai/new?q=${enc(AGENT_PROMPT)}`;
 
 export const AGENT_TITLE = 'Per il tuo agente';
+// What the connector never gives, said once so neither the member nor their assistant worries (the same words in /llms.txt).
+export const AGENT_DATA = 'Il connettore non dà mai email, numeri di telefono o altri recapiti, né dati di iscritti minorenni: solo quello che ogni socio ha scelto di mostrare nella sua scheda, e solo a soci verificati che hanno fatto l’accesso.';
 export const AGENT_INTRO = 'Usa Alumni Galilei da Claude, ChatGPT o un altro assistente AI: ti aiuta a trovare chi nella rete può darti una mano e ad aggiornare il tuo profilo.';
 
 // The card itself; `extra` adds links after «Guida passo passo» (in the area: «Assistenti collegati»).
@@ -37,12 +39,13 @@ export function agentCard({extra = ''} = {}) {
     `</div><p class="agent-hint">Con il prompt già scritto, Claude può mostrare un avviso di cautela: è normale.</p>` +
     `<p class="agent-st" id="agent-st" role="status" aria-live="polite"></p>` +
     `<p class="agent-conn"><span>Indirizzo MCP</span><code id="agent-mcp">${MCP_URL}</code></p>` +
-    `<p class="agent-note">Il collegamento è riservato ai soci maggiorenni verificati. Regolamento e iscrizione sono sul sito, aperti a tutti.</p>` +
+    `<p class="agent-note">Il collegamento è riservato ai soci maggiorenni verificati. Regolamento e iscrizione restano consultabili da tutti sul sito.</p>` +
+    `<p class="agent-note agent-safe">${AGENT_DATA}</p>` +
     `<p class="agent-links"><a href="/assistenti">${LINK_ICO}<span>Guida passo passo</span></a>${extra}</p>` +
     `</div>`;
 }
 
-// Shared by the homepage (copied into public/index.html) and the reserved pages (src/area.js CSS).
+// Used by the reserved pages (src/area.js CSS).
 // Variables: the homepage's names first, the reserved area's short names as fallback.
 export const AGENT_CSS = `.agent-card{--ag-i:var(--ink,var(--i));--ag-q:var(--quiet,var(--q));--ag-r:var(--rule,var(--r));--ag-c:var(--surface,var(--c));--ag-p:var(--paper,var(--p));--ag-a:var(--act,var(--a));background:var(--ag-c);border:1px solid var(--ag-r);border-radius:10px;padding:clamp(20px,3vw,32px);color:var(--ag-i);min-width:0;container-type:inline-size}
 .agent-card p{margin:0}.agent-lead{font-size:1.0625rem;line-height:1.5;color:var(--ag-i)}
@@ -56,6 +59,7 @@ export const AGENT_CSS = `.agent-card{--ag-i:var(--ink,var(--i));--ag-q:var(--qu
 .agent-conn{display:grid;gap:6px;margin-top:2px!important;padding-top:14px;border-top:1px solid var(--ag-r)}.agent-conn span{font:600 .8125rem/1.3 Commissioner,system-ui,sans-serif;color:var(--ag-q)}
 .agent-conn code{display:block;padding:9px 12px;background:var(--ag-p);border:1px solid var(--ag-r);border-radius:6px;font:500 .9375rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ag-i);overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
 .agent-note{margin-top:14px!important;font:500 .875rem/1.5 Commissioner,system-ui,sans-serif;color:var(--ag-q)}
+.agent-note.agent-safe{margin-top:6px!important;color:var(--ag-i)}
 .agent-links{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:8px!important}.agent-links a{display:inline-flex;align-items:center;gap:7px;min-height:44px;font:600 .9375rem/1.2 Commissioner,system-ui,sans-serif;color:var(--ag-a);text-decoration:underline;text-underline-offset:3px}.agent-links svg{width:17px;height:17px;flex:none}
 @container (max-width:440px){.agent-acts{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.agent-prompt-box summary::before{transition:none}}`;

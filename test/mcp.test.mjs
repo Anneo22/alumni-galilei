@@ -372,7 +372,7 @@ await t('initialize (legacy era) with a token; tools/list shows the five tools, 
   assert.deepEqual(names, ['regolamento', 'come_iscriversi', 'il_mio_profilo', 'modifica_profilo', 'cerca_persone']);
   assert.ok(!names.some(x => /fondator|pending|richiest|dashboard/i.test(x)));
   const search = list.json.result.tools.find(x => x.name === 'cerca_persone');
-  assert.equal(search._meta.ui.resourceUri, 'ui://alumni-galilei/schede-v1.html');
+  assert.equal(search._meta.ui.resourceUri, 'ui://alumni-galilei/schede-v2.html');
   assert.equal(search.annotations.readOnlyHint, true);
   assert.equal(list.json.result.tools.find(x => x.name === 'modifica_profilo').annotations.readOnlyHint, false);
   for (const tool of list.json.result.tools) {
@@ -433,11 +433,21 @@ await t('UI resource: MCP Apps mime type, no external requests, text set safely'
   const T = {token: tokens.access_token};
   const list = await rpc('resources/list', {}, T);
   assert.equal(list.json.result.resources[0].mimeType, 'text/html;profile=mcp-app');
-  const r = await rpc('resources/read', {uri: 'ui://alumni-galilei/schede-v1.html'}, T);
+  const r = await rpc('resources/read', {uri: 'ui://alumni-galilei/schede-v2.html'}, T);
   const c = r.json.result.contents[0];
   assert.equal(c.mimeType, 'text/html;profile=mcp-app'); assert.match(c.text, /ui\/initialize/); assert.match(c.text, /ui\/open-link/); assert.match(c.text, /Apri sul sito/);
   assert.doesNotMatch(c.text, /(src|href)=["']https?:|@import|innerHTML/);
-  assert.deepEqual(c._meta.ui.csp, {connectDomains: [], resourceDomains: []}); assert.equal(c._meta.ui.domain, undefined);
+  // The only outside resources are the site's two fonts; links go through the host.
+  assert.deepEqual(c.text.match(/url\(https?:[^)]+\)/g), [`url(${SITE}/fonts/sourceserif4.woff2)`, `url(${SITE}/fonts/commissioner.woff2)`]);
+  assert.deepEqual(c._meta.ui.csp, {connectDomains: [], resourceDomains: [SITE]}); assert.equal(c._meta.ui.domain, undefined);
+  assert.deepEqual(c._meta['openai/widgetCSP'], {connect_domains: [], resource_domains: [SITE], redirect_domains: [SITE]});
+  assert.match(c.text, /openExternal/);
+  // The member card is the directory's: every card rule of the site CSS is in the view, verbatim, with the same palette.
+  assert.equal(A.CARD_CSS.split('\n').length, 14);
+  for (const rule of A.CARD_CSS.split('\n')) assert.ok(c.text.includes(rule), rule.slice(0, 40));
+  assert.ok(c.text.includes(A.LIGHT) && c.text.includes(A.DARK) && c.text.includes(A.FIG) && c.text.includes(A.HATCH));
+  const site = await (await fetchW('/area', {cookie: 'S-me'})).text();
+  for (const rule of A.CARD_CSS.split('\n')) assert.ok(site.includes(rule), 'site: ' + rule.slice(0, 40));
   assert.equal((await rpc('resources/read', {uri: 'ui://other'}, T)).json.error.code, -32002);
 });
 
@@ -461,7 +471,7 @@ await t('cerca_persone: adults with visible card and opt-in only; never minors, 
   assert.deepEqual(names, ['Giulia Lorusso', 'Vito Fondatore']);
   assert.equal(searchJson.altri, false);
   const g = searchJson.risultati.find(p => p.nome === 'Giulia Lorusso');
-  assert.deepEqual(Object.keys(g).sort(), ['citta', 'interessi', 'link', 'nome', 'settore', 'tag', 'universita']);
+  assert.deepEqual(Object.keys(g).sort(), ['citta', 'evidenzia', 'interessi', 'link', 'nome', 'perche', 'settore', 'tag', 'universita']);
   assert.equal(g.link, `${SITE}/area#scheda-${ids.found}`);
   const self = await call('cerca_persone', {testo: 'Mario Rossi Torino'}, {token: tokens.access_token});
   assert.ok(!self.json.result.structuredContent.risultati.some(p => p.nome === 'Mario Rossi'));
@@ -559,6 +569,105 @@ await t('rate limit per token: a tool error after the per-minute budget, nothing
   // another member's token is not affected
   assert.equal((await call('il_mio_profilo', {}, {token: tokens.access_token})).json.result.isError, undefined);
 });
+
+// ---- search quality: how assistants phrase requests, lexical and semantic (Workers AI stubbed) ----
+const SR = await import(new URL('../src/search.js', import.meta.url).href);
+const AXES = [/spazi|aerospaz|astro|satellit/, /ingegn/, /giardin|piant/, /nuot/, /medic/, /calc/, /montagn/, /softwar|program|informat/, /orientament|universit|politecn/];
+// A tiny deterministic «embedding»: one axis per theme, plus a bucket picked by a hash of the text so unrelated texts are orthogonal.
+const stubVec = text => { const s = SR.fold(text), h = [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 256; return [...AXES.map(re => re.test(s) ? 1 : 0), ...Array.from({length: 256}, (_, i) => i === h ? 0.6 : 0)]; };
+const ai = {calls: [], fail: false, run: async (model, input) => {
+  assert.equal(model, '@cf/baai/bge-m3'); ai.calls.push(input.text);
+  if (ai.fail) throw new Error('AI down');
+  return {data: input.text.map(stubVec)};
+}};
+const names = r => r.json.result.structuredContent.risultati.map(p => p.nome);
+ids.space = await mk('Vito Galasso', {settore: 'Ingegnere aerospaziale', citta: 'Torino', universita: 'Politecnico di Torino', aiutoTags: ['Orientamento universitario'], interessi: ['Calcetto', 'Montagna']}, {visibile: true});
+ids.garden = await mk('Anna Verde', {settore: 'Sviluppatrice software', citta: 'Bologna', interessi: ['Giardinaggio', 'Videogiochi']}, {visibile: true});
+for (const k of ['space', 'garden']) await S.createSession(env, {token: 'S-' + k, memberId: ids[k], sid: 'sid-' + k, ttl: 3600});
+cool();
+await t('search, lexical only (no AI binding): stems, stopwords, related words, filters only boost', async () => {
+  assert.equal(env.AI, undefined);
+  const T = {token: (await connect('founder')).access_token};
+  assert.deepEqual(names(await call('cerca_persone', {testo: 'voglio fare l\'ingegnere'}, T)), ['Mario Rossi', 'Vito Galasso']);  // settore «Ingegneria» and «Ingegnere aerospaziale»
+  assert.deepEqual(names(await call('cerca_persone', {testo: 'mi piace lo spazio'}, T)), ['Vito Galasso']);
+  for (const testo of ['ingegneria aerospaziale', 'Politecnico di Torino', 'orientamento universitario']) assert.equal(names(await call('cerca_persone', {testo}, T))[0], 'Vito Galasso', testo);
+  // The Claude case: the model added a guessed settore; it boosts, it never empties the result.
+  const g = await call('cerca_persone', {testo: 'giardiniere lavoro giardinaggio', settore: 'giardinaggio'}, T);
+  assert.deepEqual(names(g), ['Anna Verde']);
+  const p = g.json.result.structuredContent.risultati[0];
+  assert.ok(p.perche.some(x => /^interessi: Giardinaggio ~ giardin/.test(x)), p.perche.join(' | ')); assert.deepEqual(p.evidenzia, ['Giardinaggio']);
+  assert.deepEqual(names(await call('cerca_persone', {testo: 'giardiniere'}, T)), ['Anna Verde']);
+  // Unrelated requests return nobody, and say so.
+  const none = await call('cerca_persone', {testo: 'pesca sportiva in barca'}, T);
+  assert.deepEqual(names(none), []); assert.match(none.json.result.content[0].text, /^Nessun iscritto trovabile/);
+  assert.equal((await call('cerca_persone', {testo: 'cerco qualcuno, voglio lavoro'}, T)).json.result.isError, true);  // only request words
+  // A city given explicitly puts people there first; with nobody there, near matches come with a note.
+  const city = await call('cerca_persone', {testo: 'calcetto', citta: 'Torino'}, T);
+  assert.equal(names(city)[0], 'Vito Galasso'); assert.equal(city.json.result.structuredContent.nota, undefined);
+  const far = await call('cerca_persone', {testo: 'ingegnere', citta: 'Matera'}, T);
+  assert.deepEqual(names(far), ['Mario Rossi', 'Vito Galasso']); assert.match(far.json.result.structuredContent.nota, /Nessuno a Matera/);
+  // One short line per person for the model: no tag lists in the text, the cards are in structuredContent.
+  const v = await call('cerca_persone', {testo: 'ingegnere aerospaziale'}, T);
+  const lines = v.json.result.content[0].text.split('\n');
+  assert.equal(lines.length, 3); assert.match(lines[1], /^1\. Vito Galasso — Ingegnere aerospaziale · Torino — perché: settore: Ingegnere aerospaziale ~ ingegnere, aerospaziale — https:\/\/alumnigalileipz\.org\/area#scheda-/);
+  assert.deepEqual(v.json.result.structuredContent.risultati[0].evidenzia, ['Ingegnere', 'aerospaziale']);
+  assert.deepEqual(v.json.result.structuredContent.risultati[0].interessi, ['Calcetto', 'Montagna']);
+});
+cool();
+await t('search with Workers AI embeddings: vectors stored per findable card, semantic matches, fallback when AI fails', async () => {
+  env.AI = ai;
+  try {
+    // Backfill (the cron): every findable card gets its vectors; never minors, hidden or opted-out cards.
+    const b = await SR.backfill(env);
+    assert.ok(b.done >= 4 && b.left === 0, JSON.stringify(b));
+    const indexed = new Set(raw.prepare('SELECT member_id FROM member_embeddings').all().map(r => r.member_id));
+    for (const k of ['space', 'garden', 'me']) assert.ok(indexed.has(ids[k]), k);
+    for (const k of ['optedOut', 'hidden', 'minor']) assert.ok(!indexed.has(ids[k]), k);
+    const row = raw.prepare('SELECT * FROM member_embeddings WHERE member_id = ?').get(ids.space);
+    assert.equal(row.model, '@cf/baai/bge-m3'); assert.equal(row.dims, 265);
+    assert.deepEqual(JSON.parse(row.fields), ['settore', 'universita', 'tag', 'interessi', 'interessi']);
+    assert.ok(!ai.calls.flat().some(x => /Vito|Galasso/.test(x) || ['Torino', 'Bologna', 'Londra'].includes(x)), 'names and cities are never embedded');
+    assert.equal((await SR.backfill(env)).done, 0);  // unchanged cards are not embedded again
+    const T = {token: (await connect('founder')).access_token};
+    ai.calls.length = 0;
+    const s = await call('cerca_persone', {testo: 'mi piace lo spazio'}, T);
+    assert.deepEqual(names(s), ['Vito Galasso']);
+    assert.deepEqual(ai.calls, [['spazio']]);  // one embedding per search (meaningful words only), the cards come from D1
+    // Semantic alone: «astronomia» shares no stem with the card, the vectors bring it.
+    const astro = await call('cerca_persone', {testo: 'astronomia e satelliti'}, T);
+    assert.equal(names(astro)[0], 'Vito Galasso');
+    assert.ok(astro.json.result.structuredContent.risultati[0].perche.some(x => /settore: Ingegnere aerospaziale/.test(x)));
+    assert.deepEqual(names(await call('cerca_persone', {testo: 'pesca sportiva in barca'}, T)), []);
+    assert.deepEqual(names(await call('cerca_persone', {testo: 'voglio fare l\'ingegnere'}, T)).sort(), ['Mario Rossi', 'Vito Galasso']);
+    // A card edit re-embeds that card only; hiding it or switching off «Trovabile» deletes its vectors.
+    ai.calls.length = 0;
+    assert.equal((await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-space', body: {settore: 'Ingegnere dei satelliti'}})).status, 200);
+    assert.deepEqual(ai.calls, [['Ingegnere dei satelliti', 'Politecnico di Torino', 'Orientamento universitario', 'Calcetto', 'Montagna']]);
+    await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-space', body: {trovabileAI: false}});
+    assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM member_embeddings WHERE member_id = ?').get(ids.space).n, 0);
+    await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-space', body: {trovabileAI: true}});
+    assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM member_embeddings WHERE member_id = ?').get(ids.space).n, 1);
+    await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-space', body: {visibile: false}});
+    assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM member_embeddings WHERE member_id = ?').get(ids.space).n, 0);
+    await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-space', body: {visibile: true, settore: 'Ingegnere aerospaziale'}});
+    // Workers AI down: the search answers, lexical only.
+    ai.fail = true;
+    assert.deepEqual(names(await call('cerca_persone', {testo: 'mi piace lo spazio'}, T)), ['Vito Galasso']);
+    ai.fail = false;
+    // modifica_profilo from the assistant: add one interest without losing the others, vectors follow.
+    const me = await connect('garden');
+    const add = await call('modifica_profilo', {aggiungi_interessi: ['Nuoto']}, {token: me.access_token});
+    assert.deepEqual(add.json.result.structuredContent.interessi, ['Giardinaggio', 'Videogiochi', 'Nuoto']);
+    const rm = await call('modifica_profilo', {rimuovi_interessi: ['videogiochi']}, {token: me.access_token});
+    assert.deepEqual(rm.json.result.structuredContent.interessi, ['Giardinaggio', 'Nuoto']);
+    assert.equal(JSON.parse(raw.prepare('SELECT fields FROM member_embeddings WHERE member_id = ?').get(ids.garden).fields).length, 3);
+    assert.equal(names(await call('cerca_persone', {testo: 'nuoto'}, T))[0], 'Anna Verde');
+    // Leaving the network deletes the vectors with the member.
+    await A.revoke(env, ids.garden);
+    assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM member_embeddings WHERE member_id = ?').get(ids.garden).n, 0);
+  } finally { delete env.AI; }
+});
+cool();
 
 // ---- revocation ----
 await t('Impostazioni lists the assistant; Revoca kills access and refresh at once', async () => {

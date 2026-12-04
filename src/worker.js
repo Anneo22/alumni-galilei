@@ -16,6 +16,7 @@ import * as mailOut from './mail-out.js';
 import * as mcp from './mcp.js';
 import * as oauth from './oauth.js';
 import * as peer from './peer.js';
+import * as search from './search.js';
 import * as store from './store.js';
 
 const {SITE, originOk} = area;
@@ -699,5 +700,6 @@ export default {
     for (const id of ids) await flush(env, id);
     await store.purgeExpired(env);
     await oauth.purge(env);
+    await search.backfill(env);  // the assistants' search vectors: missing, stale or no longer findable
   },
 };

@@ -1401,6 +1401,8 @@ await t(async () => {
     assert.match(h, /<\/main><footer class="foot">/);
     assert.deepEqual(legalLinks(h), legalLinks(homeHtml));
     assert.match(h, /Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo\./);
+    assert.match(h, /<p class="foot-by">A cura di <a href="\/contatti">Emanuele Russo e Vito Moliterni<\/a><\/p>/);
+    assert.match(h, /<a href="\/contatti">Contatti<\/a><a href="\/llms\.txt">Per il tuo agente<\/a>/);
     assert.match(h, /<svg class="ig"[^>]*aria-hidden="true">[\s\S]*?<\/svg>Instagram<\/a>/);
     assert.match(h, /<svg class="ig"[^>]*aria-hidden="true"><path [^>]*\/><\/svg>Codice aperto<\/a>/);
     assert.match(h, /body\{[^}]*display:flex;flex-direction:column;min-height:100vh;min-height:100dvh\}body>main\{flex:1 0 auto\}/);
@@ -1408,6 +1410,15 @@ await t(async () => {
   // Homepage footer: one line about the association, no repetition, Instagram icon beside the word
   const homeFooter = (homeHtml.match(/<footer[\s\S]*?<\/footer>/) || [''])[0];
   assert.equal((homeFooter.match(/indipendente/g) || []).length, 1);
+  // r24: the founders' names live in the footer credit (to Contatti) and on Contatti, not in «Chi siamo»
+  assert.match(homeFooter, /<p class="by">A cura di <a href="contatti">Emanuele Russo e Vito Moliterni<\/a><\/p>/);
+  const chi = (homeHtml.match(/<section class="founders[\s\S]*?<figure/) || [''])[0];
+  assert.doesNotMatch(chi, /Russo|Moliterni|class="people"/);
+  assert.match(chi, /È un’<b>iniziativa volontaria<\/b> di due ex studenti, indipendente dal liceo\.<\/p>\n        <p class="prose">La portano avanti nel tempo libero, per chi è passato dal Galilei e per chi ci studia adesso\.<\/p>/);
+  for (const f of ['privacy', 'cookie', 'regole', 'segnalazioni', 'assistenti', 'contatti']) assert.match(readFileSync(new URL(`../public/${f}.html`, import.meta.url), 'utf8'), /<p class="foot by">A cura di <a href="contatti">Emanuele Russo e Vito Moliterni<\/a><\/p>/, f);
+  const contatti = readFileSync(new URL('../public/contatti.html', import.meta.url), 'utf8');
+  assert.match(contatti, /curata da Emanuele Russo e Vito Moliterni, ex studenti del Liceo Galilei \(V D, 2018\/2019\)/);
+  assert.match(readFileSync(new URL('../public/privacy.html', import.meta.url), 'utf8'), /I titolari del trattamento sono Emanuele Russo e Vito Moliterni/);
   assert.doesNotMatch(homeFooter, /La rete indipendente di ex studenti|Il Liceo Galilei non la gestisce/);
   assert.match(homeHtml, /<svg class="ig"[^>]*aria-hidden="true">[\s\S]*?<\/svg>Instagram<\/a>/);
   assert.match(homeHtml, /touch-action:manipulation/);
@@ -2721,18 +2732,34 @@ await t(() => {
   assert.match(card, /<code id="agent-mcp">https:\/\/alumnigalileipz\.org\/mcp<\/code>/);
   assert.match(card, /<a href="\/assistenti">/);
   // r23: every /mcp request needs sign-in, so the card no longer promises anonymous use; Claude's prefill caution is explained.
-  assert.match(card, /riservato ai soci maggiorenni verificati\. Regolamento e iscrizione sono sul sito/);
+  assert.match(card, /riservato ai soci maggiorenni verificati\. Regolamento e iscrizione restano consultabili da tutti sul sito/);
   assert.doesNotMatch(card, /senza account/);
   assert.match(card, /<\/div><p class="agent-hint">Con il prompt già scritto, Claude può mostrare un avviso di cautela: è normale\.<\/p>/);
   assert.match(card, /class="agent-st"[^>]*role="status"/);
-  // The homepage is static: it must carry the same card and CSS, the section before the footer, the copy script and the footer link.
+  // r24: the card is only for signed-in members, never on the homepage; there the footer's «Per il tuo agente» is /llms.txt.
   const home = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.ok(home.includes(card), 'homepage agent card drifted from src/agente.js');
-  assert.ok(home.includes(AG.AGENT_CSS), 'homepage agent CSS drifted from src/agente.js');
-  assert.match(home, /<section class="agent-band" id="agente"[\s\S]*?<\/section>\n<\/main>/);
-  assert.match(home, /<script src="\/agente\.js" defer><\/script>/);
-  assert.match(home, /<a href="#agente">Per il tuo agente<\/a>/);
-  for (const f of ['privacy', 'cookie', 'regole', 'segnalazioni', 'assistenti']) assert.match(readFileSync(new URL(`../public/${f}.html`, import.meta.url), 'utf8'), /<a href="\/#agente">Per il tuo agente<\/a>/, f);
+  assert.doesNotMatch(home, /agent-card|agent-band|id="agente"|href="#agente"|\/agente\.js/);
+  assert.match(home, /<a href="\/llms\.txt">Per il tuo agente<\/a>/);
+  for (const f of ['privacy', 'cookie', 'regole', 'segnalazioni', 'assistenti', 'contatti']) assert.match(readFileSync(new URL(`../public/${f}.html`, import.meta.url), 'utf8'), /<a href="\/llms\.txt">Per il tuo agente<\/a>/, f);
+  // r24: the card and the prompt say plainly what the connector never gives, so neither the member nor the assistant worries.
+  assert.match(AG.AGENT_PROMPT, /non dà mai email, numeri di telefono o altri recapiti, né dati di iscritti minorenni/);
+  assert.match(AG.AGENT_PROMPT, /solo a soci verificati che hanno fatto l’accesso/);
+  assert.ok(card.includes(`<p class="agent-note agent-safe">${AG.AGENT_DATA}</p>`));
+  // /llms.txt and the Markdown twins: llms.txt structure, the connector, the data promise, no member data
+  const pub = f => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
+  const llms = pub('llms.txt');
+  assert.match(llms, /^# Alumni Galilei · Potenza\n\n> /);
+  for (const tool of ['regolamento', 'come_iscriversi', 'il_mio_profilo', 'modifica_profilo', 'cerca_persone']) assert.match(llms, new RegExp(`\`${tool}\``));
+  assert.ok(llms.includes('https://alumnigalileipz.org/mcp') && llms.includes('https://alumnigalileipz.org/assistenti.md'));
+  assert.ok(llms.includes(AG.AGENT_DATA.replace(/’/g, "'").replace(/^Il connettore/, 'il connettore')), 'llms.txt carries the same words about data');
+  for (const f of ['index', 'regole', 'privacy', 'cookie', 'segnalazioni', 'assistenti', 'contatti']) {
+    assert.ok(llms.includes(`https://alumnigalileipz.org/${f}.md`), f);
+    const md = pub(`${f}.md`);
+    assert.match(md, /^# /, f);
+    assert.doesNotMatch(md, /<[a-z][^>]*>/i, `${f}.md has no HTML`);
+  }
+  assert.match(pub('_headers'), /\/\*\.md\n  Content-Type: text\/markdown; charset=utf-8/);
+  assert.match(home, /<link rel="alternate" type="text\/markdown" href="\/index\.md">/);
   const js = readFileSync(new URL('../public/agente.js', import.meta.url), 'utf8');
   assert.match(js, /navigator\.clipboard/); assert.match(js, /data-agent-copy|agentCopy/);
 });
@@ -2746,13 +2773,10 @@ await t(async () => {
   const get = async (path, cookie) => { const r = await W.default.fetch(req(path, {method: 'GET', cookie}), e, ctx); assert.equal(r.status, 200, path); return [r, await r.text()]; };
   const nav = h => [...((h.match(/<nav class="seg"[\s\S]*?<\/nav>/) || [''])[0]).matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)].map(m => [m[1], m[2]]);
 
-  // /accedi: the agent section under the form, the served copy script, the footer link pointing at it
-  const [acc, accHtml] = await get('/accedi');
-  assert.match(accHtml, /<section class="agent-door" id="agente"[^>]*><h2 id="agente-h">Per il tuo agente<\/h2>/);
-  assert.ok(accHtml.includes(AG.agentCard()));
-  assert.match(accHtml, /<script src="\/agente\.js" defer><\/script><\/body>/);
-  assert.match(acc.headers.get('Content-Security-Policy'), /script-src 'self'/);
-  assert.match(accHtml, /<a href="#agente">Per il tuo agente<\/a>/);
+  // /accedi: r24, no agent section before sign-in; the footer link is /llms.txt
+  const [, accHtml] = await get('/accedi');
+  assert.doesNotMatch(accHtml, /<div class="agent-card"|id="agente"|src="\/agente\.js"/);
+  assert.match(accHtml, /<a href="\/llms\.txt">Per il tuo agente<\/a>/);
 
   // Adult on /area: Directory, Community, Collabora, Per il tuo agente as anchors; the section with «Assistenti collegati»
   const [, area] = await get('/area', 'SAG');
@@ -2762,6 +2786,8 @@ await t(async () => {
   assert.match(area, /<section class="part" id="agente"><header><h2>Per il tuo agente<\/h2>/);
   assert.match(area, /<a href="\/area\/impostazioni#assistenti">[\s\S]*?<span>Assistenti collegati<\/span><\/a>/);
   assert.match(area, /<script src="\/agente\.js" defer><\/script>/);
+  assert.ok(area.includes(AG.AGENT_DATA));
+  assert.match(area, /<a href="\/llms\.txt">Per il tuo agente<\/a>/);
   // Other pages: the same sections, as links back to /area
   const [, prof] = await get('/area/profilo', 'SAG');
   assert.deepEqual(nav(prof).map(([h]) => h), ['/area#directory', '/area#community', '/area#collabora', '/area#agente']);

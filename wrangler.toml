@@ -43,6 +43,11 @@ database_name = "alumni-galilei"
 database_id = "666abaf2-66f8-4e9f-b0bd-65944e01721a"
 migrations_dir = "migrations"
 
+# Workers AI: multilingual embeddings (@cf/baai/bge-m3) of the findable cards' fields and of each assistant search
+# (src/search.js); the vectors live in D1 (member_embeddings). Without the binding the search stays lexical.
+[ai]
+binding = "AI"
+
 # Email goes only to the association inbox, a verified Email Routing destination: free on every plan, outside every quota.
 [[send_email]]
 name = "MAIL"
