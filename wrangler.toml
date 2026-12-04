@@ -16,6 +16,8 @@ html_handling = "auto-trailing-slash"
 not_found_handling = "404-page"
 
 [vars]
+# OpenAI plugin directory: the domain token its portal checks at /.well-known/openai-apps-challenge (public, not a secret)
+OPENAI_APPS_CHALLENGE = "cUk7atcxDowanomjjbVmkcr2wlOSlwmq6QWqeiINL8M"
 TO = "alumnigalileipz@gmail.com"
 # Group invite links, written into the welcome message the founders send once set.
 # WHATSAPP_URL is a secret (the invite link is private): npx wrangler secret put WHATSAPP_URL
