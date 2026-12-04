@@ -109,9 +109,9 @@ export const TOOLS = [
 const toolList = () => TOOLS.map(t => ({...t, securitySchemes: t._meta.securitySchemes}));
 
 const RESOURCES = [{uri: UI_URI, name: 'schede', title: 'Schede Alumni Galilei', description: 'Vista compatta di profilo e risultati di ricerca, con i pulsanti per aprire il sito.', mimeType: UI_MIME}];
-function uiContents(base) {
+function uiContents(base, uri = UI_URI) {
   // The only outside resource is the site's fonts (served with CORS by public/_headers); links open through the host.
-  return [{uri: UI_URI, mimeType: UI_MIME, text: uiHtml(base), _meta: {
+  return [{uri, mimeType: UI_MIME, text: uiHtml(base), _meta: {
     ui: {csp: {connectDomains: [], resourceDomains: [base]}, prefersBorder: false},
     'openai/widgetDescription': 'Le schede degli iscritti come nella directory del sito, con le parole che corrispondono evidenziate e i link al sito.',
     'openai/widgetCSP': {connect_domains: [], resource_domains: [base], redirect_domains: [base]},
@@ -391,8 +391,9 @@ export async function handle(request, env, ctx, url) {
     case 'prompts/list':
       return ok({prompts: []}, 3600000);
     case 'resources/read': {
-      if (params.uri !== UI_URI) return reply(id, {error: rpcError(modern ? -32602 : -32002, 'Resource not found', {uri: params.uri})}, modern ? 404 : 200);
-      return ok({contents: uiContents(base)}, 3600000);
+      // Earlier view addresses stay readable: hosts cache the tool list, and a missing view shows as «Unable to reach».
+      if (params.uri !== UI_URI && !/^ui:\/\/alumni-galilei\/schede(-v1)?\.html$/.test(String(params.uri))) return reply(id, {error: rpcError(modern ? -32602 : -32002, 'Resource not found', {uri: params.uri})}, modern ? 404 : 200);
+      return ok({contents: uiContents(base, String(params.uri))}, 3600000);
     }
     case 'tools/call': {
       const tool = TOOLS.find(t => t.name === params.name);
