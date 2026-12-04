@@ -17,7 +17,7 @@ const cardEmail = 'published-card@example.com', hiddenEmail = 'private-card@exam
 const hiddenContacts = [hiddenEmail,'+12025550129','fixturehidden','fixture-private-li'];
 const names = {}, emails = {}, ids = {}, cookies = {}, checks = [];
 const pathOf = action => '/api/fondatori/' + action;
-const routes = ['esito','accesso','mail','telegram/reset','telegram/revoca-tutti','telegram/webhook','whatsapp','segreti'].map(pathOf);
+const routes = ['esito','accesso','mail','telegram/reset','telegram/revoca-tutti','telegram/webhook','whatsapp','segreti','testimone'].map(pathOf);
 const pages = ['/area','/area/profilo','/area/impostazioni'];
 const secretFields = {action:'add', nome:meta, sblocca:'Fixture service', dove:'Vault fixture', chi:'Test team'};
 let requests = 0;
@@ -170,6 +170,45 @@ async function contracts(dbEnv) {
   for (const origin of [null,'https://foreign.example.com']) await check(`Origin ${origin===null?'missing':'foreign'}: authenticated founder POST denied`,async()=>{
     for (const route of routes) errorJson(await response(route,{role:'founder',method:'POST',data:{},origin},403),'origin');
     for (const route of [...actions,'/esci']) denyBody(await response(route,{role:'founder',method:'POST',origin},403));
+  });
+  await check('Peer routes: authenticated origin checks, private random IDs and no word disclosure',async()=>{
+    const api = '/api/area/conferme', page = '/area/conferma?id=';
+    const application = {nome:'Fixture Candidatura Peer', email:'fixture-peer@example.com', anno:String(new Date().getFullYear()-4), sezione:'C', informativa:true, regole:true};
+    const nominate = async (email, applicantEmail) => JSON.parse((await post('/api/iscrizione',null,{...application,email:applicantEmail,testimoni:[{email}]})).body);
+    const matched = await nominate(emails.founder, application.email);
+    const missing = await nominate('not-a-member@example.com', 'fixture-peer-other@example.com');
+    for (const j of [matched,missing]) {
+      assert.deepEqual(Object.keys(j).sort(), ['ok','parole']);
+      assert.equal(j.parole.length,1);
+      assert.deepEqual(Object.keys(j.parole[0]).sort(), ['parola','testimone']);
+    }
+    const founderArea = await response('/area',{role:'founder'},200);
+    const id = founderArea.body.match(/data-peer-card="([a-f0-9-]+)"/)?.[1];
+    assert.match(id || '', /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+    assert.ok(founderArea.body.includes(application.nome));
+    absent(founderArea.body,[application.email,matched.parole[0].parola]);
+    const guess = randomUUID(), attempt = {id,action:'flagged'};
+    errorJson(await response(api,{role:'founder'},405),'method');
+    errorJson(await post(api,null,attempt,401),'accesso');
+    assert.equal((await response(page+id,{},303)).headers.location,'/accedi');
+    for (const origin of [null,'https://foreign.example.com']) {
+      errorJson(await response(api,{role:'founder',method:'POST',data:attempt,origin},403),'origin');
+      errorJson(await response(page+id,{role:'founder',method:'POST',origin},403),'origin');
+    }
+    for (const role of ['adult','minor']) {
+      const denied = await response(page+id,{role},404);
+      assert.equal(denied.body,(await response(page+guess,{role},404)).body);
+      absent(denied.body,[application.nome,application.email,matched.parole[0].parola]);
+      errorJson(await post(api,role,attempt,404),'mancante');
+      errorJson(await post(api,role,{id:guess,action:'flagged'},404),'mancante');
+    }
+    errorJson(await post(api,'founder',{id:guess,action:'flagged'},404),'mancante');
+    const own = await response(page+id,{role:'founder'},200);
+    assert.ok(own.body.includes('Parola di conferma'));
+    absent(own.body,[application.email,matched.parole[0].parola]);
+    await post(api,'founder',attempt);
+    assert.ok((await response('/fondatori',{role:'founder'},200)).body.includes('Possibile furto d’identità'));
+    await response(page+id,{role:'founder'},404);
   });
   for (const role of ['adult','minor']) await check(`${role}: directory, hidden contacts and group privacy`,async()=>{
     for (const route of pages) {

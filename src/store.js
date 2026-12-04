@@ -170,6 +170,7 @@ function hydrateMember(row, contacts = [], passkeys = [], tgJoined = false) {
     m.pw = {salt: row.pw_salt, hash: row.pw_hash, iter: row.pw_iter || 100000};
   }
   if (tgJoined) m.tgJoined = true;
+  m.testimone = (row.testimone ?? row.founder) === 1;
   m.trovabileAI = row.ai_search !== 0;  // «Trovabile dagli assistenti AI» (migration 0006; default on)
   return m;
 }
@@ -542,12 +543,11 @@ export async function clearLoginFailures(env, email) {
 }
 
 // ---- Pending sign-up requests ----
-export async function createPending(env, {id, at, v}, ttl = 60 * DAY, nowMs = Date.now()) {
-  const created = at || new Date(nowMs).toISOString();
-  const expires = nowSec(nowMs) + ttl;
-  await env.DB.prepare(
-    'INSERT INTO pending (id, payload, created, expires) VALUES (?, ?, ?, ?)'
-  ).bind(id, JSON.stringify(v), created, expires).run();
+export async function createPending(env, {id, at, v, peerExpires = null, extra = []}, ttl = 60 * DAY, nowMs = Date.now()) {
+  const insert = env.DB.prepare('INSERT INTO pending (id, payload, created, expires, peer_expires) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, JSON.stringify(v), at || new Date(nowMs).toISOString(), nowSec(nowMs) + ttl, peerExpires);
+  if (extra.length) await env.DB.batch([insert, ...extra]);
+  else await insert.run();
 }
 
 export async function getPending(env, id, nowMs = Date.now()) {
@@ -568,9 +568,9 @@ export async function consumePending(env, id, nowMs = Date.now()) {
 
 export async function listPending(env, nowMs = Date.now()) {
   const {results} = await env.DB.prepare(
-    'SELECT id, payload, created FROM pending WHERE expires > ? ORDER BY created ASC'
+    'SELECT id, payload, created, peer_expires FROM pending WHERE expires > ? ORDER BY created ASC'
   ).bind(nowSec(nowMs)).all();
-  return (results || []).map(row => ({id: row.id, at: row.created, v: JSON.parse(row.payload)}));
+  return (results || []).map(row => ({id: row.id, at: row.created, v: JSON.parse(row.payload), ...(row.peer_expires ? {peerExpires: row.peer_expires} : {})}));
 }
 
 // ---- Outbox ----

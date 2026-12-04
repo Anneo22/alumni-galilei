@@ -10,6 +10,8 @@
 // and lets in only an approved member with that same verified email.
 
 import * as F from './fondatori.js';
+import {AGENT_CSS, AGENT_INTRO, AGENT_TITLE, agentCard} from './agente.js';
+import * as peer from './peer.js';
 import * as mailOut from './mail-out.js';
 import * as store from './store.js';
 
@@ -361,9 +363,10 @@ async function clearFail(env, email) {
   await store.clearLoginFailures(env, email);
 }
 
-export async function createMember(env, v) {  // called when the founders approve a request
+export async function createMember(env, v, {newOnly = false} = {}) {
   const email = String(v.email || '').trim().toLowerCase();
   const prev = await store.getMemberByEmail(env, email);
+  if (newOnly && prev) return null;  // peer approval must never change an existing account
   const id = prev ? prev.id : crypto.randomUUID();
   const adult = typeof v.maggiorenne === 'boolean' ? v.maggiorenne : v.ruolo === 'ex';
   const cleanV = {...v, email, maggiorenne: adult};
@@ -658,9 +661,12 @@ svg.warn-ico{display:inline-block;width:1.05em;height:1.05em;flex:none}
 #directory>h2{font:600 1.65rem/1.2 Source,Georgia,serif;margin:0 0 12px}
 .fig .card-help{display:grid;gap:6px;margin-top:6px;padding-top:10px;border-top:1px solid var(--r);min-width:0}.fig .help-mode{font-size:1rem;line-height:1.4}.help-mode .help-caption{margin-right:6px}.fig .help-note{white-space:pre-line;overflow-wrap:anywhere;line-height:1.4}
 .help-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0;list-style:none}.help-chip,.plain-contact{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--r);border-radius:6px;background:var(--p);color:var(--i);font:550 .875rem/1.3 Commissioner,system-ui,sans-serif;overflow-wrap:anywhere}.help-chips li{max-width:100%}button.help-chip{cursor:pointer;text-align:left}button.help-chip:hover,button.help-chip[aria-pressed=true]{border-color:var(--a);background:color-mix(in srgb,var(--a) 10%,var(--c))}.chip-x{font-size:1.2em;line-height:1}
+/* Directory chips («Può aiutare», «Interessi» and the active filter): one look, small, squared, yellow under the pointer or focus; each filters the directory. */
+.fig .help-chip,.flt-tag .help-chip{min-height:0;padding:4px 10px;gap:6px;border-radius:6px;font-size:.875rem;transition:background-color .12s,border-color .12s,color .12s}.fig button.help-chip:is(:hover,:focus-visible),.flt-tag .help-chip:is(:hover,:focus-visible){background:#E3B54A;border-color:#E3B54A;color:#11191E}.fig button.help-chip:focus-visible,.flt-tag .help-chip:focus-visible{outline-offset:2px}.fig button.help-chip[aria-pressed=true],.flt-tag .help-chip{background:#E3B54A;border-color:#11191E;box-shadow:inset 0 0 0 1px #11191E;color:#11191E;font-weight:650}.flt-tag .help-chip:hover{background:#F0CC6E}
+.flt-tag .help-caption{margin-right:2px}@media(prefers-reduced-motion:reduce){.fig .help-chip,.flt-tag .help-chip{transition:none}}
 .flt-tag{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.tag-editor .help-chips:not(:empty){margin-bottom:8px}.tag-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}.tag-editor .hint{margin:6px 0 0}.tag-status{margin:6px 0 0;font:500 .875rem/1.4 Commissioner,system-ui,sans-serif;color:var(--i)}.tag-status:empty{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;margin:0}
 .tag-suggestions{margin:6px 0 0;padding:8px;border:1px solid var(--r);border-radius:8px;background:color-mix(in srgb,var(--a) 5%,var(--c))}.tag-suggestions>div+div{margin-top:12px}.tag-suggestions .tag-heading{margin:0 0 5px;color:var(--q);font:650 .8125rem/1.4 Commissioner,system-ui,sans-serif}.tag-row{display:flex;flex-wrap:wrap;gap:5px 6px}
-.tag-editor .help-chip,.card-interests .help-chip{border-radius:999px}.tag-suggestions .help-chip{gap:5px;padding:5px 8px;min-height:40px}.tag-suggestions .help-chip>span:first-child{color:var(--a);font-weight:700}.tag-suggestions .help-chip:focus-visible{outline-offset:1px}.card-interests .help-chip{min-height:0;padding:4px 10px}
+.tag-editor .help-chip{border-radius:999px}.tag-suggestions .help-chip{gap:5px;padding:5px 8px;min-height:40px}.tag-suggestions .help-chip>span:first-child{color:var(--a);font-weight:700}.tag-suggestions .help-chip:focus-visible{outline-offset:1px}
 .legacy-help{margin:10px 0;padding:10px 12px;border:1px solid var(--r);border-radius:6px}.legacy-help p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}.help-mode-choices{border:0;padding:0;margin:16px 0 0;min-width:0}.help-mode-choices legend{padding:0;font:600 .9375rem Commissioner,system-ui,sans-serif}.help-mode-choices .check{min-height:44px;padding-top:0;margin:0;align-items:center}.help-mode-choices .check input{margin-top:0}#prof .optional{font-weight:400;color:var(--q)}
 .fig .act{margin-top:auto;padding-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.fig .act .b{min-height:42px;font-size:.875rem;padding:0 12px;max-width:100%;overflow-wrap:anywhere}
 .self-cue{display:inline-flex;align-items:center;min-height:36px;font:600 .875rem Commissioner,system-ui,sans-serif;color:var(--a);text-decoration:underline;text-underline-offset:3px}
@@ -740,7 +746,42 @@ input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 html{touch-action:manipulation}
 @media(hover:none),(pointer:coarse){input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:max(1rem,16px)!important}}
 @media(max-width:355px){.name{gap:6px;font-size:1.18rem}.name img{width:28px;height:28px}.tools{gap:0}.tools .icon{min-width:38px;width:38px;height:40px}.avatar-btn{width:42px;height:42px}.avatar{width:36px;height:36px}}
+/* Sections nav in the header, the homepage's: a box marks the section you are in; on phones a second row under the name. */
+.has-seg .mast{display:grid;grid-template-columns:1fr auto 1fr;gap:20px}.has-seg .name{justify-self:start}.has-seg .tools{justify-self:end}
+.seg-row{min-width:0;display:flex;align-items:center}
+.seg{position:relative;display:flex;align-items:center;gap:4px;font:520 .885rem/1 Commissioner,system-ui,sans-serif;isolation:isolate}
+.seg a{white-space:nowrap;padding-inline:14px;min-height:44px;display:grid;place-items:center;text-decoration:none;color:var(--q);border-radius:6px}
+.seg a:hover,.seg a[aria-current=true]{color:var(--i)}
+.seg .hov{position:absolute;z-index:-2;top:3px;left:0;height:38px;border-radius:6px;background:color-mix(in srgb,var(--i) 6%,transparent);pointer-events:none;opacity:0;transition:transform .35s cubic-bezier(.19,1,.22,1),width .35s cubic-bezier(.19,1,.22,1),opacity .15s}
+.seg.hov-fresh .hov{transition:opacity .15s}
+.seg .pill{position:absolute;z-index:-1;top:3px;left:0;height:38px;border:1px solid var(--r);border-radius:6px;background:var(--c);pointer-events:none;opacity:0;transition:transform .5s cubic-bezier(.19,1,.22,1),width .5s cubic-bezier(.19,1,.22,1),opacity .2s}
+.seg.no-anim .pill{transition:opacity .2s}
+@media(prefers-reduced-motion:reduce){.seg .pill,.seg .hov{transition:none}}
+@media(max-width:900px){.has-seg .mast{grid-template-columns:1fr auto;grid-template-rows:56px auto;height:auto;column-gap:4px;row-gap:0;padding-bottom:4px}.has-seg .seg-row{grid-column:1/-1;grid-row:2}.seg{width:max-content;max-width:calc(100% + 9px);margin-left:-9px;gap:0;font-size:.84rem;overflow-x:auto;scrollbar-width:none}.seg::-webkit-scrollbar{display:none}.seg a{padding-inline:9px;min-height:40px}.seg .pill,.seg .hov{top:1px;height:38px}html:has(.has-seg) [id]{scroll-margin-top:112px}.has-seg~main .part>header{top:116px}}
+@media(max-width:620px){.has-seg .mast{grid-template-rows:48px auto;padding-bottom:2px}.seg{font-size:.8125rem}.seg a{padding-inline:8px;min-height:32px}.seg .pill,.seg .hov{top:2px;height:28px}html:has(.has-seg) [id]{scroll-margin-top:92px}}
+@media(max-width:400px){.seg{font-size:.78rem}.seg a{padding-inline:6px}}@media(max-width:340px){.seg a{padding-inline:5px}}
+/* «Per il tuo agente» (src/agente.js) */
+${AGENT_CSS}
+.agent-door{margin-top:56px;padding-top:40px;border-top:1px solid var(--r)}.agent-door h2{margin-bottom:10px}.agent-door>p{margin-bottom:18px}
 ${MORPH}`;
+
+const SEGJS = `{const nav=document.querySelector('.shell .seg');if(nav){const links=[...nav.querySelectorAll('a')],pill=nav.querySelector('.pill'),hov=nav.querySelector('.hov'),reduce=matchMedia('(prefers-reduced-motion: reduce)'),fine=matchMedia('(hover: hover) and (pointer: fine)');
+const local=links.filter(a=>a.getAttribute('href').startsWith('#')&&document.getElementById(a.hash.slice(1))),ids=local.map(a=>a.hash.slice(1));let current=null,lock=false;
+const box=(a,animate)=>{if(!a){pill.style.opacity=0;return}const fresh=pill.style.opacity!=='1'||!animate;if(fresh)nav.classList.add('no-anim');pill.style.width=a.offsetWidth+'px';pill.style.transform='translateX('+a.offsetLeft+'px)';if(fresh){void pill.offsetWidth;nav.classList.remove('no-anim')}pill.style.opacity=1;if(nav.scrollWidth>nav.clientWidth&&(a.offsetLeft<nav.scrollLeft||a.offsetLeft+a.offsetWidth>nav.scrollLeft+nav.clientWidth))nav.scrollLeft=a.offsetLeft-8};
+const place=(id,animate)=>{current=id;const a=id&&local.find(x=>x.hash==='#'+id);links.forEach(x=>x.setAttribute('aria-current',x===a?'true':'false'));box(a,animate)};
+const spy=()=>{if(lock||!ids.length)return;const y=innerHeight*.35;let id=null;for(const s of ids)if(document.getElementById(s).getBoundingClientRect().top<=y)id=s;if(scrollY>0&&innerHeight+scrollY>=document.documentElement.scrollHeight-2)id=ids[ids.length-1];if(id!==current)place(id,true)};
+links.forEach(a=>a.addEventListener('pointerenter',()=>{if(!fine.matches)return;const fresh=hov.style.opacity!=='1';if(fresh)nav.classList.add('hov-fresh');hov.style.width=a.offsetWidth+'px';hov.style.transform='translateX('+a.offsetLeft+'px)';if(fresh){void hov.offsetWidth;nav.classList.remove('hov-fresh')}hov.style.opacity=a.getAttribute('aria-current')==='true'?0:1}));
+nav.addEventListener('pointerleave',()=>{hov.style.opacity=0});
+nav.addEventListener('click',e=>{const a=e.target.closest('a');if(!a||!local.includes(a))return;const id=a.hash.slice(1),el=document.getElementById(id);e.preventDefault();hov.style.opacity=0;lock=true;place(id,true);setTimeout(()=>el.scrollIntoView({behavior:reduce.matches?'auto':'smooth',block:'start'}),reduce.matches?0:240);setTimeout(()=>{lock=false;spy()},1400)});
+addEventListener('scroll',spy,{passive:true});addEventListener('resize',()=>box(links.find(x=>x.getAttribute('aria-current')==='true'),false));spy()}}`;
+
+// The header's sections, the same on every signed-in page: anchors on /area, links to /area from the others.
+// Minors see only what they may open: no Directory and no Collabora.
+export function areaSections(me, env, onArea = false) {
+  const adult = isAdult(me), community = Boolean(env.WHATSAPP_URL) || (adult && Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID));
+  const items = [adult && ['directory', 'Directory'], community && ['community', 'Community'], adult && ['collabora', 'Collabora'], ['agente', 'Per il tuo agente']].filter(Boolean);
+  return `<div class="seg-row"><nav class="seg" aria-label="Sezioni dell’area riservata"><span class="hov" aria-hidden="true"></span><span class="pill" aria-hidden="true"></span>${items.map(([id, label]) => `<a href="${onArea ? '' : '/area'}#${id}">${label}</a>`).join('')}</nav></div>`;
+}
 
 const RUN = `const bar=document.getElementById('progress');if(bar){const u=()=>{const a=document.documentElement.scrollHeight-innerHeight;bar.style.transform='scaleX('+(a>0?Math.min(1,Math.max(0,scrollY/a)):0)+')'};addEventListener('scroll',u,{passive:true});new ResizeObserver(u).observe(document.body);u()}
 const post=(u,d)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||r.status),{j,status:r.status});return j});
@@ -774,7 +815,7 @@ seat.g.classList.add('taken');seat.fill.animate([{opacity:0},{opacity:1}],{durat
 const CHIJS = `{const svg=document.getElementById('net-chi');if(svg)drawNet(svg,${jsJson(NETS.chi)})}`;
 
 // The site's footer, the same as the homepage's and the legal pages': one line about the association and the legal links.
-export const FOOTER = `<footer class="foot"><div class="frame foot-in"><div><p class="foot-brand"><img src="/mark.svg" alt="" width="36" height="36"><span>Alumni Galilei · Potenza</span></p><p class="foot-line">Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo.</p></div><nav class="legal" aria-label="Informazioni legali"><a href="/privacy">Privacy</a><a href="/cookie">Cookie</a><a href="/regole">Regolamento</a><a href="/segnalazioni">Segnalazioni</a><a href="mailto:info@alumnigalileipz.org">Contatti</a><a href="https://www.instagram.com/alumnigalileipz/" rel="noopener"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17.3" cy="6.7" r="1.15" fill="currentColor"/></svg>Instagram</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><path d="m8.5 7-5 5 5 5m7-10 5 5-5 5m-2-12.5-3 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Codice aperto</a></nav></div></footer>`;
+export const FOOTER = `<footer class="foot"><div class="frame foot-in"><div><p class="foot-brand"><img src="/mark.svg" alt="" width="36" height="36"><span>Alumni Galilei · Potenza</span></p><p class="foot-line">Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo.</p></div><nav class="legal" aria-label="Informazioni legali"><a href="/privacy">Privacy</a><a href="/cookie">Cookie</a><a href="/regole">Regolamento</a><a href="/segnalazioni">Segnalazioni</a><a href="mailto:info@alumnigalileipz.org">Contatti</a><a href="/#agente">Per il tuo agente</a><a href="https://www.instagram.com/alumnigalileipz/" rel="noopener"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17.3" cy="6.7" r="1.15" fill="currentColor"/></svg>Instagram</a><a href="https://github.com/Anneo22/alumni-galilei" rel="noopener" title="Il codice del sito è pubblico, licenza Apache 2.0"><svg class="ig" viewBox="0 0 24 24" aria-hidden="true"><path d="m8.5 7-5 5 5 5m7-10 5 5-5 5m-2-12.5-3 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Codice aperto</a></nav></div></footer>`;
 const SEARCH_DIALOG = `<dialog class="search" id="search" aria-label="Cerca nell’area riservata"><div class="search-head"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.25"/><path d="m15.2 15.2 5.3 5.3"/></svg><input id="q" type="search" aria-label="Cerca nell’area riservata" placeholder="Cerca nell’area riservata" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list"><button class="icon" id="close-search" type="button" aria-label="Chiudi la ricerca"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="results" id="results" role="listbox" aria-label="Risultati"></div><p id="search-note" aria-live="polite" class="sr-only"></p></dialog>`;
 
 function searchScript(items, adult) {
@@ -834,6 +875,7 @@ function areaSearchItems(me, env, cards = []) {
   } else {
     items.push({t: 'Profilo', d: 'Profilo · I tuoi dati d’iscrizione e lo stato del profilo.', q: 'profilo dati iscrizione minorenne', h: '/area/profilo#profilo'});
   }
+  items.push({t: 'Per il tuo agente', d: 'Area · Usa Alumni Galilei da Claude, ChatGPT o un altro assistente AI: prompt e indirizzo MCP.', q: 'agente assistente ai intelligenza artificiale claude chatgpt mcp prompt connettore collega', h: '/area#agente'});
   items.push(
     {t: 'Password', d: 'Impostazioni · Aggiungi o aggiorna la password per accedere all’area riservata.', q: 'password accesso credenziali cambia imposta impostazioni', h: '/area/impostazioni#password'},
     {t: 'Passkey e chiavi d’accesso', d: 'Impostazioni · Gestisci le chiavi d’accesso (passkey) registrate sull’account.', q: 'passkey chiave chiavi accesso impronta viso biometrico rimuovi impostazioni', h: '/area/impostazioni#passkey'},
@@ -886,13 +928,13 @@ for(const el of targets){const b=document.createElement('button');b.type='button
 
 const cspHash = async s => `'sha256-${btoa(String.fromCharCode(...(await sha256(enc.encode(s)))))}'`;
 
-export async function shell(title, body, {script = '', wide = false, door = false, head = '', home = '/', nets = '', status = 200, google = false, referrer = 'strict-origin-when-cross-origin', headers = {}, search = null} = {}) {
+export async function shell(title, body, {script = '', wide = false, door = false, head = '', home = '/', nets = '', status = 200, google = false, referrer = 'strict-origin-when-cross-origin', headers = {}, search = null, agent = false} = {}) {
   const logo = (w) => `<a class="name" id="ag-logo" href="${home}" aria-label="Alumni Galilei"><img class="vt-mark" src="/mark.svg" alt="" width="${w}" height="${w}"><span class="vt-name">Alumni <i>Galilei</i></span></a>`;
-  const top = door ? `<header class="door">${logo(56)}</header>` : `<header class="shell"><div class="frame mast">${logo(40)}${body.nav ? `<nav class="tools" aria-label="Area riservata">${body.nav}</nav>` : ''}</div><span id="progress" aria-hidden="true"></span></header>`;
+  const top = door ? `<header class="door">${logo(56)}</header>` : `<header class="shell${body.seg ? ' has-seg' : ''}"><div class="frame mast">${logo(40)}${body.seg || ''}${body.nav ? `<nav class="tools" aria-label="Area riservata">${body.nav}</nav>` : ''}</div><span id="progress" aria-hidden="true"></span></header>`;
   const headJs = `try{const t=localStorage.getItem('alumni-theme');if(t==='light'||t==='dark'){document.documentElement.dataset.theme=t;document.documentElement.dataset.themeChoice=t}}catch{}\n${TURN}`;
   const searchJs = search ? searchScript(search.items, search.adult) : '';
   if (google) head = head.replace('<script src="https://accounts.google.com/gsi/client" async></script>', '');
-  const bodyJs = `${RUN}\n${searchJs}\n${nets ? NETJS + nets : ''}\n${script}\n${google ? GOOGLE_LOAD : ''}`;
+  const bodyJs = `${RUN}\n${body.seg ? SEGJS : ''}\n${searchJs}\n${nets ? NETJS + nets : ''}\n${script}\n${google ? GOOGLE_LOAD : ''}`;
   const hashes = `${await cspHash(headJs)} ${await cspHash(bodyJs)}`;
   const csp = google
     ? `default-src 'self'; script-src 'self' ${hashes} https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; font-src 'self'; connect-src 'self' https://accounts.google.com/gsi/; form-action 'self'; frame-src https://accounts.google.com/gsi/; frame-ancestors 'none'; base-uri 'self'; object-src 'none'`
@@ -905,8 +947,8 @@ export async function shell(title, body, {script = '', wide = false, door = fals
 <link rel="preload" href="/fonts/wm-ebg.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/wm-ebgi.woff2" as="font" type="font/woff2" crossorigin><link rel="expect" href="#ag-logo" blocking="render">${head}
 <script>${headJs}</script>
 <style>${CSS}</style></head>
-<body>${top}<main class="${wide || !door ? 'frame wide' : 'narrow'}">${body.main}</main>${FOOTER}${search ? SEARCH_DIALOG : ''}
-<script>${bodyJs}</script></body></html>`, {status, headers: h});
+<body>${top}<main class="${wide || !door ? 'frame wide' : 'narrow'}">${body.main}</main>${agent ? FOOTER.replace('href="/#agente"', 'href="#agente"') : FOOTER}${search ? SEARCH_DIALOG : ''}
+<script>${bodyJs}</script>${agent ? '<script src="/agente.js" defer></script>' : ''}</body></html>`, {status, headers: h});
 }
 const rateOk = async (r, lim) => !lim || (await lim.limit({key: r.headers.get('CF-Connecting-IP') || 'local'})).success;
 const tooMany = (opts = {}) => shell('Troppi tentativi', {main: '<h1>Troppi tentativi</h1><p>Hai fatto troppe richieste: riprova tra un minuto.</p>'}, {door: true, status: 429, ...opts});
@@ -926,7 +968,7 @@ if(a.length<10){s2.textContent='Almeno 10 caratteri.';return}if(a!==b){s2.textCo
 try{await post('/api/chiave/password',{t,pw:a});location.href='/area'}catch(x){s2.textContent=x.message==='scaduto'?'Questo link è scaduto o è già stato usato. Scrivici e te ne mandiamo un altro.':'Non è andata. Riprova.'}}`, door: true, referrer: 'no-referrer'});
 }
 
-export function founderConfirmPage({title, summary, extraForm = '', buttonLabel, needReauthNote = '', info, env}) {
+export function founderConfirmPage({title, summary, extraForm = '', buttonLabel, needReauthNote = '', info, env, back = '<a href="/fondatori">Torna alla Dashboard fondatori</a>', status = 200, referrer = 'no-referrer'}) {
   const {me, ses} = info;
   const fresh = hasFreshReauth(ses);
   const hasPasskey = Array.isArray(me.keys) && me.keys.length > 0;
@@ -940,8 +982,8 @@ if(pkBtn){pkBtn.onclick=async()=>{stRa.textContent='';if(!window.PublicKeyCreden
 try{const o=await post('/api/area/riautentica-sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
 await post('/api/area/riautentica',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature)});stRa.textContent='Identità confermata per 5 minuti.'}catch{stRa.textContent='Conferma non riuscita. Riprova.'}pkBtn.removeAttribute('aria-busy')}}
 ${hasGoogle ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('fc-ra-g');if(!el)return;google.accounts.id.initialize({client_id:${jsJson(env.GOOGLE_CLIENT_ID)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});stRa.textContent='Identità confermata per 5 minuti.'}catch{stRa.textContent='Account Google non corrispondente. Usa l’email con cui sei iscritto.'}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline';google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'large',text:'signin_with',shape:'rectangular',locale:'it'})};` : ''}`;
-  return shell(title, {main: `<h1>${esc(title)}</h1><div class="box"><p style="color:var(--i)">${summary}</p><form method="post">${extraForm}${reauthBlock}<button class="b wide" style="margin-top:18px" type="submit">${esc(buttonLabel)}</button></form></div><p style="text-align:center;margin-top:16px"><a href="/fondatori">Torna alla Dashboard fondatori</a></p>`},
-    {door: true, referrer: 'no-referrer', head: !fresh && hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', google: !fresh && hasGoogle, script});
+  return shell(title, {main: `<h1>${esc(title)}</h1><div class="box"><p style="color:var(--i)">${summary}</p><form method="post">${extraForm}${reauthBlock}<button class="b wide" style="margin-top:18px" type="submit">${esc(buttonLabel)}</button></form></div><p style="text-align:center;margin-top:16px">${back}</p>`},
+    {door: true, referrer, status, head: !fresh && hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', google: !fresh && hasGoogle, script});
 }
 
 function loginPage(googleId, next = '/area') {
@@ -949,7 +991,8 @@ function loginPage(googleId, next = '/area') {
   const google = googleId ? `<div id="gbtn" class="gbtn"></div><p class="st" id="st3" role="status"></p>` : '';
   return shell('Accedi', {main: `<h1>Accedi</h1><div class="box"><button class="b wide" id="go">Accedi con la chiave d’accesso</button><p class="st" id="st" role="status"></p>${google}
 <p class="or"><span>oppure con email e password</span></p><form id="pw"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required><label for="pp">Password</label><input id="pp" type="password" autocomplete="current-password" required><button class="b ghost wide" style="margin-top:16px">Accedi con la password</button><p class="st" id="st2" role="status"></p></form></div>
-<details class="help"><summary>Password dimenticata o telefono nuovo?</summary><form id="aiuto"><p>Scrivi l’email con cui ti sei iscritto: avvisiamo i fondatori, che ti mandano un nuovo link d’accesso.</p><label for="ae">Email</label><input id="ae" type="email" autocomplete="email" required><button class="b ghost" style="margin-top:14px">Chiedi un nuovo link</button><p class="st" id="st4" role="status"></p></form></details>`},
+<details class="help"><summary>Password dimenticata o telefono nuovo?</summary><form id="aiuto"><p>Scrivi l’email con cui ti sei iscritto: avvisiamo i fondatori, che ti mandano un nuovo link d’accesso.</p><label for="ae">Email</label><input id="ae" type="email" autocomplete="email" required><button class="b ghost" style="margin-top:14px">Chiedi un nuovo link</button><p class="st" id="st4" role="status"></p></form></details>
+<section class="agent-door" id="agente" aria-labelledby="agente-h"><h2 id="agente-h">${AGENT_TITLE}</h2><p>${AGENT_INTRO}</p>${agentCard()}</section>`},
     {script: `const NEXT=${jsJson(dest)},st=document.getElementById('st'),go=document.getElementById('go');
 go.onclick=async()=>{st.textContent='';if(!window.PublicKeyCredential){st.textContent=${jsJson(NOKEY)};return}go.setAttribute('aria-busy','true');
 try{const o=await post('/api/chiave/sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
@@ -960,7 +1003,7 @@ try{await post('/api/chiave/entra-password',{email:document.getElementById('em')
 document.getElementById('aiuto').onsubmit=async e=>{e.preventDefault();const s4=document.getElementById('st4'),b=e.target.querySelector('button');b.setAttribute('aria-busy','true');
 try{await post('/api/chiave/aiuto',{email:document.getElementById('ae').value.trim()});s4.textContent='Fatto. Se l’email è di un iscritto, ti arriva un nuovo link appena uno dei fondatori lo vede.';b.disabled=true}catch(x){s4.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Non è partita. Riprova.'}b.removeAttribute('aria-busy')};
 ${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('gbtn');google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{const s3=document.getElementById('st3');s3.textContent='';try{await post('/api/chiave/google',{credential:r.credential});location.href=NEXT}catch(x){s3.textContent='Questo account Google non corrisponde a nessun iscritto. Usa l’email con cui ti sei iscritto.'}}});
-google.accounts.id.renderButton(el,{type:'standard',theme:(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',size:'large',text:'signin_with',shape:'rectangular',logo_alignment:'center',width:Math.min(400,Math.round(el.clientWidth)),locale:'it'})};` : ''}`, head: googleId ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', door: true, google: Boolean(googleId)});
+google.accounts.id.renderButton(el,{type:'standard',theme:(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',size:'large',text:'signin_with',shape:'rectangular',logo_alignment:'center',width:Math.min(400,Math.round(el.clientWidth)),locale:'it'})};` : ''}`, head: googleId ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', door: true, google: Boolean(googleId), agent: true});
 }
 
 function cardContacts(c) {
@@ -1014,17 +1057,20 @@ function cardSearchText(c) {
   return [c.n, cardMeta(c), ...(c.tags || []), c.aiu, ...(c.interessi || [])].filter(Boolean).join(' ');
 }
 
-function cardHelp(c) {
-  const tags = c.tags?.length ? `<div class="help-chips" role="group" aria-label="Tag per filtrare la directory">${c.tags.map(t => `<button type="button" class="help-chip" data-tag="${esc(store.helpTagKey(t))}" aria-pressed="false" aria-label="Filtra per ${esc(t)}">${esc(t)}</button>`).join('')}</div>` : '';
+// Every chip on a card is a filter button: «Può aiutare» tags carry data-tag, interests data-int (both keyed like helpTagKey).
+export const chipButton = (kind, t) => `<button type="button" class="help-chip" data-${kind}="${esc(store.helpTagKey(t))}" aria-pressed="false" title="${kind === 'tag' ? 'Mostra chi può aiutare su' : 'Mostra chi è interessato a'} ${esc(t)}">${esc(t)}</button>`;
+
+export function cardHelp(c) {
+  const tags = c.tags?.length ? `<div class="help-chips" role="group" aria-label="Può aiutare: tocca un tag per filtrare la directory">${c.tags.map(t => chipButton('tag', t)).join('')}</div>` : '';
   const note = c.aiu ? `<p class="help-note">${esc(c.aiu)}</p>` : '';
   return tags || note ? `<div class="card-help"><span class="help-caption">Può aiutare</span>${tags}${note}</div>` : '';
 }
 
-function cardInterests(c) {
-  return c.interessi?.length ? `<div class="card-help card-interests"><span class="help-caption">Interessi</span><div class="help-chips">${c.interessi.map(t => `<span class="help-chip">${esc(t)}</span>`).join('')}</div></div>` : '';
+export function cardInterests(c) {
+  return c.interessi?.length ? `<div class="card-help card-interests"><span class="help-caption">Interessi</span><div class="help-chips" role="group" aria-label="Interessi: tocca un interesse per filtrare la directory">${c.interessi.map(t => chipButton('int', t)).join('')}</div></div>` : '';
 }
 
-function areaPage(me, cards, env) {
+function areaPage(me, cards, env, confirmations = []) {
   const wa = env.WHATSAPP_URL || '', hasTg = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
   const adult = isAdult(me), v = me.v, showTg = adult && hasTg;
   const years = [...new Set(cards.filter(({c}) => c.r !== 'st' && c.a).map(({c}) => String(c.a)))].sort((a, b) => Number(b) - Number(a));
@@ -1036,7 +1082,7 @@ function areaPage(me, cards, env) {
     <div><label for="f-anno">Anno di diploma</label><select id="f-anno"><option value="">Tutti</option>${years.map(y => `<option value="${esc(y)}">${esc(y)}</option>`).join('')}</select></div>
     <div><label for="f-sez">Sezione</label><select id="f-sez"><option value="">Tutte</option>${sections.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div>
     <div><label for="f-cit">Città</label><select id="f-cit"><option value="">Tutte</option>${cities.map(ci => `<option value="${esc(ci)}">${esc(ci)}</option>`).join('')}</select></div>
-  </div><div class="flt-tag" id="f-tag" hidden><span class="help-caption">Tag selezionato</span><button type="button" class="help-chip" id="f-tag-clear"><span id="f-tag-text"></span><span class="chip-x" aria-hidden="true">×</span></button></div><div class="flt-foot"><p class="flt-count" id="f-count" aria-live="polite">${cards.length === 1 ? '1 scheda visibile' : `${cards.length} schede visibili`}</p><button type="button" class="b ghost sm" id="f-reset" hidden>Azzera filtri</button></div></div>` : '';
+  </div><div class="flt-tag" id="f-tag" hidden><span class="help-caption" id="f-tag-kind">Può aiutare</span><button type="button" class="help-chip" id="f-tag-clear"><span id="f-tag-text"></span><span class="chip-x" aria-hidden="true">×</span></button></div><div class="flt-foot"><p class="flt-count" id="f-count" aria-live="polite">${cards.length === 1 ? '1 scheda visibile' : `${cards.length} schede visibili`}</p><button type="button" class="b ghost sm" id="f-reset" hidden>Azzera filtri</button></div></div>` : '';
 
   const dirHeading = '<h2>Directory iscritti</h2>';
   const figs = cards.length ? `<section id="directory">${dirHeading}${filterBar}<ul class="grid" id="dir-grid">${cards.map(({id, c}) => {
@@ -1049,54 +1095,69 @@ function areaPage(me, cards, env) {
     : `<section id="directory">${dirHeading}<p class="empty">Nessuno ha ancora reso visibile la propria scheda. Puoi attivare la tua da <a href="/area/profilo">Profilo</a>.</p></section>`;
 
   const hello = text => `<section class="hello"><div><h1>Ciao ${esc(first(v.nome))}</h1>${text}</div><svg class="net" id="net-you" viewBox="0 0 360 170" aria-hidden="true">${STARS.you}</svg></section>`;
+  // WhatsApp asks the admins to approve each new member: founders match the name with the site's list.
+  const waAsk = 'Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: un fondatore approva la richiesta.';
   const commText = adult
     ? (wa && showTg
-      ? `WhatsApp è aperto dai 14 anni. Per il gruppo Telegram, riservato ai maggiorenni, puoi chiedere un invito personale. Non serve mostrare recapiti sulla scheda.`
+      ? `WhatsApp è aperto dai 14 anni. ${waAsk} Per il gruppo Telegram, riservato ai maggiorenni, puoi chiedere un invito personale. Non serve mostrare recapiti sulla scheda.`
       : wa
-        ? `La community WhatsApp è aperta a tutta la rete dai 14 anni. Puoi partecipare senza mostrare recapiti sulla scheda.`
+        ? `La community WhatsApp è aperta a tutta la rete dai 14 anni. ${waAsk} Puoi partecipare senza mostrare recapiti sulla scheda.`
         : `Il gruppo Telegram è riservato ai maggiorenni: puoi ottenere qui il tuo invito personale. Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare.`)
-    : `La community WhatsApp della rete è aperta a tutti gli iscritti dai 14 anni. Nel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono; prima di entrare leggi il <a href="/regole">regolamento</a>.`;
+    : `La community WhatsApp della rete è aperta a tutti gli iscritti dai 14 anni. ${waAsk} Nel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono; prima di entrare leggi il <a href="/regole">regolamento</a>.`;
   const commBody = adult
-    ? `<div class="comm-acts" id="comm-acts">${wa ? `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">${WA_ICO}<span>Entra nella community WhatsApp</span></a>` : ''}${showTg ? `<button type="button" class="b comm-tg" id="tg-btn">${TG_ICO}<span>Ottieni il tuo invito Telegram</span></button>` : ''}</div>${showTg ? `<div class="tg-out" id="tg-out" aria-live="polite" hidden><div class="tg-acts"><a class="b" id="tg-link" href="https://t.me/" rel="noopener noreferrer" target="_blank">${TG_ICO}<span>Apri Telegram</span></a><button type="button" class="b ghost" id="tg-copy">Copia</button></div><code class="tg-url" id="tg-url" tabindex="0"></code><p class="st" id="st-tg-copy" role="status"></p><p class="hint">Il link vale 24 ore e per una sola persona: non inoltrarlo.</p></div><p class="st" id="st-tg" role="status"></p>` : ''}`
-    : `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">${WA_ICO}<span>Entra nella community WhatsApp</span></a>`;
+    ? `<div class="comm-acts" id="comm-acts">${wa ? `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">${WA_ICO}<span>Chiedi di entrare su WhatsApp</span></a>` : ''}${showTg ? `<button type="button" class="b comm-tg" id="tg-btn">${TG_ICO}<span>Ottieni il tuo invito Telegram</span></button>` : ''}</div>${showTg ? `<div class="tg-out" id="tg-out" aria-live="polite" hidden><div class="tg-acts"><a class="b" id="tg-link" href="https://t.me/" rel="noopener noreferrer" target="_blank">${TG_ICO}<span>Apri Telegram</span></a><button type="button" class="b ghost" id="tg-copy">Copia</button></div><code class="tg-url" id="tg-url" tabindex="0"></code><p class="st" id="st-tg-copy" role="status"></p><p class="hint">Il link vale 24 ore e per una sola persona: non inoltrarlo.</p></div><p class="st" id="st-tg" role="status"></p>` : ''}`
+    : `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">${WA_ICO}<span>Chiedi di entrare su WhatsApp</span></a>`;
   const commSection = (wa || showTg) ? `<section class="part" id="community"><header><h2>Community</h2><p>Lo spazio condiviso della rete.</p></header><div><div class="box"><p>${commText}</p>${commBody}</div></div></section>` : '';
 
+  const agentSection = `<section class="part" id="agente"><header><h2>${AGENT_TITLE}</h2><p>${AGENT_INTRO}</p></header><div>${agentCard({extra: adult ? '<a href="/area/impostazioni#assistenti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13.5a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.6 1.6M14 10.5a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.6-1.6"/></svg><span>Assistenti collegati</span></a>' : ''})}</div></section>`;
+
   const main = adult ? `${HATCH}${hello(`<p>Scopri gli iscritti maggiorenni che hanno scelto di condividere la propria scheda e scrivi direttamente a chi ha reso disponibile un recapito.${!me.visibile ? ' La tua scheda è nascosta: puoi gestirla da <a href="/area/profilo">Profilo</a>.' : ''}</p>`)}
-${figs}${commSection}
-<section class="part" id="collabora"><header><h2>Collabora</h2><p>Stiamo formando il gruppo che guiderà l’associazione. Puoi candidarti, o dirci in che altro modo ti piacerebbe dare una mano.</p></header><div><form class="box" id="col"><label for="c-come" style="margin-top:0">Come vorresti contribuire</label><textarea id="c-come" maxlength="1500" rows="3"></textarea><label class="check" style="margin-top:12px"><input type="checkbox" id="c-board"><span>Mi candido per partecipare al gruppo che guiderà l’associazione</span></label><button class="b" style="margin-top:18px">Invia</button><p class="st" id="st-col" role="status"></p></form></div></section>`
-    : `${hello(`<p>Qui trovi notizie, inviti alle iniziative e l’accesso alla community ${WA_TAG}. Finché sei minorenne non compari nella directory e non vedi le schede degli altri iscritti.</p><p class="empty">Ancora nessuna iniziativa in programma. Ti avvisiamo noi.</p>`)}${commSection}`;
+${peer.cards(confirmations, esc)}${figs}${commSection}
+<section class="part" id="collabora"><header><h2>Collabora</h2><p>Stiamo formando il gruppo che guiderà l’associazione. Puoi candidarti, o dirci in che altro modo ti piacerebbe dare una mano.</p></header><div><form class="box" id="col"><label for="c-come" style="margin-top:0">Come vorresti contribuire</label><textarea id="c-come" maxlength="1500" rows="3"></textarea><label class="check" style="margin-top:12px"><input type="checkbox" id="c-board"><span>Mi candido per partecipare al gruppo che guiderà l’associazione</span></label><button class="b" style="margin-top:18px">Invia</button><p class="st" id="st-col" role="status"></p></form></div></section>${agentSection}`
+    : `${hello(`<p>Qui trovi notizie, inviti alle iniziative e l’accesso alla community ${WA_TAG}. Finché sei minorenne non compari nella directory e non vedi le schede degli altri iscritti.</p><p class="empty">Ancora nessuna iniziativa in programma. Ti avvisiamo noi.</p>`)}${commSection}${agentSection}`;
 
   const adultScript = `
 const norm=s=>String(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[’‘]/g,"'").toLowerCase().trim();
 const grid=document.getElementById('dir-grid');
 if(grid){
   const items=[...grid.children],q=document.getElementById('f-q'),fa=document.getElementById('f-anno'),fs=document.getElementById('f-sez'),fc=document.getElementById('f-cit'),rst=document.getElementById('f-reset'),cnt=document.getElementById('f-count'),emp=document.getElementById('f-empty'),er=document.getElementById('f-empty-reset');
-  const tagFilter=document.getElementById('f-tag'),tagClear=document.getElementById('f-tag-clear'),tagText=document.getElementById('f-tag-text');
-  const chips=items.map(li=>[li,[...li.querySelectorAll('button[data-tag]')]]);
-  let tag='';
+  const tagFilter=document.getElementById('f-tag'),tagClear=document.getElementById('f-tag-clear'),tagText=document.getElementById('f-tag-text'),tagKind=document.getElementById('f-tag-kind');
+  // A chip filter: {kind:'tag'|'int', key, label}. «Può aiutare» and «Interessi» share it; the URL hash keeps it (#aiuta=… or #interesse=…).
+  const KIND={tag:['Può aiutare','aiuta'],int:['Interessi','interesse']};
+  const chips=items.map(li=>[li,[...li.querySelectorAll('button[data-tag],button[data-int]')]]);
+  const keyOf=b=>b.dataset.tag!=null?['tag',b.dataset.tag]:['int',b.dataset.int];
+  let pick=null;
+  const hit=b=>{if(!pick)return false;const[k,v]=keyOf(b);return k===pick.kind&&v===pick.key};
   const apply=()=>{
     const qv=norm(q.value),av=fa.value,sv=fs.value,cv=norm(fc.value);
-    const active=Boolean(qv||av||sv||cv||tag);
+    const active=Boolean(qv||av||sv||cv||pick);
     let shown=0;
     for(const [li,buttons] of chips){
-      const ok=(!av||li.dataset.anno===av)&&(!sv||li.dataset.sez===sv)&&(!cv||norm(li.dataset.cit)===cv)&&(!qv||norm(li.dataset.q).includes(qv))&&(!tag||buttons.some(b=>b.dataset.tag===tag));
-      for(const b of buttons)b.setAttribute('aria-pressed',String(Boolean(tag&&b.dataset.tag===tag)));
+      const ok=(!av||li.dataset.anno===av)&&(!sv||li.dataset.sez===sv)&&(!cv||norm(li.dataset.cit)===cv)&&(!qv||norm(li.dataset.q).includes(qv))&&(!pick||buttons.some(hit));
+      for(const b of buttons)b.setAttribute('aria-pressed',String(hit(b)));
       li.hidden=!ok;if(ok)shown++;
     }
-    tagFilter.hidden=!tag;
+    tagFilter.hidden=!pick;
+    if(pick){tagKind.textContent=KIND[pick.kind][0];tagText.textContent=pick.label;tagClear.setAttribute('aria-label','Rimuovi il filtro '+KIND[pick.kind][0]+': '+pick.label)}
     rst.hidden=!active;
     emp.hidden=shown>0;
     cnt.textContent=shown===1?'1 scheda visibile':shown+' schede visibili';
   };
-  const clear=()=>{q.value='';fa.value='';fs.value='';fc.value='';tag='';apply()};
+  const writeHash=()=>{const h=pick?'#'+KIND[pick.kind][1]+'='+encodeURIComponent(pick.key):'';if(location.hash!==h)history.replaceState(null,'',h||location.pathname+location.search)};
+  const setPick=p=>{pick=p;apply();writeHash()};
+  const clear=()=>{q.value='';fa.value='';fs.value='';fc.value='';setPick(null)};
   q.addEventListener('input',apply);fa.addEventListener('change',apply);fs.addEventListener('change',apply);fc.addEventListener('change',apply);
   rst.addEventListener('click',()=>{clear();q.focus()});if(er)er.addEventListener('click',()=>{clear();q.focus()});
-  tagClear.addEventListener('click',()=>{tag='';apply();q.focus()});
+  tagClear.addEventListener('click',()=>{setPick(null);q.focus()});
   grid.addEventListener('click',e=>{
-    const chip=e.target.closest('button[data-tag]');
-    if(chip){tag=tag===chip.dataset.tag?'':chip.dataset.tag;tagText.textContent=chip.textContent;tagClear.setAttribute('aria-label','Rimuovi filtro '+chip.textContent);apply();return}
+    const chip=e.target.closest('button[data-tag],button[data-int]');
+    if(chip){const[kind,key]=keyOf(chip);setPick(hit(chip)?null:{kind,key,label:chip.textContent});return}
     const self=e.target.closest('.fig-me');if(!self||e.target.closest('a,button'))return;location.href=self.dataset.self;
   });
+  const fromHash=()=>{const m=/^#(aiuta|interesse)=(.+)$/.exec(location.hash);if(!m)return;const kind=m[1]==='aiuta'?'tag':'int';let key='';try{key=decodeURIComponent(m[2])}catch{return}
+    const b=[...grid.querySelectorAll(kind==='tag'?'button[data-tag]':'button[data-int]')].find(x=>keyOf(x)[1]===key);
+    if(!b)return;pick={kind,key,label:b.textContent};apply();document.getElementById('directory').scrollIntoView({block:'start'})};
+  fromHash();addEventListener('hashchange',fromHash);
 }
 document.getElementById('col').onsubmit=async e=>{e.preventDefault();const st=document.getElementById('st-col');try{await post('/api/area/collabora',{board:document.getElementById('c-board').checked,come:document.getElementById('c-come').value});e.target.querySelectorAll('input,textarea,button').forEach(x=>x.disabled=true);st.textContent='Grazie. Ti scriviamo presto per conoscerci.'}catch(x){st.textContent='Non è partita. Riprova tra un minuto.'}};
 const tgBtn=document.getElementById('tg-btn');
@@ -1128,7 +1189,7 @@ if(tgBtn){
   };
 }`;
 
-  return shell('Area riservata', {nav: accountNav(me, 'area'), main}, {wide: true, home: '/area', nets: YOUJS, script: adult ? adultScript : '', search: {items: areaSearchItems(me, env), adult}});
+  return shell('Area riservata', {nav: accountNav(me, 'area'), seg: areaSections(me, env, true), main}, {wide: true, home: '/area', agent: true, nets: YOUJS, script: adult ? adultScript + (confirmations.length ? peer.CARD_JS : '') : '', search: {items: areaSearchItems(me, env), adult}});
 }
 
 // ---- «In cosa puoi dare una mano»: one editor for Profilo and the homepage sign-up ----
@@ -1261,7 +1322,7 @@ function profiloPage(me, env, cards = [], deps = {}) {
     ? `Studente · sezione ${esc(v.sezione || '')}${adult ? ' · 18+ verificato' : ''}`
     : `Diploma ${esc(v.anno || '')} · sezione ${esc(v.sezione || '')}${adult ? '' : ' · minorenne'}`;
   if (!adult) {
-    return shell('Profilo', {nav: accountNav(me, 'profilo'), main: `<a class="crumb" href="/area">← Torna all’area</a><h1 id="profilo">Profilo</h1><div class="box" style="max-width:640px"><div class="id-bar">${FIG.replace('class="medal"', 'class="medal" style="width:48px;height:48px"')}<div><h3>${esc(v.nome)}</h3><p style="margin:0">${idLine}</p></div></div><p>Finché sei minorenne il tuo profilo non compare nella directory degli iscritti e nessun recapito viene mostrato agli altri membri.</p><p style="margin:0">Quando compi 18 anni puoi chiedere l’attivazione delle funzioni per maggiorenni dalle <a href="/area/impostazioni">Impostazioni</a>.</p></div>${HATCH}`}, {wide: true, home: '/area', search: {items: areaSearchItems(me, env), adult: false}});
+    return shell('Profilo', {nav: accountNav(me, 'profilo'), seg: areaSections(me, env), main: `<a class="crumb" href="/area">← Torna all’area</a><h1 id="profilo">Profilo</h1><div class="box" style="max-width:640px"><div class="id-bar">${FIG.replace('class="medal"', 'class="medal" style="width:48px;height:48px"')}<div><h3>${esc(v.nome)}</h3><p style="margin:0">${idLine}</p></div></div><p>Finché sei minorenne il tuo profilo non compare nella directory degli iscritti e nessun recapito viene mostrato agli altri membri.</p><p style="margin:0">Quando compi 18 anni puoi chiedere l’attivazione delle funzioni per maggiorenni dalle <a href="/area/impostazioni">Impostazioni</a>.</p></div>${HATCH}`}, {wide: true, home: '/area', search: {items: areaSearchItems(me, env), adult: false}});
   }
   const initialContacts = initialContactRows(me);
   const help = store.resolveMemberHelp(v);
@@ -1408,7 +1469,7 @@ document.getElementById('prof').onsubmit=async e=>{
   }finally{b.disabled=false;b.removeAttribute('aria-busy')}
 };`;
 
-  return shell('Profilo', {nav: accountNav(me, 'profilo'), main}, {wide: true, home: '/area', script, search: {items: areaSearchItems(me, env, cards), adult: true}});
+  return shell('Profilo', {nav: accountNav(me, 'profilo'), seg: areaSections(me, env), main}, {wide: true, home: '/area', script, search: {items: areaSearchItems(me, env, cards), adult: true}});
 }
 
 function formatWhen(iso) {
@@ -1472,7 +1533,7 @@ const lok=document.getElementById('leave-ok'),lgo=document.getElementById('leave
 lok.addEventListener('change',()=>{lgo.disabled=!lok.checked});
 lgo.onclick=async()=>{if(!lok.checked)return;say('st-leave','');lgo.setAttribute('aria-busy','true');try{await post('/api/area/cancella',lpw&&lpw.value?{currentPw:lpw.value}:{});location.href='/'}catch(x){lgo.removeAttribute('aria-busy');say('st-leave',x.message==='riautentica'?'Conferma prima la tua identità (password attuale, chiave d’accesso o Google).':x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Non è andata. Scrivici a info@alumnigalileipz.org.')}};`;
 
-  return shell('Impostazioni', {nav: accountNav(me, 'impostazioni'), main: `<a class="crumb" href="/area">← Torna all’area</a><h1>Impostazioni</h1>${pwSection}${sessSection}${assistants ? assistants.html : ''}${adultSection}${exitSection}`}, {wide: true, home: '/area', head: hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', script: script + (assistants ? assistants.js : ''), google: hasGoogle, search: {items: areaSearchItems(me, env, cards), adult}});
+  return shell('Impostazioni', {nav: accountNav(me, 'impostazioni'), seg: areaSections(me, env), main: `<a class="crumb" href="/area">← Torna all’area</a><h1>Impostazioni</h1>${pwSection}${sessSection}${assistants ? assistants.html : ''}${adultSection}${exitSection}`}, {wide: true, home: '/area', head: hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : '', script: script + (assistants ? assistants.js : ''), google: hasGoogle, search: {items: areaSearchItems(me, env, cards), adult}});
 }
 
 export const siteOrigin = (env, url) => env.DEV === '1' && env.DEV_ORIGIN ? env.DEV_ORIGIN : url.origin;
@@ -1480,7 +1541,7 @@ export const siteOrigin = (env, url) => env.DEV === '1' && env.DEV_ORIGIN ? env.
 // ---- router: returns a Response for area paths, or null ----
 export async function handle(request, env, ctx, url, deps) {
   const p = url.pathname, origin = siteOrigin(env, url), rpId = new URL(origin).hostname, secure = origin.startsWith('https:');
-  if (!['/accedi', '/attiva', '/area', '/area/profilo', '/area/impostazioni', '/esci', '/fondatori'].includes(p) && !p.startsWith('/api/chiave/') && !p.startsWith('/api/area/') && !p.startsWith('/api/fondatori/')) return null;
+  if (!['/accedi', '/attiva', '/area', '/area/conferma', '/area/profilo', '/area/impostazioni', '/esci', '/fondatori'].includes(p) && !p.startsWith('/api/chiave/') && !p.startsWith('/api/area/') && !p.startsWith('/api/fondatori/')) return null;
 
   if (p === '/api/area/presenta') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return json({ok: false, error: 'troppe'}, 429);
@@ -1525,15 +1586,51 @@ export async function handle(request, env, ctx, url, deps) {
     const freshReauth = hasFreshReauth(ses);
     const head = `<style>${F.CSS}</style>${hasGoogle ? '<script src="https://accounts.google.com/gsi/client" async></script>' : ''}`;
     return shell('Dashboard fondatori',
-      {nav: accountNav(me, 'fondatori'), main: F.page(dashData, me, envEff, {WA_TAG, TG_TAG, freshReauth})},
+      {nav: accountNav(me, 'fondatori'), seg: areaSections(me, envEff), main: F.page(dashData, me, envEff, {WA_TAG, TG_TAG, freshReauth})},
       {wide: true, home: '/area', head, google: hasGoogle, nets: CHIJS, script: F.script(dashData, me, envEff, {freshReauth, NOKEY}), search: {items: areaSearchItems(me, envEff, cards), adult: isAdult(me)}});
+  }
+  const peerOriginOk = () => {
+    const source = request.headers.get('Origin');
+    // Wrangler may rewrite the browser's loopback Origin to the configured site origin.
+    return ORIGINS.includes(source) || (env.DEV === '1' && [origin, url.origin].includes(source));
+  };
+  if (p === '/area/conferma') {
+    if (!['GET', 'HEAD', 'POST'].includes(request.method)) return json({ok: false, error: 'method'}, 405);
+    if (request.method === 'POST' && !peerOriginOk()) return json({ok: false, error: 'origin'}, 403);
+    if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
+    const info = await sessionInfo(request, env);
+    if (!info) return redirect('/accedi');
+    const back = '<a href="/area#conferme">Torna alle conferme richieste</a>';
+    const unavailable = () => shell('Conferma non disponibile', {main: `<h1>Conferma non disponibile</h1><p>${back}</p>`}, {door: true, status: 404});
+    const id = url.searchParams.get('id');
+    const row = peer.UUID.test(id) && (await peer.listForWitness(env, info.me.id)).find(w => w.id === id);
+    if (!row) return unavailable();
+    let status = 200, note = '';
+    if (request.method === 'POST') {
+      if (!(request.headers.get('Content-Type') || '').startsWith('application/x-www-form-urlencoded')) return json({ok: false, error: 'campi'}, 400);
+      const raw = await request.text();
+      if (raw.length > 2000) return json({ok: false, error: 'size'}, 413);
+      const data = new URLSearchParams(raw);
+      const res = await peer.answer(env, {id, memberId: info.me.id, action: 'confirmed', word: data.get('word'), reauth: () => checkReauth(env, info, data.get('currentPw'))});
+      if (res.ok) {
+        ctx.waitUntil(deps.approveByPeers(env, url, res.requestId, ctx));
+        return redirect('/area#conferme', {}, {referrer: 'no-referrer'});
+      }
+      if (res.error === 'mancante') return unavailable();
+      status = res.status;
+      if (res.error === 'limite-parola') return shell('Troppi tentativi', {main: `<h1>Troppi tentativi</h1><p>La richiesta passa ai fondatori.</p><p>${back}</p>`}, {door: true, status});
+      note = res.error === 'parola' ? 'La parola non corrisponde. Controllala con la persona che te l’ha data.' : res.error === 'bloccato' ? 'Troppi tentativi di accesso. Riprova tra 15 minuti.' : 'Conferma prima la tua identità.';
+    }
+    return founderConfirmPage({title: 'Conferma richiesta', summary: peer.witnessDetails(row, esc),
+      extraForm: `${note ? `<p role="alert" class="st">${esc(note)}</p>` : ''}<label for="peer-word">Parola di conferma</label><input id="peer-word" name="word" required maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="peer-help"><p class="hint" id="peer-help">Te la deve dare la persona che stai confermando.</p>`,
+      buttonLabel: 'Conferma che ha frequentato il Galilei', info, env, back, status, referrer: 'origin'});
   }
   if (p === '/area') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const me = await sessionMember(request, env);
     if (!me) return redirect('/accedi');
-    const [cards, wa] = await Promise.all([listVisibleCards(env, me), getWhatsAppConfig(env)]);
-    return areaPage(me, cards, {...env, WHATSAPP_URL: wa.url});
+    const [cards, wa, confirmations] = await Promise.all([listVisibleCards(env, me), getWhatsAppConfig(env), me.testimone && isAdult(me) ? peer.listForWitness(env, me.id) : []]);
+    return areaPage(me, cards, {...env, WHATSAPP_URL: wa.url}, confirmations);
   }
   if (p === '/area/profilo') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
@@ -1551,6 +1648,7 @@ export async function handle(request, env, ctx, url, deps) {
   }
 
   // JSON APIs
+  if (request.method === 'POST' && ['/api/area/conferme', '/api/fondatori/testimone'].includes(p) && !peerOriginOk()) return json({ok: false, error: 'origin'}, 403);
   const {data, error} = await deps.readJson(request, env, p.startsWith('/api/chiave/') ? env.LIMITER : env.AREA_LIMITER); if (error) return error;
   if (p === '/api/chiave/inizio') {
     const id = await store.peekInvite(env, data.t || ''), m = id && await store.getMember(env, id);
@@ -1646,6 +1744,12 @@ export async function handle(request, env, ctx, url, deps) {
   const info = await sessionInfo(request, env);
   if (!info) return json({ok: false, error: 'accesso'}, 401);
   const {me, ses, tok} = info;
+
+  if (p === '/api/area/conferme') {
+    if (!['declined', 'flagged'].includes(data?.action)) return json({ok: false, error: 'campi'}, 400);
+    const res = await peer.answer(env, {id: data.id, memberId: me.id, action: data.action});
+    return res.ok ? json({ok: true}) : json({ok: false, error: res.error}, res.status);
+  }
 
   if (p === '/api/area/riautentica-sfida') {
     return json({ok: true, c: await newChallenge(env, {kind: 'reauth', id: me.id})});
@@ -1745,6 +1849,13 @@ export async function handle(request, env, ctx, url, deps) {
   if (p.startsWith('/api/fondatori/')) {
     if (me.v.fondatore !== true) return json({ok: false, error: 'fondatori'}, 403);
     const budget = async cost => deps.kvBudget ? deps.kvBudget(env, cost) : {ok: true, commit: async () => {}};
+
+    if (p === '/api/fondatori/testimone') {
+      if (typeof data?.id !== 'string' || !peer.UUID.test(data.id) || typeof data.on !== 'boolean') return json({ok: false, error: 'campi'}, 400);
+      const ra = await requireReauth();
+      if (!ra.ok) return ra.res;
+      return await peer.setWitness(env, data.id, data.on) ? json({ok: true}) : json({ok: false, error: 'mancante'}, 404);
+    }
 
     if (p === '/api/fondatori/esito') {
       const id = String(data.id || '').trim(), a = String(data.a || '').trim(), eta = String(data.eta || '').trim();

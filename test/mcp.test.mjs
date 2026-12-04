@@ -472,7 +472,7 @@ await t('purge removes expired rows and idle clients without grants', async () =
 // ---- copy rules: no emoji, never «gratis» ----
 await t('no emoji or «gratis» in the new files and the assistant guide', () => {
   const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{20E3}]/u;
-  for (const f of ['src/mcp.js', 'src/oauth.js', 'src/mcp-ui.js', 'public/assistenti.html']) {
+  for (const f of ['src/mcp.js', 'src/oauth.js', 'src/mcp-ui.js', 'public/assistenti.html', 'src/agente.js', 'public/agente.js', 'public/index.html', 'src/fondatori.js']) {
     const text = readFileSync(new URL('../' + f, import.meta.url), 'utf8');
     assert.doesNotMatch(text, EMOJI, f); assert.doesNotMatch(text, /gratis/i, f);
   }

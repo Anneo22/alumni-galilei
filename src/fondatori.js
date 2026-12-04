@@ -5,6 +5,7 @@
 
 import {INFO_ADDR, MAIL_DAILY_CAP, MAIL_MONTHLY_CAP} from './mail-out.js';
 import * as store from './store.js';
+import * as peer from './peer.js';
 import {STARS} from './area.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -18,6 +19,24 @@ const when = iso => {
 const RUOLO = {ex: 'Ex studente', studente: 'Studente'};
 const isAdult = m => Boolean(m && m.v && (typeof m.maggiorenne === 'boolean' ? m.maggiorenne : typeof m.v.maggiorenne === 'boolean' ? m.v.maggiorenne : m.v.ruolo === 'ex'));
 const isAdultV = v => Boolean(v && (typeof v.maggiorenne === 'boolean' ? v.maggiorenne : v.ruolo === 'ex'));
+
+// WhatsApp asks the admins to approve each request to join: founders match the name against the members approved
+// on the site in the last 30 days (founders left out), newest first. No phone numbers: the site never stores them for this.
+export const WA_RECENT_DAYS = 30;
+export function recentJoiners(members, now = Date.now()) {
+  const since = now - WA_RECENT_DAYS * 24 * 3600 * 1000;
+  return members
+    .filter(m => m && m.v && m.v.fondatore !== true && Date.parse(m.dal || '') >= since)
+    .sort((a, b) => Date.parse(b.dal) - Date.parse(a.dal))
+    .map(m => ({id: m.id, nome: m.v.nome, ruolo: m.v.ruolo, anno: m.v.anno, sezione: m.v.sezione, dal: m.dal}));
+}
+const day = iso => { try { return new Date(iso).toLocaleDateString('it-IT', {timeZone: 'Europe/Rome', day: 'numeric', month: 'long'}); } catch { return ''; } };
+export function waJoinersHtml(list) {
+  const rows = list.length
+    ? `<ul class="rows" id="wa-new-list">${list.map(j => `<li class="r" id="wa-new-${esc(j.id)}"><div><strong>${esc(j.nome)}</strong><span>${esc(RUOLO[j.ruolo] || '')} · ${j.ruolo === 'studente' ? 'dal' : 'diploma'} ${esc(j.anno)} · sezione ${esc(j.sezione)} · approvato il ${esc(day(j.dal))}</span></div></li>`).join('')}</ul>`
+    : '<p class="q" id="wa-new-empty">Nessun nuovo iscritto negli ultimi 30 giorni.</p>';
+  return `<div class="subsec wa-new" id="wa-nuovi"><h3>Nuovi iscritti da approvare su WhatsApp</h3><p class="q">Su WhatsApp approva una richiesta solo se il nome coincide con uno di questi iscritti, approvati sul sito negli ultimi 30 giorni.</p>${rows}</div>`;
+}
 
 // Data-driven external consoles list: add a new link in one line.
 export const EXTERNAL_LINKS = [
@@ -99,7 +118,7 @@ export function annotateSecrets(list, now = new Date()) {
 }
 
 export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalileipz.org/api/telegram/webhook', wa = null} = {}) {
-  const [pending, members, outbox, magThrottles, aiutoThrottles, activeTgLinks, secretsRaw, mailSentToday, mailSentMonth] = await Promise.all([
+  const [pending, members, outbox, magThrottles, aiutoThrottles, activeTgLinks, secretsRaw, mailSentToday, mailSentMonth, peerStatus] = await Promise.all([
     store.listPending(env),
     store.listMembers(env),
     store.countOutbox(env),
@@ -109,7 +128,9 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
     store.getConfigJson(env, 'cfg:segreti'),
     store.getMailCount(env),
     store.getMailMonthCount(env),
+    peer.summaries(env),
   ]);
+  for (const p of pending) p.witnesses = peerStatus.get(p.id) || [];
   const byId = new Map(members.map(m => [m.id, m]));
 
   const pendingAdult = magThrottles.map(th => {
@@ -220,7 +241,7 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
         return `<li class="r r-col" id="req-row-${esc(p.id)}">` +
           `<div class="r-main"><strong>${esc(p.v.nome)}</strong><span>${RUOLO[p.v.ruolo]} · ${esc(p.v.anno)} ${esc(p.v.sezione)} · ${esc(p.v.email)}${p.at ? ` · ${esc(when(p.at))}` : ''}</span>` +
           `<span class="decl">Dichiarazione nella richiesta: <b>${esc(decl)}</b> (informativa, non precompilata)</span>` +
-          `<span class="meta-extra">${esc(requestDetails(p.v))}</span></div>` +
+          `<span class="meta-extra">${esc(requestDetails(p.v))}</span>${peer.founderStatus(p, esc)}</div>` +
           `<fieldset class="age-pick"><legend>Età verificata dal fondatore</legend>` +
           `<label class="rad"><input type="radio" name="eta-${esc(p.id)}" id="req-eta-adulto-${esc(p.id)}" value="adulto"><span>Maggiorenne verificato (18+)</span></label>` +
           `<label class="rad"><input type="radio" name="eta-${esc(p.id)}" id="req-eta-minore-${esc(p.id)}" value="minore"><span>Minorenne (14–17 anni)</span></label></fieldset>` +
@@ -254,6 +275,7 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
       m.tgJoined ? 'nel gruppo Telegram' : '',
     ].filter(Boolean).join(' · ');
     const acts = [
+      adult ? `<button type="button" class="b ghost" data-witness-toggle="${esc(m.id)}" aria-pressed="${Boolean(m.testimone)}" aria-label="Testimone: ${esc(m.v.nome)}">Testimone: ${m.testimone ? 'sì' : 'no'}</button>` : '',
       !adult ? `<button type="button" class="b ghost" id="member-maggiorenne-${esc(m.id)}" data-member-act="maggiorenne" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Conferma maggiore età per ${esc(m.v.nome)}">Conferma 18+</button>` : '',
       `<button type="button" class="b ghost" id="member-mail-${esc(m.id)}" data-member-mail="${esc(m.id)}" data-member-name="${esc(m.v.nome)}" data-member-email="${esc(m.v.email)}" aria-label="Scrivi da info@ a ${esc(m.v.nome)}">Scrivi da info@</button>`,
       `<button type="button" class="b ghost" id="member-nuovo-${esc(m.id)}" data-member-act="nuovo" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Crea nuovo link d’accesso per ${esc(m.v.nome)}">Nuovo link</button>`,
@@ -279,13 +301,15 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
     `<p class="q">Quando un iscritto entra tramite il suo invito personale, il webhook registra solo la data d’ingresso (nessun dato Telegram) e revoca il link. Il bot deve essere amministratore del gruppo con permesso «Invitare utenti tramite link».</p>`;
 
   // 5. WhatsApp tile
+  const joiners = recentJoiners(members);
   const waSourceText = whatsapp.source === 'db'
     ? 'Salvato in dashboard (database D1, sostituisce il secret WHATSAPP_URL).'
     : whatsapp.source === 'env'
       ? 'Secret del Worker (WHATSAPP_URL).'
       : 'Nessun link configurato.';
-  const waSummary = `<p>Community ${WA_TAG} per tutti dai 14 anni. Fonte: <span id="wa-source-short">${whatsapp.source === 'db' ? 'dashboard (D1)' : whatsapp.source === 'env' ? 'secret del Worker' : 'non configurata'}</span>.</p>`;
-  const waDetail = `<p id="wa-source"><strong>Fonte attuale:</strong> ${esc(waSourceText)}</p>` +
+  const waSummary = `<p>Community ${WA_TAG} per tutti dai 14 anni. Fonte: <span id="wa-source-short">${whatsapp.source === 'db' ? 'dashboard (D1)' : whatsapp.source === 'env' ? 'secret del Worker' : 'non configurata'}</span>.</p>` +
+    `<p class="q" id="wa-new-summary">${joiners.length === 0 ? 'Nessun nuovo iscritto negli ultimi 30 giorni.' : joiners.length === 1 ? 'Un nuovo iscritto negli ultimi 30 giorni: apri per vedere il nome da approvare su WhatsApp.' : `${joiners.length} nuovi iscritti negli ultimi 30 giorni: apri per vedere i nomi da approvare su WhatsApp.`}</p>`;
+  const waDetail = waJoinersHtml(joiners) + `<p id="wa-source"><strong>Fonte attuale:</strong> ${esc(waSourceText)}</p>` +
     `<p style="margin-top:8px"><a class="b ghost sm" id="wa-open-link" href="${esc(whatsapp.url || '#')}" target="_blank" rel="noopener noreferrer"${whatsapp.url ? '' : ' hidden'}>Apri link attuale</a></p>` +
     `<form id="wa-form" class="dash-form"><label for="wa-url-input">Sostituisci il link della community (dopo un reset su WhatsApp)</label>` +
     `<input id="wa-url-input" type="url" placeholder="https://chat.whatsapp.com/…" autocomplete="off" required>` +
@@ -330,7 +354,7 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
       `<div class="kpi"><div><b>${ex.length}</b><span>ex studenti</span></div><div><b>${st.length}</b><span>studenti</span></div><div><b>${attivi}</b><span>hanno attivato l’accesso</span></div><div><b>${visibili}</b><span>schede visibili</span></div></div>`,
       `<div class="m-search"><label for="members-search" class="sr-only">Cerca tra gli iscritti</label><input id="members-search" type="search" placeholder="Cerca per nome, email, anno, sezione, ruolo…" autocomplete="off"><p class="hint" id="members-count" aria-live="polite">${members.length === 1 ? '1 iscritto' : `${members.length} iscritti`}</p></div><ul class="rows" id="members-list">${memberRows}</ul>`),
     tile('telegram', 'Telegram', telegram.activeLinks, tgSummary, tgDetail, tgNeedsWebhook ? ' hot' : ''),
-    tile('whatsapp', 'WhatsApp', '', waSummary, waDetail),
+    tile('whatsapp', 'WhatsApp', joiners.length, waSummary, waDetail),
     tile('segreti', 'Segreti', secrets.length, segSummary, segDetail, overdueSecrets ? ' hot' : ''),
     tile('collegamenti', 'Collegamenti', EXTERNAL_LINKS.length,
       '<p>Gmail dell’associazione, GitHub, Cloudflare, Instagram, BotFather, Google Cloud e 1Password.</p>',
@@ -385,6 +409,7 @@ export const CSS = `.todo-strip{display:grid;grid-template-columns:repeat(auto-f
 .mail-ed-st{margin:0!important;font-size:.875rem!important}
 .link-row{display:flex;flex-direction:column;gap:8px}.link-row .tg-url{margin-top:0;background:var(--c)}
 .subsec{margin-top:18px;padding-top:14px;border-top:1px solid var(--r)}.subsec h3{font:600 1rem/1.3 Source,Georgia,serif;margin:0 0 8px}
+.td>.wa-new:first-child{margin:0 0 18px;padding-top:0;border-top:0}#dash .td>.wa-new:first-child{background:none}.wa-new .rows{margin-top:4px}
 .m-search{margin-bottom:12px}.m-search input{min-height:44px}.m-search .hint{margin-top:8px}
 .dash-form{margin-top:14px;padding-top:14px;border-top:1px solid var(--r)}.dash-form label{margin:10px 0 4px;font-size:.875rem}
 .seg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
@@ -739,6 +764,16 @@ box.addEventListener('click',async e=>{
   if(askRev){const id=askRev.dataset.revocaAsk,cf=document.getElementById('rev-confirm-'+id);if(cf){cf.hidden=false;askRev.hidden=true}return}
   const canRev=e.target.closest('[data-revoca-cancel]');
   if(canRev){const id=canRev.dataset.revocaCancel,cf=document.getElementById('rev-confirm-'+id),ask=document.getElementById('member-revoca-'+id);if(cf)cf.hidden=true;if(ask)ask.hidden=false;return}
+
+  // Per-member witness permission.
+  const witness = e.target.closest('[data-witness-toggle]');
+  if(witness){
+    const id=witness.dataset.witnessToggle,on=witness.getAttribute('aria-pressed')!=='true',stEl=document.getElementById('st-member-'+id);
+    witness.disabled=true;
+    try{await post('/api/fondatori/testimone',{id,on});witness.setAttribute('aria-pressed',String(on));witness.textContent='Testimone: '+(on?'sì':'no');say(stEl,on?'Permesso attivato.':'Permesso disattivato.')}
+    catch(x){if(x.message==='riautentica')promptReauth(stEl);else say(stEl,'Modifica non riuscita. Riprova.')}
+    finally{witness.disabled=false}return;
+  }
 
   // Per-member «Scrivi da info@» composer toggle
   const mailBtn=e.target.closest('[data-member-mail]');

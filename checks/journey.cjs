@@ -24,7 +24,7 @@ const devVars = Object.fromEntries(fs.readFileSync(path.join(SITO, '.dev.vars'),
 if (!devVars.EMAIL_HMAC_KEY || devVars.RESEND_API_KEY !== 'dev-fake' || devVars.TELEGRAM_BOT_TOKEN !== 'dev-fake') { console.error('journey: sito/.dev.vars needs EMAIL_HMAC_KEY and the dev-fake Resend/Telegram keys'); process.exit(2); }
 
 const sql = s => String(s).replace(/'/g, "''");
-const d1 = command => execFileSync('npx', ['--yes', 'wrangler@4.170.0', 'd1', 'execute', 'DB', '--local', '--command', command], {cwd: SITO, stdio: 'pipe'});
+const d1 = command => execFileSync('npx', ['--yes', 'wrangler@4.170.0', 'd1', 'execute', 'DB', '--local', '--json', '--command', command], {cwd: SITO, stdio: 'pipe', timeout: 20000});
 async function seedPerson({nome, founder = false, visible = false, password = ''}) {
   const {hashPassword} = await import(path.join(SITO, 'src/area.js'));
   const id = randomUUID(), email = `journey-${randomBytes(4).toString('hex')}@example.com`, token = randomBytes(24).toString('base64url');
@@ -32,7 +32,7 @@ async function seedPerson({nome, founder = false, visible = false, password = ''
   const pwr = password ? await hashPassword(password) : null, now = Math.floor(Date.now() / 1000);
   d1(`INSERT INTO members (id,email_hmac,email,ruolo,nome,anno,sezione,adult,founder,visible,dal,pw_hash,pw_salt,pw_iter,created_at,updated_at) VALUES ('${id}','${hmac}','${email}','ex','${sql(nome)}',${new Date().getFullYear() - 9},'A',1,${founder ? 1 : 0},${visible ? 1 : 0},'${new Date().toISOString()}',${pwr ? `'${pwr.hash}','${pwr.salt}',${pwr.iter}` : 'NULL,NULL,NULL'},${now},${now});` +
     `INSERT INTO sessions (token_hash,member_id,sid,created,label,reauth_at,expires) VALUES ('${createHash('sha256').update(token).digest('hex')}','${id}','${randomUUID()}','${new Date().toISOString()}','Journey',0,${now + 3600});`);
-  return {id, email, token, nome};
+  return {id, email, token, nome, anno: new Date().getFullYear() - 9};
 }
 
 const rows = [];
@@ -47,6 +47,8 @@ const shot = async (p, eng, name) => { if (shots) { fs.mkdirSync(shots, {recursi
 
 async function context(b, eng, cookie) {
   const c = await b.newContext({viewport: {width: W, height: 844}, hasTouch: true, isMobile: eng === 'chromium', deviceScaleFactor: 2, extraHTTPHeaders: {'CF-Connecting-IP': `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`}});
+  // Real Google sign-in is outside this local password journey and should not hold networkidle open.
+  await c.route('https://accounts.google.com/**', route => route.fulfill({status: 200, contentType: 'application/javascript', body: ''}));
   if (cookie) await c.addCookies([{name: 'ag_s', value: cookie, url: U}]);
   const p = await c.newPage(), errors = [];
   p.on('pageerror', e => errors.push(e.message));
@@ -96,6 +98,59 @@ async function signUp(b, eng, who) {
   return who.minor ? 'studente 14–17, no profile fields' : `tags ${who.tags.join(' · ')}; interest ${who.interest}`;
 }
 
+// Use the full 390 CSS-pixel viewport, 1:1, and center the subject clear of the sticky header.
+async function peerShots(p, target, eng, name) {
+  if (!shots || eng !== 'chromium') return;
+  await target.evaluate(el => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); el.scrollIntoView({block: 'center', behavior: 'instant'}); });
+  await p.evaluate(() => document.fonts.ready);
+  for (const colorScheme of ['light', 'dark']) {
+    await p.emulateMedia({colorScheme});
+    await p.screenshot({path: path.join(shots, `peer-${name}-${colorScheme}.png`), scale: 'css', animations: 'disabled'});
+  }
+  await p.emulateMedia({colorScheme: null});
+}
+
+async function peerSignup(b, eng, who, first, second) {
+  const {c, p} = await context(b, eng);
+  try {
+    await p.goto(U + '/#unisciti', {waitUntil: 'networkidle'});
+    await p.fill('#f-nome', who.nome); await p.fill('#f-anno', String(who.anno));
+    await p.fill('#f-sez', 'B'); await p.fill('#f-mail', who.email);
+    await p.check('#f-senza-testimoni');
+    need(!(await p.locator('#f-nomine').isVisible()), 'founder fallback should hide nominations');
+    await p.uncheck('#f-senza-testimoni');
+    await p.fill('#f-t1', first.email); await p.fill('#f-t2', second.nome);
+    await p.fill('#f-t2-anno', String(second.anno));
+    await peerShots(p, p.locator('#f-testimoni'), eng, 'signup');
+    await p.check('#f-ok'); await p.check('#f-regole'); await p.click('#form button[type=submit]');
+    await p.waitForSelector('#peer-receipt:not([hidden])');
+    const words = await p.locator('#peer-words code').allTextContents();
+    need(words.length === 2 && words[0] !== words[1] && words.every(w => w.includes('-')), 'two distinct words missing');
+    await peerShots(p, p.locator('#status'), eng, 'receipt');
+    clean(p); return words;
+  } finally { await c.close(); }
+}
+
+async function confirmAsWitness(b, eng, person, applicant, word, password, capture) {
+  const {c, p} = await context(b, eng, person.token);
+  try {
+    await p.goto(U + '/area', {waitUntil: 'networkidle'});
+    const card = p.locator('[data-peer-card]', {hasText: applicant.nome});
+    need(await card.count() === 1, 'witness card not found');
+    const text = await card.textContent();
+    need(text.includes(String(applicant.anno)) && text.includes('Scade:'), 'witness card missing school year or expiry');
+    need(!text.includes(applicant.email) && !text.includes(word), 'witness card exposes applicant email or word');
+    if (capture) await peerShots(p, p.locator('#conferme'), eng, 'witness');
+    await card.getByRole('link', {name: 'Lo conosco: ha frequentato il Galilei'}).click();
+    await p.fill('#peer-word', word);
+    if (await p.locator('#fc-pw').count()) await p.fill('#fc-pw', password);
+    await p.getByRole('button', {name: 'Conferma che ha frequentato il Galilei'}).click();
+    await p.waitForURL(U + '/area#conferme', {timeout: 8000});
+    need(await card.count() === 0, 'answered witness card still visible');
+    clean(p);
+  } finally { await c.close(); }
+}
+
 async function approve(founderPage, eng, who, eta) {
   const p = founderPage;
   await p.goto(U + '/fondatori', {waitUntil: 'networkidle'});
@@ -127,8 +182,12 @@ async function activate(b, eng, link) {
   const {c, p} = await context(b, eng);
   await p.goto(U + link, {waitUntil: 'networkidle'});
   const pass = randomBytes(9).toString('hex');
-  await p.fill('#p1', pass); await p.fill('#p2', pass); await p.click('#pw button');
-  await p.waitForURL(U + '/area', {timeout: 8000});
+  await p.fill('#p1', pass); await p.fill('#p2', pass);
+  const submitted = p.waitForResponse(r => r.url().endsWith('/api/chiave/password'), {timeout: 12000});
+  await p.click('#pw button');
+  const res = await submitted;
+  need(res.ok(), `password activation HTTP ${res.status()}`);
+  await p.waitForURL(U + '/area', {timeout: 12000});
   need((await c.cookies()).some(x => x.name === 'ag_s'), 'no session cookie');
   return {c, p};
 }
@@ -137,6 +196,8 @@ async function activate(b, eng, link) {
   const founderPw = randomBytes(9).toString('hex');
   const founder = await seedPerson({nome: 'Fondatrice Percorso', founder: true, password: founderPw});
   const viewer = await seedPerson({nome: 'Lettore Percorso', visible: true});
+  const witnessPw = randomBytes(9).toString('hex');
+  const witness = await seedPerson({nome: `Testimone Percorso ${randomBytes(3).toString('hex')}`, password: witnessPw});
   const {HELP_SUGGESTIONS, INTEREST_SUGGESTIONS} = await import(path.join(SITO, 'src/area.js'));
   for (const eng of engines) {
     const b = await pw[eng].launch(eng === 'chromium' && process.env.CHROME ? {executablePath: process.env.CHROME} : {});
@@ -215,6 +276,50 @@ async function activate(b, eng, link) {
         need(!(await V.p.content()).includes(minor.nome), 'minor appears in the directory');
         need(await V.p.locator('#dir-grid li', {hasText: adult.nome}).count() === 1, 'adult card vanished');
         await V.c.close(); return 'absent';
+      });
+      const applicant = {nome: `Alumna Due Testimoni ${tag}`, email: `journey-peer-${tag}${eng[0]}@example.com`, anno: new Date().getFullYear() - 5};
+      await step(eng, 'Founder enables a second witness', async () => {
+        await F.p.goto(U + '/fondatori', {waitUntil: 'networkidle'});
+        await F.p.fill('#founder-ra-pw', founderPw); await F.p.click('#founder-ra-pw-form button');
+        await F.p.waitForFunction(() => /confermata/i.test(document.getElementById('st-reauth').textContent));
+        const expanded = F.p.locator('#exp-iscritti');
+        if (await expanded.getAttribute('aria-expanded') === 'false') await expanded.click();
+        const toggle = F.p.locator(`[data-witness-toggle="${witness.id}"]`);
+        const set = async on => {
+          const sent = F.p.waitForResponse(r => r.url().endsWith('/api/fondatori/testimone'), {timeout: 5000});
+          await toggle.click();
+          const res = await sent;
+          need(res.ok(), `witness toggle HTTP ${res.status()}: ${(await res.text()).slice(0, 100)} (Origin: ${await res.request().headerValue('origin')})`);
+          await F.p.waitForFunction(({id,on}) => document.querySelector('[data-witness-toggle="'+id+'"]').getAttribute('aria-pressed') === String(on), {id: witness.id, on}, {timeout: 5000});
+        };
+        // Both browsers share local D1, so reset if the prior engine enabled it.
+        if (await toggle.getAttribute('aria-pressed') === 'true') await set(false);
+        await set(true);
+        return 'active adult, with fresh founder authentication';
+      });
+      let words;
+      await step(eng, 'Alumna nominates two witnesses', async () => {
+        words = await peerSignup(b, eng, applicant, founder, witness);
+        return 'matched by email and by name + year; private two-word receipt';
+      });
+      await step(eng, 'First witness confirms; founder sees evidence', async () => {
+        await confirmAsWitness(b, eng, witness, applicant, words[1], witnessPw, true);
+        await F.p.goto(U + '/fondatori', {waitUntil: 'networkidle'});
+        const exp = F.p.locator('#exp-richieste');
+        if (await exp.getAttribute('aria-expanded') === 'false') await exp.click();
+        const row = F.p.locator('[id^=req-row-]', {hasText: applicant.email});
+        const text = await row.locator('[data-peer-status]').textContent();
+        need(text.includes('Nominato') && text.includes('Confermato') && !words.some(w => text.includes(w)), 'incorrect dashboard status or word exposure');
+        await peerShots(F.p, row, eng, 'dashboard');
+        return 'one confirmed, one nominated; no approval yet';
+      });
+      await step(eng, 'Second witness automatically approves alumna', async () => {
+        await confirmAsWitness(b, eng, founder, applicant, words[0], founderPw, false);
+        await F.p.goto(U + '/fondatori', {waitUntil: 'networkidle'});
+        need(await F.p.locator('[id^=req-row-]', {hasText: applicant.email}).count() === 0, 'peer-approved application still in pending list');
+        const result = JSON.parse(d1(`SELECT m.adult, count(i.member_id) AS invites FROM members m LEFT JOIN invites i ON i.member_id = m.id WHERE m.email = '${sql(applicant.email)}' GROUP BY m.id`))[0].results;
+        need(result.length === 1 && result[0].adult === 1 && result[0].invites === 1, 'automatic decision did not create an adult and access invite');
+        return 'adult account and invite created without a founder decision';
       });
       clean(F.p);
     } catch { /* the failing step is already in the table */ }

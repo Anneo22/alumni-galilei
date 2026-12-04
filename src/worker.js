@@ -6,8 +6,8 @@
 //   POST /api/collabora     only while the area is off; with it on, candidatures come from signed-in members (area.js)
 //   POST /api/segnalazione  report (can be anonymous): email to the inbox
 //
-// Email goes ONLY to the association inbox, a verified Email Routing destination: free and outside every quota.
-// Nothing is emailed to the people who write. Every email waits in D1 outbox until it leaves; the cron retries and purges expired rows.
+// Founder notifications use Email Routing. Peer-check receipts, prompts and automatic welcomes use the capped info@ sender.
+// These messages wait in the D1 outbox until sent; the cron retries and purges expired rows.
 // No logs. Cookies: none on the public site; with the reserved area on (AREA = "1"), one session cookie
 // for signed-in members. Area routes and passkeys: src/area.js. Persistence: src/store.js (D1 + non-personal KV quota counters).
 import {EmailMessage} from 'cloudflare:email';
@@ -15,6 +15,7 @@ import * as area from './area.js';
 import * as mailOut from './mail-out.js';
 import * as mcp from './mcp.js';
 import * as oauth from './oauth.js';
+import * as peer from './peer.js';
 import * as store from './store.js';
 
 const {SITE, originOk} = area;
@@ -218,9 +219,11 @@ export function welcome(v, env, invito, telegram = '') {
   const gruppi = [env.WHATSAPP_URL && `WhatsApp: ${env.WHATSAPP_URL}`, tg && `Telegram: ${tg}${telegram ? ' (link personale, vale per una persona)' : ''}`].filter(Boolean);
   // WhatsApp is the whole network's community from age 14; Telegram stays adults only (its EU minimum age is 18).
   const numero = '\nNel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono.';
+  // WhatsApp approval is on: the link opens a request, and a founder approves it by matching the name with the site.
+  const chiedi = '\nSu WhatsApp chiedi di entrare con lo stesso nome che hai usato sul sito: uno di noi fondatori approva la richiesta.';
   const dentro = !adult
-    ? `Riceverai da noi notizie e inviti alle iniziative.${env.WHATSAPP_URL ? `\n\nEcco la community WhatsApp della rete, aperta a tutti dai 14 anni: ${env.WHATSAPP_URL}${numero}\nPrima di entrare leggi le regole: ${SITE}/regole` : ''}`
-    : gruppi.length ? `Ecco i gruppi della rete:\n${gruppi.join('\n')}\n\nPrima di entrare leggi le regole: ${SITE}/regole` : `Ti mandiamo il link dei gruppi appena aprono.`;
+    ? `Riceverai da noi notizie e inviti alle iniziative.${env.WHATSAPP_URL ? `\n\nEcco la community WhatsApp della rete, aperta a tutti dai 14 anni: ${env.WHATSAPP_URL}${chiedi}${numero}\nPrima di entrare leggi le regole: ${SITE}/regole` : ''}`
+    : gruppi.length ? `Ecco i gruppi della rete:\n${gruppi.join('\n')}${env.WHATSAPP_URL ? chiedi : ''}\n\nPrima di entrare leggi le regole: ${SITE}/regole` : `Ti mandiamo il link dei gruppi appena aprono.`;
   return {to: v.email, subject: 'Benvenuto nella rete del Galilei',
     body: `Ciao ${first(v.nome)},\n\nla tua iscrizione è confermata. ${dentro}${invito ? `\n\nEntra nell’area riservata da qui: ${invito}\nIl link vale una volta sola, per 30 giorni: ti chiede di creare una chiave d’accesso (impronta, viso o codice del telefono) o una password. Poi entri sempre da ${SITE}/accedi` : ''}\n\nSe vuoi uscire dalla rete o cancellare i tuoi dati, rispondi a questa email.${FIRMA}`};
 }
@@ -331,8 +334,15 @@ async function queue(env, ctx, msg, prova) {
 async function flush(env, id) {
   const rec = await store.getOutbox(env, id);
   if (!rec) return;
-  try { await env.MAIL.send(new EmailMessage(FROM_ADDR, env.TO, mime(rec.msg, env.TO, rec.id))); }  // only ever the association inbox
-  catch { return; }
+  if (rec.msg.channel === 'info') {
+    if (await peer.deliverable(env, id)) {
+      const sent = await mailOut.sendFromInfo(env, {...rec.msg, idempotencyKey: id});
+      if (!sent.ok) return; // including the provider cap; keep queued until the next cron run
+    }
+  } else {
+    try { await env.MAIL.send(new EmailMessage(FROM_ADDR, env.TO, mime(rec.msg, env.TO, rec.id))); }
+    catch { return; }
+  }
   await store.deleteOutbox(env, id);
 }
 
@@ -382,21 +392,26 @@ async function iscrizione(request, env, ctx) {
   const {data, error} = await readJson(request, env); if (error) return error;
   if (data && data.sito_web) return json({ok: true});  // spam trap
   const v = validate(data); if (Array.isArray(v)) return json({ok: false, error: 'campi', campi: v}, 400);
-  const b = await kvBudget(env, 3); if (!b.ok) return b.error;
+  const nominees = peer.nominations(data);
+  if (!nominees) return json({ok: false, error: 'campi', campi: ['testimoni']}, 400);
+  const b = await kvBudget(env, 3 + (nominees.length ? 1 + 2 * nominees.length : 0)); if (!b.ok) return b.error;
   const id = crypto.randomUUID(), at = new Date().toISOString();
-  await store.createPending(env, {id, at, v}, PENDING_TTL);
+  const plan = await peer.planSignup(env, {id, v, nominees: env.AREA === '1' ? nominees : [], base: SITE});
+  await store.createPending(env, {id, at, v, peerExpires: plan.expires, extra: plan.extra}, PENDING_TTL);
+  if (plan.mailIds.length) ctx.waitUntil(Promise.all(plan.mailIds.map(mailId => flush(env, mailId))));
   const ok = await link(env, '/api/esito', {id, a: 'ok'}), no = await link(env, '/api/esito', {id, a: 'no'});
   await queue(env, ctx, mails.richiesta(v, at, ok, no), isProva(v.email));
   await b.commit();
-  return json({ok: true});
+  return json(plan.response);
 }
 
-export async function decideRequest(env, url, {id, a, eta}) {
+export async function decideRequest(env, url, {id, a, eta, auto = false}) {
   if (!['ok', 'no'].includes(a)) return {ok: false, status: 400, error: 'azione'};
   const peek = await store.getPending(env, id);
   if (!peek) return {ok: false, status: 404, error: 'gia-deciso'};
   if (a === 'ok' && !['adulto', 'minore'].includes(eta)) return {ok: false, status: 400, error: 'eta'};
-  const rec = await store.consumePending(env, id);
+  if (auto && (a !== 'ok' || eta !== 'adulto' || env.AREA !== '1')) return {ok: false, status: 400, error: 'azione'};
+  const rec = auto ? await peer.consumeAuto(env, id, peek.v.email) : await store.consumePending(env, id);
   if (!rec) return {ok: false, status: 404, error: 'gia-deciso'};
   let v = rec.v;
   if (a === 'ok') {
@@ -409,7 +424,8 @@ export async function decideRequest(env, url, {id, a, eta}) {
   }
   let invito = '', mid = '';
   if (a === 'ok' && env.AREA === '1') {
-    mid = await area.createMember(env, v);
+    mid = await area.createMember(env, v, {newOnly: auto});
+    if (!mid) return {ok: false, status: 409, error: 'iscritto'};
     invito = await area.invite(env, mid, area.siteOrigin(env, url));
   }
   const wa = await area.getWhatsAppConfig(env);
@@ -436,6 +452,14 @@ export async function decideRequest(env, url, {id, a, eta}) {
     gmail: gmail(m, env.TO),
     mailto: mailto(m),
   };
+}
+
+export async function approveByPeers(env, url, id, ctx) {
+  const res = await decideRequest(env, url, {id, a: 'ok', eta: 'adulto', auto: true});
+  if (!res.ok) return;
+  const mail = peer.infoMail(env, {to: res.v.email, subject: res.message.subject, text: res.message.body});
+  await mail.stmt.run();
+  if (ctx) ctx.waitUntil(flush(env, mail.id));
 }
 
 export async function performMemberAction(env, url, {id, a}) {
@@ -660,14 +684,17 @@ export default {
       // AI assistants: the MCP server (src/mcp.js) and its OAuth sign-in (src/oauth.js).
       const ai = await mcp.handle(request, env, ctx, url) || await oauth.handle(request, env, url);
       if (ai) return ai;
-      const r = await area.handle(request, env, ctx, url, {readJson, queue, mails, LINKEDIN, link, kvBudget, telegramInvite, telegramInviteWithLabel, tgApi, TG_WEBHOOK_URL, decideRequest, performMemberAction, sendFromInfo: mailOut.sendFromInfo, ...oauth.areaDeps});
+      const r = await area.handle(request, env, ctx, url, {readJson, queue, mails, LINKEDIN, link, kvBudget, telegramInvite, telegramInviteWithLabel, tgApi, TG_WEBHOOK_URL, decideRequest, approveByPeers, performMemberAction, sendFromInfo: mailOut.sendFromInfo, ...oauth.areaDeps});
       if (r) return r;
     }
     if (p === '/api/segnalazione') return segnalazione(request, env, ctx);
     if (p.startsWith('/api/')) return json({ok: false, error: 'not found'}, 404);
     return env.ASSETS.fetch(request);
   },
-  async scheduled(event, env) {  // retry emails that did not leave, then purge expired D1 rows
+  async scheduled(event, env) {  // retry approvals and mail, then purge expired D1 rows
+    if (env.AREA === '1') {
+      for (const {id} of await peer.autoReady(env)) await approveByPeers(env, new URL(SITE), id);
+    }
     const ids = await store.listOutboxIds(env);
     for (const id of ids) await flush(env, id);
     await store.purgeExpired(env);

@@ -1356,6 +1356,10 @@ await t(async () => {
 
   // Dashboard fondatori rename (page title, h1, /api/esito & /api/accesso links) and scroll/drag CSS containment
   const dashHtml = await checkCsp(await W.default.fetch(req('/fondatori', {method: 'GET', cookie: 'SF'}), baseEnv, ctx));
+  // WhatsApp tile: the members approved in the last 30 days (not the founder), to match names on WhatsApp
+  const waNew = dashHtml.slice(dashHtml.indexOf('id="wa-nuovi"'), dashHtml.indexOf('id="wa-source"'));
+  assert.match(waNew, /<strong>Giulia Lorusso<\/strong>/); assert.match(waNew, /<strong>Luca Verdi<\/strong>/); assert.doesNotMatch(waNew, /Paolo Verdi|@x\.it/);
+  assert.match(dashHtml, /<span class="n" id="cnt-whatsapp">2<\/span>/);
   assert.match(dashHtml, /<title>Dashboard fondatori · Alumni Galilei<\/title>/);
   assert.match(dashHtml, /<h1>Dashboard fondatori<\/h1>/);
   assert.match(dashHtml, /overflow-x:clip/);
@@ -1370,8 +1374,8 @@ await t(async () => {
   assert.match(areaHtml, /id="tg-url"/);
   assert.match(areaHtml, /id="tg-copy"[^>]*>Copia<\/button>/);
   assert.match(areaHtml, /id="st-tg-copy"/);
-  assert.match(areaHtml, /class="b comm-wa"[^>]*><svg class="brand-ico ico-wa"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>Entra nella community WhatsApp<\/span><\/a>/);
-  assert.match(areaHtml, /<p>WhatsApp è aperto dai 14 anni\. Per il gruppo Telegram, riservato ai maggiorenni, puoi chiedere un invito personale\. Non serve mostrare recapiti sulla scheda\.<\/p>/);
+  assert.match(areaHtml, /class="b comm-wa"[^>]*><svg class="brand-ico ico-wa"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>Chiedi di entrare su WhatsApp<\/span><\/a>/);
+  assert.match(areaHtml, /<p>WhatsApp è aperto dai 14 anni\. Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: un fondatore approva la richiesta\. Per il gruppo Telegram, riservato ai maggiorenni, puoi chiedere un invito personale\. Non serve mostrare recapiti sulla scheda\.<\/p>/);
   assert.match(areaHtml, /Puoi candidarti, o dirci in che altro modo ti piacerebbe dare una mano\./);
   assert.match(areaHtml, /Mi candido per partecipare al gruppo che guiderà l’associazione/);
   assert.ok(areaHtml.indexOf('id="c-come"') < areaHtml.indexOf('id="c-board"'), 'Collabora textarea must come before checkbox');
@@ -1390,7 +1394,7 @@ await t(async () => {
   const accediHtml = await checkCsp(await W.default.fetch(req('/accedi', {method: 'GET'}), baseEnv, ctx));
   const homeHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   const legalLinks = h => [...((h.match(/<nav class="legal"[\s\S]*?<\/nav>/) || [''])[0]).matchAll(/>([^<>]+)<\/a>/g)].map(m => m[1].trim());
-  assert.deepEqual(legalLinks(homeHtml), ['Privacy', 'Cookie', 'Regolamento', 'Segnalazioni', 'Contatti', 'Instagram', 'Codice aperto']);
+  assert.deepEqual(legalLinks(homeHtml), ['Privacy', 'Cookie', 'Regolamento', 'Segnalazioni', 'Contatti', 'Per il tuo agente', 'Instagram', 'Codice aperto']);
   // «Codice aperto» carries a line icon drawn like the Instagram one, not an emoji
   assert.match(homeHtml, /<svg class="ig"[^>]*aria-hidden="true"><path [^>]*stroke="currentColor" stroke-width="1\.8"[^>]*\/><\/svg>Codice aperto<\/a>/);
   for (const h of [areaHtml, impAdult, impFounder, dashHtml, accediHtml]) {
@@ -2702,4 +2706,240 @@ await t(() => {
   }
 });
 
+// ---- «Per il tuo agente», the area's header sections, directory chips and the WhatsApp approval list (r21) ----
+const AG = await import(new URL('../src/agente.js', import.meta.url).href);
+await t(() => {
+  // The prompt names the MCP address and the five tools; the two links open a chat with exactly that prompt.
+  for (const tool of ['regolamento', 'come_iscriversi', 'il_mio_profilo', 'modifica_profilo', 'cerca_persone']) assert.match(AG.AGENT_PROMPT, new RegExp(`\\b${tool}\\b`));
+  assert.ok(AG.AGENT_PROMPT.includes('https://alumnigalileipz.org/mcp'));
+  assert.equal(new URL(AG.CHATGPT_HREF).searchParams.get('q'), AG.AGENT_PROMPT);
+  assert.equal(new URL(AG.CLAUDE_HREF).origin + new URL(AG.CLAUDE_HREF).pathname, 'https://claude.ai/new');
+  assert.equal(new URL(AG.CLAUDE_HREF).searchParams.get('q'), AG.AGENT_PROMPT);
+  const card = AG.agentCard();
+  for (const label of ['Apri in ChatGPT', 'Apri in Claude', 'Copia il prompt', 'Copia l’indirizzo MCP', 'Guida passo passo']) assert.ok(card.includes(`<span>${label}</span>`), label);
+  assert.match(card, /data-agent-copy="prompt"/); assert.match(card, /data-agent-copy="mcp"/);
+  assert.match(card, /<code id="agent-mcp">https:\/\/alumnigalileipz\.org\/mcp<\/code>/);
+  assert.match(card, /<a href="\/assistenti">/);
+  assert.match(card, /riservato ai soci maggiorenni verificati\. Regolamento e iscrizione funzionano per tutti/);
+  assert.match(card, /class="agent-st"[^>]*role="status"/);
+  // The homepage is static: it must carry the same card and CSS, the section before the footer, the copy script and the footer link.
+  const home = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.ok(home.includes(card), 'homepage agent card drifted from src/agente.js');
+  assert.ok(home.includes(AG.AGENT_CSS), 'homepage agent CSS drifted from src/agente.js');
+  assert.match(home, /<section class="agent-band" id="agente"[\s\S]*?<\/section>\n<\/main>/);
+  assert.match(home, /<script src="\/agente\.js" defer><\/script>/);
+  assert.match(home, /<a href="#agente">Per il tuo agente<\/a>/);
+  for (const f of ['privacy', 'cookie', 'regole', 'segnalazioni', 'assistenti']) assert.match(readFileSync(new URL(`../public/${f}.html`, import.meta.url), 'utf8'), /<a href="\/#agente">Per il tuo agente<\/a>/, f);
+  const js = readFileSync(new URL('../public/agente.js', import.meta.url), 'utf8');
+  assert.match(js, /navigator\.clipboard/); assert.match(js, /data-agent-copy|agentCopy/);
+});
+
+await t(async () => {
+  const {db} = mkD1(), {kv} = mkKv();
+  const e = {...env, AREA: '1', WHATSAPP_URL: 'https://chat.whatsapp.com/X', DB: db, MESSAGGI: kv};
+  const adultId = await A.createMember(e, {...v, nome: 'Anna Rossi', email: 'anna@x.it', aiutoTags: ['CV e colloqui'], interessi: ['Musica', 'Montagna'], presentabile: true});
+  const minorId = await A.createMember(e, {...stMinor, nome: 'Piero Neri', email: 'piero@x.it'});
+  await seedSession(e, 'SAG', adultId); await seedSession(e, 'SMG', minorId);
+  const get = async (path, cookie) => { const r = await W.default.fetch(req(path, {method: 'GET', cookie}), e, ctx); assert.equal(r.status, 200, path); return [r, await r.text()]; };
+  const nav = h => [...((h.match(/<nav class="seg"[\s\S]*?<\/nav>/) || [''])[0]).matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)].map(m => [m[1], m[2]]);
+
+  // /accedi: the agent section under the form, the served copy script, the footer link pointing at it
+  const [acc, accHtml] = await get('/accedi');
+  assert.match(accHtml, /<section class="agent-door" id="agente"[^>]*><h2 id="agente-h">Per il tuo agente<\/h2>/);
+  assert.ok(accHtml.includes(AG.agentCard()));
+  assert.match(accHtml, /<script src="\/agente\.js" defer><\/script><\/body>/);
+  assert.match(acc.headers.get('Content-Security-Policy'), /script-src 'self'/);
+  assert.match(accHtml, /<a href="#agente">Per il tuo agente<\/a>/);
+
+  // Adult on /area: Directory, Community, Collabora, Per il tuo agente as anchors; the section with «Assistenti collegati»
+  const [, area] = await get('/area', 'SAG');
+  assert.deepEqual(nav(area), [['#directory', 'Directory'], ['#community', 'Community'], ['#collabora', 'Collabora'], ['#agente', 'Per il tuo agente']]);
+  assert.match(area, /<header class="shell has-seg">/);
+  for (const id of ['directory', 'community', 'collabora', 'agente']) assert.match(area, new RegExp(`<section[^>]* id="${id}"`), id);
+  assert.match(area, /<section class="part" id="agente"><header><h2>Per il tuo agente<\/h2>/);
+  assert.match(area, /<a href="\/area\/impostazioni#assistenti">[\s\S]*?<span>Assistenti collegati<\/span><\/a>/);
+  assert.match(area, /<script src="\/agente\.js" defer><\/script>/);
+  // Other pages: the same sections, as links back to /area
+  const [, prof] = await get('/area/profilo', 'SAG');
+  assert.deepEqual(nav(prof).map(([h]) => h), ['/area#directory', '/area#community', '/area#collabora', '/area#agente']);
+
+  // Minor: no Directory, no Collabora; the agent section without «Assistenti collegati»
+  const [, minor] = await get('/area', 'SMG');
+  assert.deepEqual(nav(minor), [['#community', 'Community'], ['#agente', 'Per il tuo agente']]);
+  assert.match(minor, /id="agente"/); assert.doesNotMatch(minor, /Assistenti collegati/);
+  assert.doesNotMatch(minor, /id="directory"/);
+
+  // Directory chips: help tags and interests are both filter buttons, one style, keyed like helpTagKey
+  assert.match(area, /<button type="button" class="help-chip" data-tag="cv e colloqui" aria-pressed="false" title="Mostra chi può aiutare su CV e colloqui">CV e colloqui<\/button>/);
+  assert.match(area, /<div class="card-help card-interests"><span class="help-caption">Interessi<\/span><div class="help-chips" role="group" aria-label="Interessi: tocca un interesse per filtrare la directory"><button type="button" class="help-chip" data-int="musica" aria-pressed="false" title="Mostra chi è interessato a Musica">Musica<\/button><button type="button" class="help-chip" data-int="montagna"/);
+  assert.doesNotMatch(area, /<span class="help-chip">/);
+  // The active filter: its kind, the chip with an «×» to clear it, combined with the other filters, kept in the URL hash
+  assert.match(area, /<div class="flt-tag" id="f-tag" hidden><span class="help-caption" id="f-tag-kind">Può aiutare<\/span><button type="button" class="help-chip" id="f-tag-clear"><span id="f-tag-text"><\/span><span class="chip-x" aria-hidden="true">×<\/span><\/button><\/div>/);
+  assert.match(area, /button\[data-tag\],button\[data-int\]/);
+  assert.match(area, /\(!pick\|\|buttons\.some\(hit\)\)/);
+  assert.match(area, /\^#\(aiuta\|interesse\)=\(\.\+\)\$/);
+  // One look for every directory chip: small, 6 px corners, yellow on hover and focus (no pill-shaped interests any more)
+  assert.match(area, /\.fig \.help-chip,\.flt-tag \.help-chip\{min-height:0;padding:4px 10px;gap:6px;border-radius:6px;/);
+  assert.match(area, /\.fig button\.help-chip:is\(:hover,:focus-visible\),\.flt-tag \.help-chip:is\(:hover,:focus-visible\)\{background:#E3B54A;/);
+  assert.doesNotMatch(area, /\.card-interests \.help-chip\{border-radius:999px/);
+  assert.match(area, /Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: un fondatore approva la richiesta\./);
+  assert.doesNotMatch(area, /Entra nella community WhatsApp/);
+  assert.match(minor, /Su WhatsApp chiedi di entrare con lo stesso nome che usi qui/);
+});
+
+await t(() => {
+  // Founders' WhatsApp tile: members approved in the last 30 days, newest first, founders left out, no phone or email
+  const at = d => new Date(Date.now() - d * 86400000).toISOString();
+  const mk = (id, nome, dal, extra = {}) => ({id, dal, v: {nome, ruolo: 'ex', anno: 2015, sezione: 'B', email: `${id}@x.it`, contatti: [{t: 'tel', v: '+393331234567', vis: true}], ...extra}});
+  const members = [mk('old', 'Vecchio Iscritto', at(40)), mk('a', 'Anna Prima', at(10)), mk('b', 'Bruno Ultimo', at(1)), mk('f', 'Fondatore Tale', at(2), {fondatore: true}), mk('s', 'Sara Studente', at(5), {ruolo: 'studente', anno: thisYear - 2}), mk('x', 'Senza Data', '')];
+  const list = F.recentJoiners(members);
+  assert.deepEqual(list.map(j => j.id), ['b', 's', 'a']);
+  const html = F.waJoinersHtml(list);
+  assert.match(html, /<h3>Nuovi iscritti da approvare su WhatsApp<\/h3>/);
+  assert.match(html, /approva una richiesta solo se il nome coincide/);
+  assert.ok(html.indexOf('Bruno Ultimo') < html.indexOf('Sara Studente') && html.indexOf('Sara Studente') < html.indexOf('Anna Prima'));
+  assert.match(html, /<strong>Bruno Ultimo<\/strong><span>Ex studente · diploma 2015 · sezione B · approvato il /);
+  assert.match(html, /<strong>Sara Studente<\/strong><span>Studente · dal /);
+  assert.doesNotMatch(html, /Vecchio Iscritto|Fondatore Tale|Senza Data|@x\.it|333|\+39/);
+  assert.match(F.waJoinersHtml([]), /Nessun nuovo iscritto negli ultimi 30 giorni\./);
+  // The welcome says how WhatsApp entry works now: ask with the same name, a founder approves
+  const w = welcome(v, {...env, WHATSAPP_URL: 'https://chat.whatsapp.com/X'}, '');
+  assert.match(w.body, /Su WhatsApp chiedi di entrare con lo stesso nome che hai usato sul sito: uno di noi fondatori approva la richiesta\./);
+  const wm = welcome(stMinor, {...env, WHATSAPP_URL: 'https://chat.whatsapp.com/X'}, '');
+  assert.match(wm.body, /chiedi di entrare con lo stesso nome/);
+  assert.doesNotMatch(welcome(v, env, '').body, /chiedi di entrare/);
+});
+
+// ---- Peer signup and decisions against real SQLite, with a stubbed outbound email provider ----
+const P = await import('../src/peer.js');
+async function peerFixture(overrides = {}, nominees, provider = 'dev-fake') {
+  const {db: DB, raw} = mkD1(), {kv: MESSAGGI} = mkKv(), jobs = [];
+  const e = {...env, AREA: '1', DB, MESSAGGI, MAIL: {send: async () => {}}, RESEND_API_KEY: provider};
+  const taskCtx = {waitUntil: promise => jobs.push(promise)};
+  const drain = async () => { while (jobs.length) await jobs.shift(); };
+  const mk = async (label, extra) => {
+    const email = label + '@example.com';
+    const memberId = await A.createMember(e, {...v, nome: 'Testimone ' + label, email, ...extra});
+    await seedSession(e, label, memberId);
+    return {email, memberId, label};
+  };
+  const first = await mk('first', {fondatore: true}), second = await mk('second');
+  assert.equal(await P.setWitness(e, second.memberId, true), true);
+  await S.addMemberAlias(e, first.memberId, 'alias@example.com');
+  const body = {...ok, email: 'applicant@example.com', ...overrides, testimoni: nominees ?? [{email: 'alias@example.com'}, {nome: ' testimone   SeConD ', anno: diplomaYear}]};
+  const submit = async d => {
+    const response = await W.default.fetch(req('/api/iscrizione', {body: d}), e, taskCtx);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const receipt = await submit(body);
+  const [pending] = await S.listPending(e);
+  const rows = await Promise.all([first, second].map(w => P.listForWitness(e, w.memberId)));
+  const form = (i, word = receipt.parole[i].parola, path = rows[i][0].id) => W.default.fetch(new Request('https://alumnigalileipz.org/area/conferma?id=' + path, {
+    method: 'POST', headers: {Origin: 'https://alumnigalileipz.org', 'Content-Type': 'application/x-www-form-urlencoded', Cookie: 'ag_s=' + [first, second][i].label},
+    body: new URLSearchParams({word}),
+  }), e, taskCtx);
+  const fresh = async i => S.setSessionReauth(e, [first, second][i].label, Date.now());
+  const decide = () => W.decideRequest(e, new URL('https://alumnigalileipz.org'), {id: pending.id, a: 'ok', eta: 'adulto', auto: true});
+  return {e, raw, receipt, first, second, body, rows, submit, pending, form, fresh, decide, drain};
+}
+await t(async () => {
+  const f = await peerFixture({}, undefined, '');
+  const unknown = await f.submit({...f.body, email: 'other@example.com', testimoni: [{email: 'outsider@example.com'}, {nome: 'Persona Sconosciuta', anno: diplomaYear}]});
+  const shape = r => ({ok: r.ok, parole: r.parole.map(x => ({testimone: x.testimone, parola: /^\p{L}+-\p{L}+$/u.test(x.parola)}))});
+  assert.deepEqual(shape(f.receipt), shape(unknown));
+  assert.deepEqual(shape(unknown), {ok: true, parole: [{testimone: 1, parola: true}, {testimone: 2, parola: true}]});
+  assert.notEqual(f.receipt.parole[0].parola, f.receipt.parole[1].parola);
+  const queued = f.raw.prepare("SELECT msg FROM outbox WHERE json_extract(msg, '$.channel') = 'info'").all().map(r => JSON.parse(r.msg));
+  assert.deepEqual(queued.map(m => m.to).sort(), ['applicant@example.com', 'first@example.com', 'other@example.com', 'second@example.com']);
+  for (const m of queued.filter(m => !m.to.match(/^(applicant|other)@/))) {
+    assert.ok(!m.text.includes(f.body.nome) && !m.text.includes(f.body.email));
+    for (const {parola} of f.receipt.parole) assert.ok(!m.text.includes(parola));
+  }
+  assert.deepEqual(f.rows.map(r => Object.keys(r[0]).sort()), Array(2).fill(['anno', 'created', 'expires', 'id', 'nome', 'ruolo', 'sezione']));
+  await f.drain();
+});
+await t(async () => {
+  const f = await peerFixture({}, [{email: 'alias@example.com'}, {email: 'first@example.com'}]);
+  assert.deepEqual(f.rows.map(r => r.length), [1, 0]);
+  assert.equal(f.receipt.parole.length, 2);
+  assert.equal((await f.decide()).ok, false);
+  await f.drain();
+});
+await t(async () => {
+  const f = await peerFixture();
+  assert.equal((await f.form(0)).status, 403, 'a correct word is insufficient without fresh authentication');
+  await S.setSessionReauth(f.e, 'first', Date.now() - 300001);
+  assert.equal((await f.form(0)).status, 403, 'a stale session must reauthenticate');
+  assert.equal(f.raw.prepare('SELECT count(*) AS n FROM peer_audit').get().n, 0);
+  await f.fresh(0);
+  assert.equal((await f.form(0, f.receipt.parole[1].parola)).status, 400, 'words are scoped to one witness assignment');
+  assert.equal((await f.form(0, '  ' + f.receipt.parole[0].parola.toUpperCase() + '  ')).status, 303);
+  await f.drain();
+  assert.ok(await S.getPending(f.e, f.pending.id));
+  assert.deepEqual(f.raw.prepare('SELECT result FROM peer_audit ORDER BY id').all().map(r => r.result), ['wrong', 'confirmed']);
+  await f.fresh(1);
+  assert.equal((await f.form(1)).status, 303);
+  await f.drain();
+  assert.equal(await S.getPending(f.e, f.pending.id), null);
+  const m = await S.getMemberByEmail(f.e, f.body.email);
+  assert.equal(m.maggiorenne, true);
+  assert.equal(f.raw.prepare('SELECT count(*) AS n FROM invites WHERE member_id = ?').get(m.id).n, 1);
+  assert.equal(f.raw.prepare('SELECT count(*) AS n FROM peer_audit').get().n, 0);
+  assert.equal(f.raw.prepare('SELECT count(*) AS n FROM peer_witnesses').get().n, 0);
+});
+for (const d of [{ruolo: 'studente', maggiorenne: true, anno: studentStartYear}, {maggiorenne: false}, {ruolo: 'studente', almeno14: true, anno: studentStartYear}]) await t(async () => {
+  const f = await peerFixture(d);
+  await f.fresh(0); await f.fresh(1);
+  assert.equal((await f.form(0)).status, 303); assert.equal((await f.form(1)).status, 303);
+  await f.drain();
+  assert.equal(await S.getMemberByEmail(f.e, f.body.email), null);
+  assert.equal((await P.summaries(f.e)).get(f.pending.id).filter(r => r.state === 'confirmed').length, 2);
+  assert.equal((await W.decideRequest(f.e, new URL('https://alumnigalileipz.org'), {id: f.pending.id, a: 'ok', eta: d.maggiorenne ? 'adulto' : 'minore'})).ok, true);
+  assert.equal(f.raw.prepare('SELECT count(*) AS n FROM peer_audit').get().n, 0);
+});
+for (const action of ['flagged', 'declined']) await t(async () => {
+  const f = await peerFixture();
+  const r = await W.default.fetch(req('/api/area/conferme', {cookie: 'first', body: {id: f.rows[0][0].id, action}}), f.e, ctx);
+  assert.equal(r.status, 200);
+  const remaining = await P.listForWitness(f.e, f.second.memberId);
+  assert.deepEqual(remaining, f.rows[1]);
+  await f.fresh(1);
+  assert.equal((await f.form(1)).status, 303); await f.drain();
+  assert.equal((await P.summaries(f.e)).get(f.pending.id)[0].state, action);
+  assert.equal(await S.getMemberByEmail(f.e, f.body.email), null);
+});
+await t(async () => {
+  const f = await peerFixture();
+  await f.fresh(0); await f.fresh(1);
+  const attempts = await Promise.all(Array.from({length: 6}, (_, i) => f.form(0, 'wrong-' + i)));
+  assert.deepEqual(attempts.map(r => r.status).sort(), [400, 400, 404, 404, 404, 429]);
+  assert.equal((await f.form(0)).status, 404);
+  assert.equal((await f.form(1)).status, 303); await f.drain();
+  assert.deepEqual(f.raw.prepare('SELECT result FROM peer_audit ORDER BY id').all().map(r => r.result), ['wrong', 'wrong', 'locked', 'confirmed']);
+  assert.ok(await S.getPending(f.e, f.pending.id));
+});
+await t(async () => {
+  const f = await peerFixture();
+  await f.fresh(0);
+  f.raw.prepare('UPDATE pending SET peer_expires = ?').run(S.nowSec());
+  assert.equal((await f.form(0)).status, 404);
+  assert.deepEqual(await P.listForWitness(f.e, f.first.memberId), []);
+  assert.equal((await f.decide()).ok, false);
+  assert.ok(await S.getPending(f.e, f.pending.id), 'the founder window is longer than the peer window');
+  await f.drain();
+  await S.purgeExpired(f.e, Date.now() + 61 * 86400 * 1000);
+  assert.equal(f.raw.prepare('SELECT count(*) AS n FROM peer_witnesses').get().n, 0);
+});
+await t(async () => {
+  const f = await peerFixture();
+  // Force the cap before the next signup, then verify the private receipt is still on-screen and all mail stays queued.
+  await f.drain();
+  f.raw.prepare('UPDATE mail_counts SET count = 100').run();
+  const receipt = await f.submit({...f.body, email: 'capped@example.com'});
+  assert.equal(receipt.parole.length, 2);
+  await f.drain();
+  assert.equal(f.raw.prepare("SELECT count(*) AS n FROM outbox WHERE json_extract(msg, '$.channel') = 'info'").get().n, 3);
+  assert.equal(await S.getMailCount(f.e), 100);
+});
 console.log(`${n} checks pass`);
