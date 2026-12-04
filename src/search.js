@@ -232,8 +232,9 @@ export async function search(env, memberId, args) {
   const {results} = await env.DB.prepare(
     `SELECT m.id, m.nome, m.citta, m.settore, m.universita, m.aiuto, m.aiuto_tags, m.interessi, e.text_hash, e.dims, e.fields, e.vecs
      FROM members m LEFT JOIN member_embeddings e ON e.member_id = m.id AND e.model = ?
-     WHERE m.adult = 1 AND m.visible = 1 AND m.ai_search = 1 AND m.id != ?`
-  ).bind(MODEL, memberId).all();
+     WHERE m.adult = 1 AND m.visible = 1 AND m.ai_search = 1 AND m.id != ?
+       AND m.demo = (SELECT demo FROM members WHERE id = ?)`  // reviewers' sandbox: demo and real members never meet
+  ).bind(MODEL, memberId, memberId).all();
   const rows = (results || []).map(row => ({row, card: cardOf(row)}));
 
   // Query concepts: every meaningful word of every argument; a filter's words count double in their own field.

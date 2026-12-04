@@ -498,7 +498,8 @@ await t('cerca_persone: tag and free-text matching, accents ignored, a criterion
 cool();
 await t('opt-out from Profilo is respected at once; the Profilo checkbox and its validation', async () => {
   const html = await (await fetchW('/area/profilo', {cookie: 'S-found'})).text();
-  assert.match(html, /<input type="checkbox" id="p-ai" checked><span>Trovabile dagli assistenti AI<\/span>/);
+  assert.match(html, /<input type="checkbox" id="p-ai" checked><span>Gli altri iscritti possono trovarmi con il loro assistente AI<\/span>/);
+  assert.match(html, /<b>I tuoi recapiti non vengono mai condivisi<\/b>/);
   assert.match(html, /trovabileAI:document\.getElementById\('p-ai'\)\.checked/);
   assert.equal((await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-found', body: {trovabileAI: 'no'}})).status, 400);
   assert.equal((await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-found', body: {trovabileAI: false}})).status, 200);
@@ -523,6 +524,128 @@ await t('at most 10 results per call, with a «more» flag', async () => {
   assert.equal(r.json.result.structuredContent.risultati.length, 10); assert.equal(r.json.result.structuredContent.altri, true);
   assert.match(r.json.result.content[0].text, /restringi/);
 });
+cool();
+// ---- reviewers' sandbox (migration 0009, scripts/demo-data.mjs): two worlds that never meet ----
+{
+  const D = await import(new URL('../scripts/demo-data.mjs', import.meta.url).href);
+  const REVIEWER = {key: env.EMAIL_HMAC_KEY, email: 'Reviewer+Test@example.com', password: 'review-pass-123'};
+  const DEMO_NAMES = [D.REVIEWER, ...D.DEMO_MEMBERS].map(p => p.nome);
+  const REAL_NAMES = ['Giulia Lorusso', 'Vito Fondatore', 'Mario Rossi', 'Sara Telesca'];
+  const count = (sql, ...a) => raw.prepare(sql).get(...a).n;
+  const realBefore = count('SELECT COUNT(*) AS n FROM members WHERE demo = 0');
+  let demoCookie, demoTokens;
+  await t('demo seed: idempotent, adult visible findable fictional rows only, bad input refused', async () => {
+    for (let i = 0; i < 2; i++) raw.exec(await D.seedSql(REVIEWER));  // seeding twice changes nothing
+    assert.equal(count('SELECT COUNT(*) AS n FROM members WHERE demo = 1'), 13);
+    assert.equal(count('SELECT COUNT(*) AS n FROM members WHERE demo = 1 AND adult = 1 AND visible = 1 AND ai_search = 1 AND founder = 0 AND testimone = 0'), 13);
+    assert.equal(count("SELECT COUNT(*) AS n FROM contacts WHERE member_id LIKE 'de300000-%'"), 6);
+    assert.equal(count('SELECT COUNT(*) AS n FROM members WHERE demo = 0'), realBefore);
+    for (const need of ['Ingegnere aerospaziale', 'Giardiniere', 'Data scientist']) assert.ok(D.DEMO_MEMBERS.some(p => p.settore.startsWith(need)), need);
+    assert.ok(D.DEMO_MEMBERS.filter(p => p.citta === 'Londra' && p.tags.includes('Trasferirsi all’estero')).length >= 3);
+    await assert.rejects(D.seedSql({...REVIEWER, password: 'short'}), /DEMO_REVIEWER_PASSWORD/);
+    await assert.rejects(D.seedSql({...REVIEWER, key: ''}), /EMAIL_HMAC_KEY/);
+    // A reviewer email that already belongs to a real member fails loudly and leaves that member real.
+    const taken = await D.seedSql({...REVIEWER, email: 'mario.rossi@example.com'});
+    assert.throws(() => raw.exec(taken), /UNIQUE/);
+    assert.equal(count('SELECT demo AS n FROM members WHERE id = ?', ids.me), 0);
+    raw.exec(await D.seedSql(REVIEWER));
+  });
+  await t('demo reviewer: password sign-in at /accedi, consent, cerca_persone returns only demo members', async () => {
+    const login = await fetchW('/api/chiave/entra-password', {method: 'POST', body: {email: REVIEWER.email, pw: REVIEWER.password}, origin: SITE});
+    assert.equal(login.status, 200, await login.clone().text());
+    demoCookie = /ag_s=([^;]+)/.exec(login.headers.get('Set-Cookie'))[1];
+    const p = pkce(), q = authQuery(claude, p.challenge);
+    const {redirect} = await (await consent(paramsOf(q), demoCookie)).json();
+    const tok = await fetchW('/oauth/token', {method: 'POST', form: {grant_type: 'authorization_code', code: new URL(redirect).searchParams.get('code'), code_verifier: p.verifier, client_id: claude.client_id, redirect_uri: claude.redirect_uris[0], resource: RESOURCE}});
+    assert.equal(tok.status, 200); demoTokens = await tok.json();
+    const london = await call('cerca_persone', {testo: 'trasferirmi a Londra'}, {token: demoTokens.access_token});
+    const names = london.json.result.structuredContent.risultati.map(x => x.nome);
+    for (const n of ['Giulia Esempio', 'Sara Campione', 'Davide Collaudo']) assert.ok(names.includes(n), `${n} in ${names}`);
+    for (const [args, who] of [[{testo: 'ingegnere aerospaziale'}, 'Marco Prova'], [{testo: 'giardinaggio'}, 'Luca Fittizio'], [{testo: 'data scientist'}, 'Sara Campione'], [{tag: 'Test di Medicina'}, 'Giulia Esempio']]) {
+      const r = await call('cerca_persone', args, {token: demoTokens.access_token});
+      assert.ok(r.json.result.structuredContent.risultati.some(x => x.nome === who), `${who} for ${JSON.stringify(args)}`);
+    }
+    cool();
+    for (const args of [{citta: 'Londra'}, {tag: 'Trasferirsi all’estero'}, {testo: 'Giulia Lorusso medicina'}, {testo: 'Vito Fondatore fisica'}, {citta: 'Bari'}]) {
+      const r = await call('cerca_persone', args, {token: demoTokens.access_token});
+      for (const x of r.json.result.structuredContent.risultati) assert.ok(DEMO_NAMES.includes(x.nome), `real member ${x.nome} reached the demo account`);
+      for (const secret of ['giulia.esempio@esempio.invalid', '+390000000001', '@sara_campione_esempio', 'reviewer+test@example.com']) assert.ok(!r.text.includes(secret));
+    }
+    const me = await call('il_mio_profilo', {}, {token: demoTokens.access_token});
+    assert.equal(me.json.result.structuredContent.nome, 'Andrea Revisore');
+  });
+  cool();
+  await t('demo: a real member never finds a demo member, whatever the query', async () => {
+    for (const args of [{citta: 'Londra'}, {testo: 'Giulia Esempio'}, {testo: 'ingegnere aerospaziale'}, {testo: 'giardinaggio'}, {tag: 'Trasferirsi all’estero'}, {testo: 'Andrea Revisore'}]) {
+      const r = await call('cerca_persone', args, {token: tokens.access_token});
+      for (const x of r.json.result.structuredContent.risultati) assert.ok(!DEMO_NAMES.includes(x.nome), `demo ${x.nome} reached a real member for ${JSON.stringify(args)}`);
+    }
+    assert.deepEqual((await call('cerca_persone', {citta: 'Londra'}, {token: tokens.access_token})).json.result.structuredContent.risultati.map(x => x.nome).sort(), ['Giulia Lorusso', 'Vito Fondatore']);
+  });
+  cool();
+  await t('demo: directory and founders’ counts keep the worlds apart; the founders see only «Dati di prova per i revisori»', async () => {
+    const realArea = await (await fetchW('/area', {cookie: 'S-me'})).text();
+    for (const n of DEMO_NAMES) assert.ok(!realArea.includes(n), `${n} in a real member's directory`);
+    assert.ok(realArea.includes('Giulia Lorusso'));
+    assert.ok(!realArea.includes('Dati di prova'));
+    const demoArea = await (await fetchW('/area', {cookie: demoCookie})).text();
+    for (const n of REAL_NAMES) assert.ok(!demoArea.includes(n), `${n} in the demo directory`);
+    for (const n of ['Giulia Esempio', 'Marco Prova', 'Luca Fittizio']) assert.ok(demoArea.includes(n));
+    const dash = await (await fetchW('/fondatori', {cookie: 'S-founder'})).text();
+    assert.match(dash, /<p class="q" id="demo-count">Dati di prova per i revisori: 13<\/p>/);
+    for (const n of DEMO_NAMES) assert.ok(!dash.includes(n), `${n} on the founders' dashboard`);
+    const real = count('SELECT COUNT(*) AS n FROM members WHERE demo = 0');
+    assert.match(dash, new RegExp(`id="cnt-iscritti">${real}<`));
+    assert.match(dash, new RegExp(`id="members-count" aria-live="polite">${real} iscritti<`));
+    assert.match(dash, /id="cnt-whatsapp">\d+</);
+    assert.doesNotMatch(dash.slice(dash.indexOf('id="wa-nuovi"'), dash.indexOf('id="wa-source"')), /Revisore|Esempio|Prova|Campione|Fittizio/);
+    assert.equal(count('SELECT COUNT(*) AS n FROM eligible_witnesses WHERE id IN (SELECT id FROM members WHERE demo = 1)'), 0);
+    raw.prepare('UPDATE members SET testimone = 1 WHERE id = ?').run(D.REVIEWER_ID);  // even if a witness flag slips in
+    assert.equal(count('SELECT COUNT(*) AS n FROM eligible_witnesses WHERE id = ?', D.REVIEWER_ID), 0);
+    raw.prepare('UPDATE members SET testimone = 0 WHERE id = ?').run(D.REVIEWER_ID);
+  });
+  await t('demo account: no WhatsApp or Telegram invite, no mail to the founders, cannot delete itself', async () => {
+    env.WHATSAPP_URL = 'https://chat.whatsapp.com/DemoCheck123456'; env.TELEGRAM_BOT_TOKEN = 'dev-fake'; env.TELEGRAM_CHAT_ID = '-100';
+    try {
+      assert.ok((await (await fetchW('/area', {cookie: 'S-me'})).text()).includes('DemoCheck123456'));
+      for (const path of ['/area', '/area/profilo', '/area/impostazioni']) {
+        const html = await (await fetchW(path, {cookie: demoCookie})).text();
+        assert.ok(!html.includes('chat.whatsapp.com') && !html.includes('DemoCheck123456'), path);
+      }
+      const outbox = count('SELECT COUNT(*) AS n FROM outbox'), send = env.MAIL.send;
+      let mails = 0; env.MAIL.send = async (...a) => { mails++; return send(...a); };
+      env.DEV = '1';  // the built-in fake Telegram provider: a real adult gets a link, the demo account none
+      try {
+        assert.match((await (await fetchW('/api/area/telegram', {method: 'POST', cookie: 'S-me', body: {}})).json()).link || '', /^https:/);
+        assert.equal((await fetchW('/api/area/telegram', {method: 'POST', cookie: demoCookie, body: {}})).status, 503);
+      } finally { delete env.DEV; }
+      assert.equal(count('SELECT COUNT(*) AS n FROM telegram WHERE member_id = ?', D.REVIEWER_ID), 0);
+      assert.equal((await fetchW('/api/area/collabora', {method: 'POST', cookie: demoCookie, body: {come: 'prova'}})).status, 200);
+      assert.equal((await fetchW('/api/chiave/aiuto', {method: 'POST', body: {email: REVIEWER.email}, origin: SITE})).status, 200);
+      await new Promise(r => setTimeout(r, 50));  // let any queued flush run
+      env.MAIL.send = send;
+      assert.equal(mails, 0); assert.equal(count('SELECT COUNT(*) AS n FROM outbox'), outbox);
+      assert.equal(count("SELECT COUNT(*) AS n FROM throttles WHERE key LIKE 'aiuto:de300000-%'"), 0);
+      assert.equal((await fetchW('/api/area/cancella', {method: 'POST', cookie: demoCookie, body: {currentPw: REVIEWER.password}})).status, 403);
+      assert.equal(count('SELECT COUNT(*) AS n FROM members WHERE id = ?', D.REVIEWER_ID), 1);
+    } finally {
+      delete env.WHATSAPP_URL; delete env.TELEGRAM_BOT_TOKEN; delete env.TELEGRAM_CHAT_ID;
+    }
+  });
+  await t('demo password and remove: new password works, removal deletes every demo row and its grants only', async () => {
+    raw.exec(await D.passwordSql({...REVIEWER, password: 'another-pass-456'}));
+    assert.equal((await fetchW('/api/chiave/entra-password', {method: 'POST', body: {email: REVIEWER.email, pw: 'another-pass-456'}, origin: SITE})).status, 200);
+    assert.equal(count('SELECT COUNT(*) AS n FROM oauth_grants WHERE member_id = ?', D.REVIEWER_ID), 1);
+    raw.exec(D.removeSql());
+    assert.equal(count('SELECT COUNT(*) AS n FROM members WHERE demo = 1'), 0);
+    assert.equal(count("SELECT COUNT(*) AS n FROM contacts WHERE member_id LIKE 'de300000-%'"), 0);
+    assert.equal(count('SELECT COUNT(*) AS n FROM oauth_grants WHERE member_id = ?', D.REVIEWER_ID), 0);
+    assert.equal(count('SELECT COUNT(*) AS n FROM sessions WHERE member_id = ?', D.REVIEWER_ID), 0);
+    assert.equal(count('SELECT COUNT(*) AS n FROM members WHERE demo = 0'), realBefore);
+    assert.equal((await call('il_mio_profilo', {}, {token: demoTokens.access_token})).status, 401);
+    assert.doesNotMatch(await (await fetchW('/fondatori', {cookie: 'S-founder'})).text(), /Dati di prova/);
+  });
+}
 cool();
 await t('modifica_profilo: same validators as Profilo, contacts and visibility untouched', async () => {
   const before = await S.getMember(env, ids.me);

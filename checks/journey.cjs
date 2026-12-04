@@ -161,6 +161,37 @@ async function confirmAsWitness(b, eng, person, applicant, word, password, captu
   } finally { await c.close(); }
 }
 
+// The form asks the age only of students; students 18+ get only help tags and interests (r25).
+async function formBranches(b, eng, who, founderPage) {
+  const {c, p} = await context(b, eng);
+  try {
+    await p.goto(U + '/#unisciti', {waitUntil: 'networkidle'});
+    const shown = async ids => Object.fromEntries(await Promise.all(ids.map(async id => [id, await p.isVisible(id)])));
+    const ALL = ['#w-14', '#w-profilo', '#f-settore', '#f-citta', '#f-uni', '#f-linkedin', '#f-aiu', '#fi-aiu', '#f-presenta', '#f-t1'];
+    const expect = (got, want, label) => { for (const id of ALL) need(got[id] === want.includes(id), `${label}: ${id} ${got[id] ? 'shown' : 'hidden'}`); };
+    expect(await shown(ALL), ['#w-profilo', '#f-settore', '#f-citta', '#f-uni', '#f-linkedin', '#f-aiu', '#fi-aiu', '#f-presenta', '#f-t1'], 'ex studente');
+    await p.locator('input[name=ruolo][value=studente]').tap();
+    expect(await shown(ALL), ['#w-14', '#f-t1'], 'studente, age not chosen');
+    await p.locator('#f-14').tap();
+    expect(await shown(ALL), ['#w-14', '#f-t1'], 'studente 14-17');
+    await p.locator('#f-18').tap();
+    expect(await shown(ALL), ['#w-14', '#w-profilo', '#f-aiu', '#fi-aiu', '#f-presenta', '#f-t1'], 'studente 18+');
+    await p.fill('#f-nome', who.nome); await p.fill('#f-anno', String(new Date().getFullYear() - 4)); await p.fill('#f-sez', 'D'); await p.fill('#f-mail', who.email);
+    await p.locator('#fi-aiu').tap(); await p.fill('#fi-aiu', 'foto');
+    await p.locator('#fi-tag-list').getByRole('button', {name: 'Fotografia', exact: true}).tap();
+    await p.check('#f-ok'); await p.check('#f-regole');
+    await p.click('#form button[type=submit]');
+    await p.waitForSelector('#form.sent', {timeout: 8000});
+    clean(p);
+  } finally { await c.close(); }
+  await founderPage.goto(U + '/fondatori', {waitUntil: 'networkidle'});
+  const row = founderPage.locator('[id^=req-row-]', {hasText: who.email});
+  need(await row.count() === 1, 'student 18+ request not in the dashboard');
+  const text = await row.textContent();
+  need(text.includes('Attività: Studente') && text.includes('Città: Potenza') && text.includes('Interessi: Fotografia') && !text.includes('Università:') && !text.includes('LinkedIn:'), `student 18+ stored as: ${text.replace(/\s+/g, ' ').slice(0, 160)}`);
+  return 'ex: no age, all fields; studente: age choice; 18+: tags only, stored Studente · Potenza';
+}
+
 async function approve(founderPage, eng, who, eta) {
   const p = founderPage;
   await p.goto(U + '/fondatori', {waitUntil: 'networkidle'});
@@ -222,6 +253,7 @@ async function activate(b, eng, link) {
         need(r.ok && r.url === WA, JSON.stringify(r));
         return WA.replace(/[^/]+$/, '…');
       });
+      await step(eng, 'Sign-up form adapts to role and age', () => formBranches(b, eng, {nome: `Studente Percorso ${tag}`, email: `journey-st18-${tag}${eng[0]}@example.com`}, F.p));
       await step(eng, 'Adult signs up on the homepage with tags', () => signUp(b, eng, adult));
       let adultLink, minorLink;
       await step(eng, 'Founder approves the adult in the dashboard', async () => { const r = await approve(F.p, eng, adult, 'adulto'); adultLink = r.invite; return r.note; });

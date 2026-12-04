@@ -36,13 +36,16 @@ await t(() => {
   assert.equal(s.ruolo, 'studente'); assert.equal(s.maggiorenne, false);
 });
 await t(() => {
-  const s18 = validate({...ok, ruolo: 'studente', anno: studentStartYear, maggiorenne: true, settore: 'Quinto anno', citta: 'Potenza'}, now);
-  assert.equal(s18.ruolo, 'studente'); assert.equal(s18.maggiorenne, true); assert.equal(s18.settore, 'Quinto anno'); assert.equal(s18.citta, 'Potenza');
+  // Students 18+ are not asked activity, city, university or LinkedIn: «Studente» and Potenza are stored.
+  const s18 = validate({...ok, ruolo: 'studente', anno: studentStartYear, maggiorenne: true, settore: 'Quinto anno', citta: 'Londra', universita: 'Poli', linkedin: 'https://www.linkedin.com/in/x/', interessi: ['Musica'], presentabile: true}, now);
+  assert.equal(s18.ruolo, 'studente'); assert.equal(s18.maggiorenne, true); assert.equal(s18.settore, 'Studente'); assert.equal(s18.citta, 'Potenza');
+  assert.equal(s18.universita, undefined); assert.equal(s18.linkedin, undefined); assert.deepEqual(s18.interessi, ['Musica']); assert.equal(s18.presentabile, true);
 });
 await t(() => {
-  const exMinor = validate({...ok, ruolo: 'ex', maggiorenne: false, settore: 'Università', presentabile: true}, now);
-  assert.equal(exMinor.ruolo, 'ex'); assert.equal(exMinor.maggiorenne, false);
-  assert.equal(exMinor.settore, undefined); assert.equal(exMinor.presentabile, undefined);
+  // Ex students are not asked their age: they are adults even if an old client sends maggiorenne: false.
+  const ex = validate({...ok, ruolo: 'ex', maggiorenne: false, settore: 'Università', presentabile: true}, now);
+  assert.equal(ex.ruolo, 'ex'); assert.equal(ex.maggiorenne, true);
+  assert.equal(ex.settore, 'Università'); assert.equal(ex.presentabile, true);
 });
 await t(() => assert.deepEqual(validate({...ok, ruolo: 'studente', anno: String(thisYear - 10), almeno14: true}, now), ['anno']));
 await t(() => assert.deepEqual(validate({...ok, anno: futureYear}, now), ['anno']));
@@ -52,7 +55,7 @@ await t(() => {
   assert.equal(u.universita, 'Politecnico di Torino');
   assert.ok(profileRows(u).some(([k, x]) => k === 'Università' && x === u.universita));
   assert.deepEqual(validate({...ok, universita: 'x'.repeat(101)}, now), ['universita']);
-  assert.equal(validate({...ok, maggiorenne: false, universita: 'Non pubblicare'}, now).universita, undefined);
+  assert.equal(validate({...ok, ruolo: 'studente', anno: studentStartYear, almeno14: true, universita: 'Non pubblicare'}, now).universita, undefined);
   assert.equal(validate({...ok, universita: '   '}, now).universita, undefined);
 });
 const prof = {settore: 'Ingegneria aerospaziale', citta: 'Roma', aiuto: 'Consigli su università', linkedin: 'https://www.linkedin.com/in/mario-rossi/', presentabile: true};
@@ -75,7 +78,8 @@ await t(async () => { const u = await link(env, '/api/esci', {e: 'm@x.it'}); ass
 const v = validate({...ok, ...prof}, now);
 const stMinor = validate({...ok, ruolo: 'studente', anno: studentStartYear, almeno14: true}, now);
 const stAdult = validate({...ok, ruolo: 'studente', anno: studentStartYear, maggiorenne: true, sezione: 'C', settore: 'Quinto anno', citta: 'Potenza'}, now);
-const exMinor = validate({...ok, ruolo: 'ex', maggiorenne: false}, now);
+// An ex student the founders approve as a minor (the approval page still allows it).
+const exMinor = {...validate({...ok, ruolo: 'ex'}, now), maggiorenne: false};
 
 await t(() => assert.equal(mails.presentazione, undefined));
 await t(() => {
@@ -519,7 +523,7 @@ await t(async () => {
   // Adult student sees directory and appears without fake Diploma year; can edit Profilo
   const html18 = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S18'}), e, ctx)).text();
   assert.match(html18, /Giulia Lorusso/); assert.match(html18, /Chiara Bruno/);
-  assert.match(html18, /<dt>Ruolo<\/dt><dd>Studente<\/dd><\/div><div><dt>Sezione<\/dt><dd>C<\/dd><\/div><div><dt>Professione<\/dt><dd>Quinto anno<\/dd><\/div><div><dt>Città<\/dt><dd>Potenza<\/dd>/);
+  assert.match(html18, /<dt>Ruolo<\/dt><dd>Studente<\/dd><\/div><div><dt>Sezione<\/dt><dd>C<\/dd><\/div><div><dt>Professione<\/dt><dd>Studente<\/dd><\/div><div><dt>Città<\/dt><dd>Potenza<\/dd>/);
   assert.doesNotMatch(html18, new RegExp(`Diploma ${studentStartYear}`));
   assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {citta: 'Potenza', visibile: true}, cookie: 'S18'}), e, ctx)).status, 200);
 
@@ -1366,8 +1370,9 @@ await t(async () => {
   assert.match(dashHtml, /scrollbar-gutter:stable/);
   assert.match(dashHtml, /\.grip\{touch-action:none\}/);
   assert.doesNotMatch(dashHtml, /scale\(1\.02\)/);
-  assert.match(dashHtml, /class="brand-ico ico-wa"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>WhatsApp/);
-  assert.match(dashHtml, /class="brand-ico ico-tg"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>Telegram/);
+  // No WhatsApp or Telegram icon inside running text: only buttons carry them.
+  assert.doesNotMatch(dashHtml, /<span class="brand-tag"><svg class="brand-ico ico-(wa|tg)"/);
+  assert.doesNotMatch(dashHtml, /<\/svg>(WhatsApp|Telegram)\b/);
 
   // Area: Telegram selectable link + Copia button + Collabora copy & order + directory filter sizing + WhatsApp brand mark
   const areaHtml = await checkCsp(await W.default.fetch(req('/area', {method: 'GET', cookie: 'SA'}), baseEnv, ctx));
@@ -1375,7 +1380,7 @@ await t(async () => {
   assert.match(areaHtml, /id="tg-copy"[^>]*>Copia<\/button>/);
   assert.match(areaHtml, /id="st-tg-copy"/);
   assert.match(areaHtml, /class="b comm-wa"[^>]*><svg class="brand-ico ico-wa"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>Chiedi di entrare su WhatsApp<\/span><\/a>/);
-  assert.match(areaHtml, /<p>WhatsApp è aperto dai 14 anni\. Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: un fondatore approva la richiesta\. Per il gruppo Telegram, riservato ai maggiorenni, puoi chiedere un invito personale\. Non serve mostrare recapiti sulla scheda\.<\/p>/);
+  assert.match(areaHtml, /<p>La community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18\. Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: un fondatore approva la richiesta\. Per Telegram chiedi qui il tuo invito personale\. Non serve mostrare recapiti sulla scheda\.<\/p>/);
   assert.match(areaHtml, /Puoi candidarti, o dirci in che altro modo ti piacerebbe dare una mano\./);
   assert.match(areaHtml, /Mi candido per partecipare al gruppo che guiderà l’associazione/);
   assert.ok(areaHtml.indexOf('id="c-come"') < areaHtml.indexOf('id="c-board"'), 'Collabora textarea must come before checkbox');
@@ -2608,7 +2613,7 @@ await t(async () => {
   assert.equal(validate({...ok, interessi: []}, now).interessi, undefined);
   assert.equal(s1.aiutoModo, 'chat');
   assert.equal(validate({...ok, aiutoTags: []}, now).aiutoTags, undefined);
-  for (const minor of [{...ok, maggiorenne: false}, {...ok, ruolo: 'studente', anno: studentStartYear, almeno14: true}]) {
+  for (const minor of [{...ok, ruolo: 'studente', anno: studentStartYear, almeno14: true}, {...ok, ruolo: 'studente', anno: studentStartYear, almeno14: true, maggiorenne: false}]) {
     const m = validate({...minor, aiutoTags: ['Vivere a Roma'], aiutoModo: 'chat', interessi: ['Musica']}, now);
     assert.equal(m.aiutoTags, undefined); assert.equal(m.aiutoModo, undefined); assert.equal(m.interessi, undefined);
   }
@@ -2809,7 +2814,10 @@ await t(async () => {
   assert.match(area, /\^#\(aiuta\|interesse\)=\(\.\+\)\$/);
   // One look for every directory chip: small, 6 px corners, yellow on hover and focus (no pill-shaped interests any more)
   assert.match(area, /\.fig \.help-chip,\.flt-tag \.help-chip\{min-height:0;padding:4px 10px;gap:6px;border-radius:6px;/);
-  assert.match(area, /\.fig button\.help-chip:is\(:hover,:focus-visible\),\.flt-tag \.help-chip:is\(:hover,:focus-visible\)\{background:#E3B54A;/);
+  assert.match(area, /\.fig button\.help-chip:focus-visible,\.flt-tag \.help-chip:focus-visible\{background:#E3B54A;/);
+  // Hover looks only where a real pointer hovers, so one tap on a phone acts at once.
+  assert.match(area, /@media \(hover:hover\) and \(pointer:fine\)\{\.fig button\.help-chip:hover,\.flt-tag \.help-chip:hover\{background:#E3B54A;/);
+  assert.doesNotMatch(area.replace(/@media \(hover:hover\) and \(pointer:fine\)\{[^{}]*\{[^{}]*\}\}/g, ''), /:hover/);
   assert.doesNotMatch(area, /\.card-interests \.help-chip\{border-radius:999px/);
   assert.match(area, /Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: un fondatore approva la richiesta\./);
   assert.doesNotMatch(area, /Entra nella community WhatsApp/);
@@ -2917,7 +2925,8 @@ await t(async () => {
   assert.equal(f.raw.prepare('SELECT count(*) AS n FROM peer_audit').get().n, 0);
   assert.equal(f.raw.prepare('SELECT count(*) AS n FROM peer_witnesses').get().n, 0);
 });
-for (const d of [{ruolo: 'studente', maggiorenne: true, anno: studentStartYear}, {maggiorenne: false}, {ruolo: 'studente', almeno14: true, anno: studentStartYear}]) await t(async () => {
+// Ex students are always adults since the form stopped asking them their age; students still go to the founders.
+for (const d of [{ruolo: 'studente', maggiorenne: true, anno: studentStartYear}, {ruolo: 'studente', almeno14: true, anno: studentStartYear}]) await t(async () => {
   const f = await peerFixture(d);
   await f.fresh(0); await f.fresh(1);
   assert.equal((await f.form(0)).status, 303); assert.equal((await f.form(1)).status, 303);

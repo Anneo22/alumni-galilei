@@ -14,7 +14,7 @@ const css = base => `@font-face{font-family:Source;src:url(${base}/fonts/sources
 *{box-sizing:border-box}html,body{margin:0;background:transparent}body{color:var(--i);font:400 1.0625rem/1.55 Source,Georgia,serif;padding:2px}
 ::selection{background:#E3B54A;color:#11191E}:focus-visible{outline:2px solid var(--a);outline-offset:4px}a{color:inherit;text-underline-offset:3px}[hidden]{display:none!important}
 ${CARD_CSS}
-.grid{margin:0}.fig.link{cursor:pointer}.fig.link:hover{border-color:color-mix(in srgb,var(--a) 45%,var(--r))}.fig.fig-me.link:hover{border-color:var(--g)}
+.grid{margin:0}.fig.link{cursor:pointer}@media (hover:hover) and (pointer:fine){.fig.link:hover{border-color:color-mix(in srgb,var(--a) 45%,var(--r))}}.fig.fig-me.link:hover{border-color:var(--g)}
 .fig mark{background:color-mix(in srgb,#E3B54A 42%,transparent);color:inherit;border-radius:3px;padding:0 2px;margin:0 -2px}
 .fig .act .b{min-height:40px}.fig .state{margin:0;color:var(--q);font:500 .8125rem/1.4 Commissioner,system-ui,sans-serif}
 .head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin:0 2px 12px}

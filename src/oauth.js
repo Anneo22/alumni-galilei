@@ -517,10 +517,10 @@ async function revokeFromSite(request, env) {
   return (await revokeGrant(env, info.me.id, d.id)) ? area.json({ok: true}) : area.json({ok: false, error: 'assistente'}, 404);
 }
 
-// Profilo: «Trovabile dagli assistenti AI», saved with the rest of the card.
+// Profilo: may other members' own AI assistants find this card? Saved with the rest of the card.
 export function profileAiField(me) {
-  return `<label class="check" style="margin-top:10px"><input type="checkbox" id="p-ai"${me.trovabileAI !== false ? ' checked' : ''}><span>Trovabile dagli assistenti AI</span></label>
-<p class="hint">Con la scheda visibile, gli altri soci maggiorenni possono trovarti anche dal loro assistente AI: nome, tag, città, settore e università, mai i recapiti. <a href="/assistenti">Come funziona</a></p>`;
+  return `<label class="check" style="margin-top:10px"><input type="checkbox" id="p-ai"${me.trovabileAI !== false ? ' checked' : ''}><span>Gli altri iscritti possono trovarmi con il loro assistente AI</span></label>
+<p class="hint">Quando un iscritto maggiorenne cerca nella rete dal suo Claude o ChatGPT, può comparire la tua scheda. <b>I tuoi recapiti non vengono mai condivisi</b> (niente email, telefono o altri contatti): solo quello che c’è sulla scheda. <a href="/assistenti">Come funziona</a></p>`;
 }
 // What area.js needs from here, passed in its deps (no import cycle).
 export const areaDeps = {

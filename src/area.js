@@ -548,8 +548,9 @@ const WA_ICO = '<svg class="brand-ico ico-wa" viewBox="0 0 24 24" aria-hidden="t
 const TG_ICO = '<svg class="brand-ico ico-tg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.14 6.02c.08 0 .27.02.39.12a.42.42 0 0 1 .14.27c.01.08.03.25.02.39-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.21-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.12-.05-.18a.2.2 0 0 0-.21-.02c-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.91-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36Z"/></svg>';
 const CONTACT_ICONS = {...{"email":"<svg class=\"brand-ico ico-email\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"m3 7 9 6 9-6\"/></svg>","tel":"<svg class=\"brand-ico ico-tel\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 3H5a2 2 0 0 0-2 2c0 8.84 7.16 16 16 16a2 2 0 0 0 2-2v-3l-5-2-2 2a12 12 0 0 1-6-6l2-2-2-5Z\"/></svg>","custom":"<svg class=\"brand-ico ico-custom\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2\"/></svg>","globe":"<svg class=\"brand-ico ico-globe\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18\"/></svg>","user":"<svg class=\"brand-ico ico-user\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21v-2a8 8 0 0 1 16 0v2\"/></svg>","li":"<svg class=\"brand-ico ico-li\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14ZM8 10H5.5v8H8v-8ZM6.75 5.7a1.45 1.45 0 1 0 0 2.9 1.45 1.45 0 0 0 0-2.9ZM18.5 13.1c0-2.2-1.2-3.4-3-3.4-1.3 0-2 .7-2.5 1.4V10h-2.5v8H13v-4.3c0-1.1.5-1.9 1.5-1.9s1.5.7 1.5 1.9V18h2.5v-4.9Z\"/></svg>","github":"<svg class=\"brand-ico ico-github\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.86c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1.01.07 1.54 1.04 1.54 1.04.9 1.53 2.35 1.09 2.92.83.09-.65.35-1.09.64-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02A9.58 9.58 0 0 1 12 6.93c.85 0 1.71.11 2.51.34 1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.65c0 .27.18.58.69.48A10 10 0 0 0 12 2Z\"/></svg>","instagram":"<svg class=\"brand-ico ico-instagram\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3.2\" y=\"3.2\" width=\"17.6\" height=\"17.6\" rx=\"5\"/><circle cx=\"12\" cy=\"12\" r=\"4.1\"/><circle cx=\"17.3\" cy=\"6.7\" r=\"1\" fill=\"currentColor\" stroke=\"none\"/></svg>","tiktok":"<svg class=\"brand-ico ico-tiktok\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M15.5 2h3c.3 2.5 1.8 4 4 4.4v3a8 8 0 0 1-4-1.4v7.5a6.5 6.5 0 1 1-6.5-6.5h1v3h-1a3.5 3.5 0 1 0 3.5 3.5V2Z\"/></svg>","youtube":"<svg class=\"brand-ico ico-youtube\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M21.6 7.2a2.8 2.8 0 0 0-2-2C17.9 4.7 12 4.7 12 4.7s-5.9 0-7.6.5a2.8 2.8 0 0 0-2 2C2 8.9 2 12 2 12s0 3.1.4 4.8a2.8 2.8 0 0 0 2 2c1.7.5 7.6.5 7.6.5s5.9 0 7.6-.5a2.8 2.8 0 0 0 2-2c.4-1.7.4-4.8.4-4.8s0-3.1-.4-4.8ZM10 15.4V8.6l6 3.4-6 3.4Z\"/></svg>","facebook":"<svg class=\"brand-ico ico-facebook\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M12 2a10 10 0 1 0 1.6 19.9v-7h2.3l.4-2.9h-2.7v-1.8c0-.8.2-1.4 1.4-1.4h1.5V6.2c-.3 0-1.3-.2-2.4-.2-2.4 0-4 1.4-4 4v2H7.4v2.9h2.7v7A10 10 0 0 0 12 2Z\"/></svg>"}, tg: TG_ICO, wa: WA_ICO};
 const contactIcon = key => Object.hasOwn(CONTACT_ICONS, key) ? CONTACT_ICONS[key] : CONTACT_ICONS.custom;
-export const WA_TAG = `<span class="brand-tag">${WA_ICO}WhatsApp</span>`;
-export const TG_TAG = `<span class="brand-tag">${TG_ICO}Telegram</span>`;
+// Inside running text the services are plain words; only the buttons carry the icons.
+export const WA_TAG = 'WhatsApp';
+export const TG_TAG = 'Telegram';
 const WARN_ICO = '<svg class="warn-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0ZM12 9v4m0 4h.01"/></svg>';
 // Stars as on the homepage under «Chi siamo»: the same four-pointed spark, gold or pale, sparse, beside the pictures only.
 export const STAR = (x, y, s = 1, cls = '') => { const k = +(6 * s).toFixed(2); return `<path class="spark${cls ? ' ' + cls : ''}" d="M${+(x - k).toFixed(2)} ${y}q${k} 0 ${k}-${k}q0 ${k} ${k} ${k}q-${k} 0-${k} ${k}q0-${k}-${k}-${k}Z"/>`; };
@@ -595,9 +596,9 @@ const CSS = `@font-face{font-family:Source;src:url(/fonts/sourceserif4.woff2) fo
 .mast{display:flex;align-items:center;justify-content:space-between;gap:12px;height:71px}
 .name{display:inline-flex;align-items:center;gap:12px;min-height:44px;font:500 2rem/.95 Garamond,Georgia,serif;letter-spacing:-.032em;white-space:nowrap;text-decoration:none;color:var(--i)}.name i{font-weight:500}.name img{display:block;width:40px;height:40px;flex:none}
 .tools{display:flex;align-items:center;gap:6px}.tools form{margin:0}
-.tool{display:grid;place-items:center;min-height:44px;padding-inline:12px;border-radius:6px;font:560 .9375rem/1 Commissioner,system-ui,sans-serif;color:var(--i);text-decoration:none;white-space:nowrap}.tool:hover{background:color-mix(in srgb,var(--i) 7%,transparent)}
+.tool{display:grid;place-items:center;min-height:44px;padding-inline:12px;border-radius:6px;font:560 .9375rem/1 Commissioner,system-ui,sans-serif;color:var(--i);text-decoration:none;white-space:nowrap}@media (hover:hover) and (pointer:fine){.tool:hover{background:color-mix(in srgb,var(--i) 7%,transparent)}}
 .icon{background:transparent;color:var(--i);min-width:44px;width:44px;height:44px;display:grid;place-items:center;border:1px solid transparent;border-radius:6px;padding:0;cursor:pointer}
-.icon:hover{background:var(--c);border-color:var(--r)}
+@media (hover:hover) and (pointer:fine){.icon:hover{background:var(--c);border-color:var(--r)}}
 .icon svg{display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .tools .icon g{display:none}
 [data-theme-choice=light] .tools .sun,[data-theme-choice=dark] .tools .moon,[data-theme-choice=system] .tools .auto{display:inline}
@@ -610,19 +611,19 @@ dialog.search::backdrop{background:rgba(17,25,30,.76)}
 #q::placeholder{color:var(--q);opacity:1}
 .results{padding:10px;display:grid;gap:4px}
 .result{display:grid;gap:3px;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:10px 12px;color:var(--i);cursor:pointer;font-family:Source,Georgia,serif}
-.result:hover,.result[aria-selected=true]{background:var(--p);border-color:var(--r)}
+.result[aria-selected=true]{background:var(--p);border-color:var(--r)}@media (hover:hover) and (pointer:fine){.result:hover{background:var(--p);border-color:var(--r)}}
 .result .t{font-size:1.125rem;font-weight:600;line-height:1.3}
 .result .desc,.results .hint{font:500 .875rem/1.45 Commissioner,system-ui,sans-serif;color:var(--q)}
 .results .hint{padding:8px 12px;margin:0}
 mark{background:#E3B54A;color:#11191E;border-radius:2px}
 .acct{position:relative}
 .avatar-btn{display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:transparent;cursor:pointer}
-.avatar-btn:hover .avatar,.avatar-btn[aria-expanded=true] .avatar{box-shadow:0 0 0 2px var(--g)}
+.avatar-btn[aria-expanded=true] .avatar{box-shadow:0 0 0 2px var(--g)}@media (hover:hover) and (pointer:fine){.avatar-btn:hover .avatar{box-shadow:0 0 0 2px var(--g)}}
 .avatar{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--a);color:var(--o);font:650 .875rem/1 Commissioner,system-ui,sans-serif;letter-spacing:.02em;transition:box-shadow .15s}
 .acct-menu{position:absolute;right:0;top:calc(100% + 6px);min-width:228px;max-width:calc(100vw - 24px);background:var(--c);border:1px solid var(--r);border-radius:10px;padding:6px;box-shadow:0 14px 36px rgba(17,25,30,.16);z-index:30}
 .acct-head{padding:10px 12px 8px;border-bottom:1px solid var(--r);margin-bottom:4px}.acct-head strong{display:block;font:600 .95rem/1.3 Source,Georgia,serif;color:var(--i)}.acct-head span{display:block;font:500 .8125rem/1.3 Commissioner,system-ui,sans-serif;color:var(--q)}
 .acct-menu a,.acct-out{display:flex;align-items:center;width:100%;min-height:44px;padding:0 12px;border:0;border-radius:6px;background:none;color:var(--i);font:550 .9375rem/1 Commissioner,system-ui,sans-serif;text-decoration:none;text-align:left;cursor:pointer}
-.acct-menu a:hover,.acct-out:hover{background:color-mix(in srgb,var(--i) 7%,transparent)}
+@media (hover:hover) and (pointer:fine){.acct-menu a:hover,.acct-out:hover{background:color-mix(in srgb,var(--i) 7%,transparent)}}
 .acct-menu a[aria-current=page]{background:color-mix(in srgb,var(--a) 12%,transparent);font-weight:650}
 .acct-menu hr{border:0;border-top:1px solid var(--r);margin:4px 0}
 #progress{position:absolute;bottom:-1px;left:0;width:100%;height:2px;background:var(--g);transform:scaleX(0);transform-origin:left;pointer-events:none}
@@ -635,7 +636,7 @@ h2{font:480 clamp(1.6rem,2.6vw,2.35rem)/1.08 Source,Georgia,serif;letter-spacing
 h3{font:600 1.125rem/1.3 Source,Georgia,serif;margin:0 0 8px}
 p{margin:0 0 12px;color:var(--q)}
 .hello{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);gap:clamp(32px,6vw,96px);align-items:center}.hello p{max-width:50ch;font-size:clamp(1.0625rem,1.3vw,1.25rem);line-height:1.5}.hello .empty{margin-top:24px;font-size:1rem}
-.crumb{display:inline-flex;align-items:center;gap:6px;min-height:40px;margin-bottom:10px;font:560 .9375rem Commissioner,system-ui,sans-serif;color:var(--q);text-decoration:none}.crumb:hover{color:var(--i)}
+.crumb{display:inline-flex;align-items:center;gap:6px;min-height:40px;margin-bottom:10px;font:560 .9375rem Commissioner,system-ui,sans-serif;color:var(--q);text-decoration:none}@media (hover:hover) and (pointer:fine){.crumb:hover{color:var(--i)}}
 .part{display:grid;grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr);gap:clamp(32px,8vw,120px);align-items:start;margin-top:clamp(56px,7vw,108px)}.part.first{margin-top:clamp(24px,3vw,40px)}.part>header{position:sticky;top:112px}.part>header p{max-width:34ch}.part>div{max-width:640px;min-width:0}
 .box{background:var(--c);border:1px solid var(--r);border-radius:10px;padding:28px 24px}.box+.box{margin-top:18px}
 .danger-zone{padding-top:clamp(32px,4vw,48px);border-top:1px solid color-mix(in srgb,var(--d) 35%,var(--r))}
@@ -644,7 +645,7 @@ svg.warn-ico{display:inline-block;width:1.05em;height:1.05em;flex:none}
 .box.danger{border:1.5px solid var(--d);background:color-mix(in srgb,var(--d) 4%,var(--c))}
 .box.danger h3{color:var(--d)}
 .box.danger .help summary{color:var(--d);font-weight:600}
-.b{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:0 20px;border:0;border-radius:6px;background:var(--a);color:var(--o);font:650 1rem Commissioner,system-ui,sans-serif;cursor:pointer;text-decoration:none}.b:hover{background:color-mix(in srgb,var(--a) 87%,var(--o))}.b.ghost{background:none;color:var(--i);border:1px solid var(--r)}.b.ghost:hover{background:color-mix(in srgb,var(--i) 6%,transparent)}.b.danger{background:var(--d-bg);color:var(--d-fg)}.b.danger:hover{background:color-mix(in srgb,var(--d-bg) 86%,#000)}.b.danger:disabled{opacity:.65;cursor:not-allowed}.b.wide{width:100%}.b.sm{min-height:40px;padding:0 12px;font-size:.875rem}.b[aria-busy=true]{opacity:.6}.b:disabled{opacity:.6;cursor:default}
+.b{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:0 20px;border:0;border-radius:6px;background:var(--a);color:var(--o);font:650 1rem Commissioner,system-ui,sans-serif;cursor:pointer;text-decoration:none}@media (hover:hover) and (pointer:fine){.b:hover{background:color-mix(in srgb,var(--a) 87%,var(--o))}}.b.ghost{background:none;color:var(--i);border:1px solid var(--r)}@media (hover:hover) and (pointer:fine){.b.ghost:hover{background:color-mix(in srgb,var(--i) 6%,transparent)}}.b.danger{background:var(--d-bg);color:var(--d-fg)}@media (hover:hover) and (pointer:fine){.b.danger:hover{background:color-mix(in srgb,var(--d-bg) 86%,#000)}}.b.danger:disabled{opacity:.65;cursor:not-allowed}.b.wide{width:100%}.b.sm{min-height:40px;padding:0 12px;font-size:.875rem}.b[aria-busy=true]{opacity:.6}.b:disabled{opacity:.6;cursor:default}
 .link-btn{background:none;border:0;padding:0;color:var(--a);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .filters{margin:clamp(32px,4vw,52px) 0 0;background:var(--c);border:1px solid var(--r);border-radius:10px;padding:18px}
 .flt-row{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));gap:14px 12px;align-items:end}
@@ -656,15 +657,15 @@ svg.warn-ico{display:inline-block;width:1.05em;height:1.05em;flex:none}
 .flt-count{margin:0;font:500 .9375rem Commissioner,system-ui,sans-serif;color:var(--q)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:16px;margin:20px 0 0;padding:0;list-style:none}
 .fig{background:var(--c);border:1px solid var(--r);border-radius:10px;padding:20px;display:flex;flex-direction:column;gap:8px}
-.fig.fig-me{cursor:pointer;border-color:color-mix(in srgb,var(--g) 70%,var(--r))}.fig.fig-me:hover{border-color:var(--g)}
+.fig.fig-me{cursor:pointer;border-color:color-mix(in srgb,var(--g) 70%,var(--r))}@media (hover:hover) and (pointer:fine){.fig.fig-me:hover{border-color:var(--g)}}
 .who{display:flex;align-items:center;gap:14px;margin-bottom:4px}.medal{width:56px;height:56px;flex:none;color:var(--g);overflow:visible}
 .fig h2{font:600 1.25rem/1.2 Source,Georgia,serif;letter-spacing:-.01em;margin:0;overflow-wrap:anywhere}.fig p{margin:0;font-size:1rem}
 .card-details{margin:0;display:grid;gap:3px;overflow-wrap:anywhere}.fig .card-details{margin-top:4px}.card-details div{display:grid;grid-template-columns:5.25rem minmax(0,1fr);align-items:baseline;line-height:1.35}.card-details dt,.card-details dd{margin:0}.card-details dt,.help-caption{color:var(--q);font:600 .8125rem/1.4 Commissioner,system-ui,sans-serif}.card-details dd{font-size:1rem}.id-bar .card-details div{grid-template-columns:4rem minmax(0,1fr)}
 #directory>h2{font:600 1.65rem/1.2 Source,Georgia,serif;margin:0 0 12px}
 .fig .card-help{display:grid;gap:6px;margin-top:6px;padding-top:10px;border-top:1px solid var(--r);min-width:0}.fig .help-mode{font-size:1rem;line-height:1.4}.help-mode .help-caption{margin-right:6px}.fig .help-note{white-space:pre-line;overflow-wrap:anywhere;line-height:1.4}
-.help-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0;list-style:none}.help-chip,.plain-contact{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--r);border-radius:6px;background:var(--p);color:var(--i);font:550 .875rem/1.3 Commissioner,system-ui,sans-serif;overflow-wrap:anywhere}.help-chips li{max-width:100%}button.help-chip{cursor:pointer;text-align:left}button.help-chip:hover,button.help-chip[aria-pressed=true]{border-color:var(--a);background:color-mix(in srgb,var(--a) 10%,var(--c))}.chip-x{font-size:1.2em;line-height:1}
+.help-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0;list-style:none}.help-chip,.plain-contact{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--r);border-radius:6px;background:var(--p);color:var(--i);font:550 .875rem/1.3 Commissioner,system-ui,sans-serif;overflow-wrap:anywhere}.help-chips li{max-width:100%}button.help-chip{cursor:pointer;text-align:left}button.help-chip[aria-pressed=true]{border-color:var(--a);background:color-mix(in srgb,var(--a) 10%,var(--c))}@media (hover:hover) and (pointer:fine){button.help-chip:hover{border-color:var(--a);background:color-mix(in srgb,var(--a) 10%,var(--c))}}.chip-x{font-size:1.2em;line-height:1}
 /* Directory chips («Può aiutare», «Interessi» and the active filter): one look, small, squared, yellow under the pointer or focus; each filters the directory. */
-.fig .help-chip,.flt-tag .help-chip{min-height:0;padding:4px 10px;gap:6px;border-radius:6px;font-size:.875rem;transition:background-color .12s,border-color .12s,color .12s}.fig button.help-chip:is(:hover,:focus-visible),.flt-tag .help-chip:is(:hover,:focus-visible){background:#E3B54A;border-color:#E3B54A;color:#11191E}.fig button.help-chip:focus-visible,.flt-tag .help-chip:focus-visible{outline-offset:2px}.fig button.help-chip[aria-pressed=true],.flt-tag .help-chip{background:#E3B54A;border-color:#11191E;box-shadow:inset 0 0 0 1px #11191E;color:#11191E;font-weight:650}.flt-tag .help-chip:hover{background:#F0CC6E}
+.fig .help-chip,.flt-tag .help-chip{min-height:0;padding:4px 10px;gap:6px;border-radius:6px;font-size:.875rem;transition:background-color .12s,border-color .12s,color .12s}.fig button.help-chip:focus-visible,.flt-tag .help-chip:focus-visible{background:#E3B54A;border-color:#E3B54A;color:#11191E}@media (hover:hover) and (pointer:fine){.fig button.help-chip:hover,.flt-tag .help-chip:hover{background:#E3B54A;border-color:#E3B54A;color:#11191E}}.fig button.help-chip:focus-visible,.flt-tag .help-chip:focus-visible{outline-offset:2px}.fig button.help-chip[aria-pressed=true],.flt-tag .help-chip{background:#E3B54A;border-color:#11191E;box-shadow:inset 0 0 0 1px #11191E;color:#11191E;font-weight:650}@media (hover:hover) and (pointer:fine){.flt-tag .help-chip:hover{background:#F0CC6E}}
 .flt-tag .help-caption{margin-right:2px}@media(prefers-reduced-motion:reduce){.fig .help-chip,.flt-tag .help-chip{transition:none}}
 .flt-tag{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.tag-editor .help-chips:not(:empty){margin-bottom:8px}.tag-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}.tag-editor .hint{margin:6px 0 0}.tag-status{margin:6px 0 0;font:500 .875rem/1.4 Commissioner,system-ui,sans-serif;color:var(--i)}.tag-status:empty{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;margin:0}
 .tag-suggestions{margin:6px 0 0;padding:8px;border:1px solid var(--r);border-radius:8px;background:color-mix(in srgb,var(--a) 5%,var(--c))}.tag-suggestions>div+div{margin-top:12px}.tag-suggestions .tag-heading{margin:0 0 5px;color:var(--q);font:650 .8125rem/1.4 Commissioner,system-ui,sans-serif}.tag-row{display:flex;flex-wrap:wrap;gap:5px 6px}
@@ -689,12 +690,12 @@ input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 .ct-vis{display:inline-flex;align-items:center;gap:8px;min-height:36px;margin:0;font:500 .875rem Commissioner,system-ui,sans-serif;color:var(--i);cursor:pointer}
 .ct-vis input{width:17px;height:17px;min-height:17px;margin:0;accent-color:var(--a)}
 .dial-btn{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 9px;border:1px solid var(--q);border-radius:6px;background:var(--c);color:var(--i);font:600 .875rem/1 Commissioner,system-ui,sans-serif;white-space:nowrap;cursor:pointer;flex:none}
-.dial-btn:hover{border-color:var(--a)}
+@media (hover:hover) and (pointer:fine){.dial-btn:hover{border-color:var(--a)}}
 .dial-pop{position:absolute;left:0;top:calc(100% + 4px);width:min(280px,calc(100vw - 56px));background:var(--c);border:1px solid var(--r);border-radius:8px;padding:8px;box-shadow:0 12px 30px rgba(17,25,30,.18);z-index:25}
 .dial-pop input{min-height:38px;padding:6px 10px;font-size:.9rem;margin-bottom:6px}
 .dial-opts{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 .dial-opts button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:38px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--i);font:500 .875rem/1.2 Commissioner,system-ui,sans-serif;text-align:left;cursor:pointer}
-.dial-opts button:hover{background:color-mix(in srgb,var(--i) 7%,transparent)}
+@media (hover:hover) and (pointer:fine){.dial-opts button:hover{background:color-mix(in srgb,var(--i) 7%,transparent)}}
 .dial-opts .dc{color:var(--q);font-variant-numeric:tabular-nums}
 .gbtn{color-scheme:light;margin-top:14px;min-height:44px;display:flex;justify-content:center}.or{display:flex;align-items:center;gap:12px;margin:24px 0 0;font:500 .875rem Commissioner,system-ui,sans-serif;color:var(--q)}.or::before,.or::after{content:'';flex:1;border-top:1px solid var(--r)}
 .help{margin-top:18px}.help summary{cursor:pointer;font:500 .9375rem Commissioner,system-ui,sans-serif;color:var(--q);padding:10px 0;min-height:44px}.help form{margin-top:6px}
@@ -704,7 +705,7 @@ input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 .reauth-box{border:1px solid var(--r);border-radius:8px;padding:14px;background:var(--p);margin-bottom:14px}
 .reauth-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}.reauth-acts .gbtn,.ra-controls .gbtn{min-height:44px;margin:0;align-items:center;justify-content:flex-start}.reauth-acts>.b,.ra-controls>.b{min-height:44px}.gbtn.gfail{min-height:0;font:500 .875rem/1.4 Commissioner,system-ui,sans-serif;color:var(--q)}.google-note{margin:8px 0 0;font-size:.8125rem;text-align:center}
 .comm-acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.comm-acts .b,.tg-acts .b{padding:10px 18px;text-align:center;max-width:100%;gap:10px}.comm-acts .brand-ico,.tg-acts .brand-ico{width:1.3em;height:1.3em;margin:0;flex:none}
-#community .b.comm-wa{--comm:#087447}#community .b.comm-tg{--comm:#006ba4}#community .b:is(.comm-wa,.comm-tg){background:var(--comm);color:#fff}#community .b:is(.comm-wa,.comm-tg):hover{background:color-mix(in srgb,var(--comm) 86%,#000)}#community .b:is(.comm-wa,.comm-tg):disabled{opacity:1;cursor:default}
+#community .b.comm-wa{--comm:#087447}#community .b.comm-tg{--comm:#006ba4}#community .b:is(.comm-wa,.comm-tg){background:var(--comm);color:#fff}@media (hover:hover) and (pointer:fine){#community .b:is(.comm-wa,.comm-tg):hover{background:color-mix(in srgb,var(--comm) 86%,#000)}}#community .b:is(.comm-wa,.comm-tg):disabled{opacity:1;cursor:default}
 @media(max-width:620px){#community .comm-acts .b{width:100%;padding-inline:10px}}
 .tg-out{margin-top:18px;padding-top:16px;border-top:1px solid var(--r)}.tg-out .hint{margin-top:10px}
 .tg-acts{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
@@ -745,7 +746,7 @@ input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 .door{padding-top:40px}.door .name{gap:14px;font-size:clamp(1.9rem,9.8vw,2.4rem)}.door .name img{width:48px;height:48px}.box{padding:22px 18px}.flt-row{grid-template-columns:1fr}.ct-top{grid-template-columns:1fr}}
 @media(max-width:370px){:root{--gutter:16px}}
 @media(max-width:620px){:root{--gutter:min(16px,4.4vw)}}
-html{touch-action:manipulation}
+html{touch-action:manipulation}a,button,summary,label,input{-webkit-tap-highlight-color:transparent}
 @media(hover:none),(pointer:coarse){input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:max(1rem,16px)!important}}
 @media(max-width:355px){.name{gap:6px;font-size:1.18rem}.name img{width:28px;height:28px}.tools{gap:0}.tools .icon{min-width:38px;width:38px;height:40px}.avatar-btn{width:42px;height:42px}.avatar{width:36px;height:36px}}
 /* Sections nav in the header, the homepage's: a box marks the section you are in; on phones a second row under the name. */
@@ -753,7 +754,7 @@ html{touch-action:manipulation}
 .seg-row{min-width:0;display:flex;align-items:center}
 .seg{position:relative;display:flex;align-items:center;gap:4px;font:520 .885rem/1 Commissioner,system-ui,sans-serif;isolation:isolate}
 .seg a{white-space:nowrap;padding-inline:14px;min-height:44px;display:grid;place-items:center;text-decoration:none;color:var(--q);border-radius:6px}
-.seg a:hover,.seg a[aria-current=true]{color:var(--i)}
+.seg a[aria-current=true]{color:var(--i)}@media (hover:hover) and (pointer:fine){.seg a:hover{color:var(--i)}}
 .seg .hov{position:absolute;z-index:-2;top:3px;left:0;height:38px;border-radius:6px;background:color-mix(in srgb,var(--i) 6%,transparent);pointer-events:none;opacity:0;transition:transform .35s cubic-bezier(.19,1,.22,1),width .35s cubic-bezier(.19,1,.22,1),opacity .15s}
 .seg.hov-fresh .hov{transition:opacity .15s}
 .seg .pill{position:absolute;z-index:-1;top:3px;left:0;height:38px;border:1px solid var(--r);border-radius:6px;background:var(--c);pointer-events:none;opacity:0;transition:transform .5s cubic-bezier(.19,1,.22,1),width .5s cubic-bezier(.19,1,.22,1),opacity .2s}
@@ -915,6 +916,9 @@ async function listVisibleCards(env, me) {
   if (!isAdult(me)) return [];
   return store.listVisibleCards(env, me.id);
 }
+
+// The env a signed-in page sees. The reviewers' demo accounts (migration 0009) get no WhatsApp or Telegram invite.
+const pageEnv = (env, me, wa) => me.demo ? {...env, WHATSAPP_URL: '', TELEGRAM_BOT_TOKEN: '', TELEGRAM_CHAT_ID: ''} : {...env, WHATSAPP_URL: wa.url};
 
 function accountNav(me, current = '') {
   const roleLabel = me.v.ruolo === 'studente' ? (isAdult(me) ? 'Studente · 18+' : 'Studente') : (isAdult(me) ? 'Ex studente' : 'Ex studente · minorenne');
@@ -1100,11 +1104,11 @@ function areaPage(me, cards, env, confirmations = []) {
   const waAsk = 'Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: un fondatore approva la richiesta.';
   const commText = adult
     ? (wa && showTg
-      ? `WhatsApp è aperto dai 14 anni. ${waAsk} Per il gruppo Telegram, riservato ai maggiorenni, puoi chiedere un invito personale. Non serve mostrare recapiti sulla scheda.`
+      ? `La community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18. ${waAsk} Per Telegram chiedi qui il tuo invito personale. Non serve mostrare recapiti sulla scheda.`
       : wa
-        ? `La community WhatsApp è aperta a tutta la rete dai 14 anni. ${waAsk} Puoi partecipare senza mostrare recapiti sulla scheda.`
-        : `Il gruppo Telegram è riservato ai maggiorenni: puoi ottenere qui il tuo invito personale. Mostrare recapiti sulla scheda non è mai obbligatorio per partecipare.`)
-    : `La community WhatsApp della rete è aperta a tutti gli iscritti dai 14 anni. ${waAsk} Nel gruppo gli altri membri vedono il tuo nome e il tuo numero di telefono; prima di entrare leggi il <a href="/regole">regolamento</a>.`;
+        ? `La community WhatsApp è aperta dai 14 anni. ${waAsk} Non serve mostrare recapiti sulla scheda.`
+        : `Il gruppo Telegram è aperto dai 18 anni: chiedi qui il tuo invito personale. Non serve mostrare recapiti sulla scheda.`)
+    : `La community WhatsApp è aperta dai 14 anni. ${waAsk} Nel gruppo gli altri vedono il tuo nome e il tuo numero di telefono: prima di entrare leggi il <a href="/regole">regolamento</a>.`;
   const commBody = adult
     ? `<div class="comm-acts" id="comm-acts">${wa ? `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">${WA_ICO}<span>Chiedi di entrare su WhatsApp</span></a>` : ''}${showTg ? `<button type="button" class="b comm-tg" id="tg-btn">${TG_ICO}<span>Ottieni il tuo invito Telegram</span></button>` : ''}</div>${showTg ? `<div class="tg-out" id="tg-out" aria-live="polite" hidden><div class="tg-acts"><a class="b" id="tg-link" href="https://t.me/" rel="noopener noreferrer" target="_blank">${TG_ICO}<span>Apri Telegram</span></a><button type="button" class="b ghost" id="tg-copy">Copia</button></div><code class="tg-url" id="tg-url" tabindex="0"></code><p class="st" id="st-tg-copy" role="status"></p><p class="hint">Il link vale 24 ore e per una sola persona: non inoltrarlo.</p></div><p class="st" id="st-tg" role="status"></p>` : ''}`
     : `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">${WA_ICO}<span>Chiedi di entrare su WhatsApp</span></a>`;
@@ -1115,7 +1119,7 @@ function areaPage(me, cards, env, confirmations = []) {
   const main = adult ? `${HATCH}${hello(`<p>Scopri gli iscritti maggiorenni che hanno scelto di condividere la propria scheda e scrivi direttamente a chi ha reso disponibile un recapito.${!me.visibile ? ' La tua scheda è nascosta: puoi gestirla da <a href="/area/profilo">Profilo</a>.' : ''}</p>`)}
 ${peer.cards(confirmations, esc)}${figs}${commSection}
 <section class="part" id="collabora"><header><h2>Collabora</h2><p>Stiamo formando il gruppo che guiderà l’associazione. Puoi candidarti, o dirci in che altro modo ti piacerebbe dare una mano.</p></header><div><form class="box" id="col"><label for="c-come" style="margin-top:0">Come vorresti contribuire</label><textarea id="c-come" maxlength="1500" rows="3"></textarea><label class="check" style="margin-top:12px"><input type="checkbox" id="c-board"><span>Mi candido per partecipare al gruppo che guiderà l’associazione</span></label><button class="b" style="margin-top:18px">Invia</button><p class="st" id="st-col" role="status"></p></form></div></section>${agentSection}`
-    : `${hello(`<p>Qui trovi notizie, inviti alle iniziative e l’accesso alla community ${WA_TAG}. Finché sei minorenne non compari nella directory e non vedi le schede degli altri iscritti.</p><p class="empty">Ancora nessuna iniziativa in programma. Ti avvisiamo noi.</p>`)}${commSection}${agentSection}`;
+    : `${hello(`<p>Qui trovi notizie, inviti alle iniziative e la community ${WA_TAG}. Fino ai 18 anni non compari nella directory e non vedi le schede degli altri.</p><p class="empty">Ancora nessuna iniziativa in programma. Ti avvisiamo noi.</p>`)}${commSection}${agentSection}`;
 
   const adultScript = `
 const norm=s=>String(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[’‘]/g,"'").toLowerCase().trim();
@@ -1323,7 +1327,7 @@ function profiloPage(me, env, cards = [], deps = {}) {
     ? `Studente · sezione ${esc(v.sezione || '')}${adult ? ' · 18+ verificato' : ''}`
     : `Diploma ${esc(v.anno || '')} · sezione ${esc(v.sezione || '')}${adult ? '' : ' · minorenne'}`;
   if (!adult) {
-    return shell('Profilo', {nav: accountNav(me, 'profilo'), seg: areaSections(me, env), main: `<a class="crumb" href="/area">← Torna all’area</a><h1 id="profilo">Profilo</h1><div class="box" style="max-width:640px"><div class="id-bar">${FIG.replace('class="medal"', 'class="medal" style="width:48px;height:48px"')}<div><h3>${esc(v.nome)}</h3><p style="margin:0">${idLine}</p></div></div><p>Finché sei minorenne il tuo profilo non compare nella directory degli iscritti e nessun recapito viene mostrato agli altri membri.</p><p style="margin:0">Quando compi 18 anni puoi chiedere l’attivazione delle funzioni per maggiorenni dalle <a href="/area/impostazioni">Impostazioni</a>.</p></div>${HATCH}`}, {wide: true, home: '/area', search: {items: areaSearchItems(me, env), adult: false}});
+    return shell('Profilo', {nav: accountNav(me, 'profilo'), seg: areaSections(me, env), main: `<a class="crumb" href="/area">← Torna all’area</a><h1 id="profilo">Profilo</h1><div class="box" style="max-width:640px"><div class="id-bar">${FIG.replace('class="medal"', 'class="medal" style="width:48px;height:48px"')}<div><h3>${esc(v.nome)}</h3><p style="margin:0">${idLine}</p></div></div><p>Fino ai 18 anni la tua scheda non compare nella directory e nessun recapito è visibile agli altri.</p><p style="margin:0">Quando compi 18 anni chiedi l’attivazione dalle <a href="/area/impostazioni">Impostazioni</a>.</p></div>${HATCH}`}, {wide: true, home: '/area', search: {items: areaSearchItems(me, env), adult: false}});
   }
   const initialContacts = initialContactRows(me);
   const help = store.resolveMemberHelp(v);
@@ -1502,7 +1506,7 @@ ${hasPasskey ? `<div class="box" id="passkey"><h3>Chiavi d’accesso</h3><p clas
 
   const sessSection = `<section class="part" id="sessioni"><header><h2>Sessioni attive</h2><p>I dispositivi su cui sei entrato negli ultimi 30 giorni. Puoi chiudere le altre sessioni in qualsiasi momento.</p></header><div><div class="box">${sessions.length ? `<ul class="rows" id="ses-list">${sessions.map(s => `<li><div><strong>${esc(s.label || 'Browser')}${s.sid === curSid ? '<span class="badge">Questa sessione</span>' : ''}</strong><span>Accesso: ${esc(formatWhen(s.at))}</span></div>${s.sid && s.sid !== curSid ? `<button type="button" class="b ghost sm" data-rev-ses="${esc(s.sid)}">Chiudi</button>` : ''}</li>`).join('')}</ul>` : '<p style="margin:0">Questa sessione è attiva.</p>'}${otherSessions.length ? '<p style="margin:16px 0 0"><button type="button" class="b ghost sm" id="rev-all">Chiudi tutte le altre sessioni</button></p>' : ''}<p class="st" id="st-ses" role="status"></p></div></div></section>`;
 
-  const adultSection = !adult ? `<section class="part" id="maggiore-eta"><header><h2>Passaggio alla maggiore età</h2><p>L’accesso alla directory e al gruppo ${TG_TAG} dipende dall’età verificata, non dallo stato scolastico.</p></header><div><div class="box"><p>Hai compiuto 18 anni? Invia una richiesta ai fondatori: dopo la verifica potrai vedere le schede degli iscritti maggiorenni, ricevere l’invito a ${TG_TAG} e scegliere nel Profilo se mostrare la tua scheda.</p><button type="button" class="b" id="ask-adult">Ho compiuto 18 anni: chiedi l’attivazione</button><p class="st" id="st-adult" role="status"></p></div></div></section>` : '';
+  const adultSection = !adult ? `<section class="part" id="maggiore-eta"><header><h2>Passaggio alla maggiore età</h2><p>Directory e gruppo ${TG_TAG} si aprono dai 18 anni.</p></header><div><div class="box"><p>Hai compiuto 18 anni? Chiedi l’attivazione ai fondatori: dopo la verifica vedi le schede degli iscritti maggiorenni, ricevi l’invito ${TG_TAG} e scegli nel Profilo se mostrare la tua scheda.</p><button type="button" class="b" id="ask-adult">Ho compiuto 18 anni: chiedi l’attivazione</button><p class="st" id="st-adult" role="status"></p></div></div></section>` : '';
 
   const exitSection = `<section class="part" id="esci-sessione"><header><h2>Uscita</h2><p>Chiudi solo la sessione attiva su questo dispositivo.</p></header><div><div class="box"><h3>Chiudi la sessione</h3><p>Potrai rientrare in qualsiasi momento da Accedi.</p><form method="post" action="/esci"><button class="b ghost">Esci da questo dispositivo</button></form></div></div></section>
 <section class="part danger-zone" id="zona-pericolosa"><header><h2 class="danger-h">${WARN_ICO}<span>Cancellazione dell’account</span></h2><p>Questa azione è definitiva e cancella subito il tuo account sul sito.</p></header><div><div class="box danger"><h3>Esci dalla rete</h3><p>Questa azione cancella subito i tuoi dati sul server dell’area riservata e avvisa i fondatori di rimuoverti dai gruppi e cancellare le email entro 30 giorni.</p>
@@ -1631,21 +1635,21 @@ export async function handle(request, env, ctx, url, deps) {
     const me = await sessionMember(request, env);
     if (!me) return redirect('/accedi');
     const [cards, wa, confirmations] = await Promise.all([listVisibleCards(env, me), getWhatsAppConfig(env), me.testimone && isAdult(me) ? peer.listForWitness(env, me.id) : []]);
-    return areaPage(me, cards, {...env, WHATSAPP_URL: wa.url}, confirmations);
+    return areaPage(me, cards, pageEnv(env, me, wa), confirmations);
   }
   if (p === '/area/profilo') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const me = await sessionMember(request, env);
     if (!me) return redirect('/accedi');
     const [cards, wa] = await Promise.all([listVisibleCards(env, me), getWhatsAppConfig(env)]);
-    return profiloPage(me, {...env, WHATSAPP_URL: wa.url}, cards, deps);
+    return profiloPage(me, pageEnv(env, me, wa), cards, deps);
   }
   if (p === '/area/impostazioni') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     const info = await sessionInfo(request, env);
     if (!info) return redirect('/accedi');
     const [sessions, cards, wa, assistants] = await Promise.all([store.listMemberSessions(env, info.me.id), listVisibleCards(env, info.me), getWhatsAppConfig(env), isAdult(info.me) && deps.assistants ? deps.assistants(env, info.me) : null]);
-    return impostazioniPage(info.me, info.ses.sid, {...env, WHATSAPP_URL: wa.url}, sessions, cards, assistants);
+    return impostazioniPage(info.me, info.ses.sid, pageEnv(env, info.me, wa), sessions, cards, assistants);
   }
 
   // JSON APIs
@@ -1711,7 +1715,7 @@ export async function handle(request, env, ctx, url, deps) {
     if (!b.ok) return b.error;
     const email = String(data.email || '').trim().toLowerCase().slice(0, 200);
     const m = email && await store.getMemberByEmail(env, email);
-    if (m && !(await store.getThrottle(env, `aiuto:${m.id}`))) {
+    if (m && !m.demo && !(await store.getThrottle(env, `aiuto:${m.id}`))) {  // a demo account never writes to the founders
       await store.setThrottle(env, {key: `aiuto:${m.id}`, memberId: m.id, ttl: 3600});
       await deps.queue(env, ctx, deps.mails.recupero(m.v, new Date().toISOString(), await deps.link(env, '/api/accesso', {id: m.id, a: 'nuovo'})), false);
       await b.commit();
@@ -1832,7 +1836,7 @@ export async function handle(request, env, ctx, url, deps) {
 
   if (p === '/api/area/maggiorenne') {
     if (isAdult(me)) return json({ok: true, gia: true});
-    if (!(await store.getThrottle(env, `mag:${me.id}`))) {
+    if (!me.demo && !(await store.getThrottle(env, `mag:${me.id}`))) {
       await store.setThrottle(env, {key: `mag:${me.id}`, memberId: me.id, ttl: 30 * DAY});
       await deps.queue(env, ctx, deps.mails.maggiorenne(me.v, new Date().toISOString(), await deps.link(env, '/api/accesso', {id: me.id, a: 'maggiorenne'})), false);
     }
@@ -1840,6 +1844,7 @@ export async function handle(request, env, ctx, url, deps) {
   }
 
   if (p === '/api/area/cancella') {  // leave the network: everyone, minors included
+    if (me.demo) return json({ok: false, error: 'demo'}, 403);  // the reviewers' account stays until the founders remove the demo data
     const ra = await requireReauth();
     if (!ra.ok) return ra.res;
     await revoke(env, me.id);
@@ -2137,7 +2142,7 @@ export async function handle(request, env, ctx, url, deps) {
   }
 
   if (p === '/api/area/telegram') {
-    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || (!deps.telegramInviteWithLabel && !deps.telegramInvite)) {
+    if (me.demo || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || (!deps.telegramInviteWithLabel && !deps.telegramInvite)) {
       return json({ok: false, error: 'telegram'}, 503);
     }
     const tgState = await store.getTelegramState(env, me.id);
@@ -2157,6 +2162,7 @@ export async function handle(request, env, ctx, url, deps) {
   }
 
   if (p === '/api/area/collabora') {
+    if (me.demo) return json({ok: true});  // a demo account never writes to the founders
     const come = String(data.come ?? '').trim().slice(0, 1500);
     await deps.queue(env, ctx, deps.mails.collabora({nome: me.v.nome, email: me.v.email, come: (data.board === true ? 'Si candida per il gruppo che guiderà l’associazione.\n\n' : '') + come}, new Date().toISOString(), env), false);
     return json({ok: true});

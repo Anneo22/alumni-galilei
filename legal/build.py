@@ -26,6 +26,7 @@ def inline(t):
     t = re.sub(r'\((https://resend\.com/legal/dpa)\)', r'(<a href="\1">resend.com/legal/dpa</a>)', t)
     t = re.sub(r'\b(112|114|19696)\b', r'<a href="tel:\1">\1</a>', t)
     t = re.sub(r'`([^`]+)`', r'<code>\1</code>', t)
+    t = re.sub(r'\[([^\]]+)\]\((/[a-z]*)\)', r'<a href="\2">\1</a>', t)  # site links, e.g. [Contatti](/contatti)
     t = t.replace('«Usa Alumni Galilei dal tuo assistente AI»', '<a href="assistenti">Usa Alumni Galilei dal tuo assistente AI</a>')
     t = t.replace("I dettagli sono nell'informativa privacy.", 'I dettagli sono nell\'<a href="privacy">informativa privacy</a>.')
     t = t.replace('usa la pagina Segnalazioni.', 'usa la pagina <a href="segnalazioni">Segnalazioni</a>.')

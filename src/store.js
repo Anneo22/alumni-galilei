@@ -172,6 +172,7 @@ function hydrateMember(row, contacts = [], passkeys = [], tgJoined = false) {
   if (tgJoined) m.tgJoined = true;
   m.testimone = (row.testimone ?? row.founder) === 1;
   m.trovabileAI = row.ai_search !== 0;  // «Trovabile dagli assistenti AI» (migration 0006; default on)
+  if (row.demo === 1) m.demo = true;  // reviewers' sandbox (migration 0009): never invited, never shown to real members
   return m;
 }
 
@@ -315,9 +316,10 @@ export async function deleteMember(env, id) {
   return true;
 }
 
+// Real members only: the reviewers' demo members (migration 0009) are counted apart by countDemoMembers.
 export async function listMembers(env) {
   const [mRes, cRes, kRes, tRes] = await env.DB.batch([
-    env.DB.prepare('SELECT * FROM members ORDER BY dal DESC'),
+    env.DB.prepare('SELECT * FROM members WHERE demo = 0 ORDER BY dal DESC'),
     env.DB.prepare('SELECT member_id, position, type, label, value, visible FROM contacts ORDER BY member_id, position ASC'),
     env.DB.prepare('SELECT member_id, credential_id, spki, sign_count, created_at FROM passkeys ORDER BY member_id, created_at ASC'),
     env.DB.prepare('SELECT member_id FROM telegram WHERE joined_at IS NOT NULL'),
@@ -338,19 +340,25 @@ export async function listMembers(env) {
   );
 }
 
+export async function countDemoMembers(env) {
+  return Number(await env.DB.prepare('SELECT COUNT(*) AS n FROM members WHERE demo = 1').first('n') || 0);
+}
+
 // Directory cards built directly from SQL (no KV metadata, no 980-byte cap).
+// Same world as the viewer: a demo account sees only demo cards, a real member only real ones (none if meId is unknown).
 export async function listVisibleCards(env, meId) {
+  const sameWorld = 'demo = (SELECT demo FROM members WHERE id = ?)';
   const [mRes, cRes] = await env.DB.batch([
     env.DB.prepare(
-      'SELECT id, ruolo, nome, anno, sezione, citta, settore, universita, aiuto, aiuto_tags, aiuto_modo, interessi FROM members WHERE adult = 1 AND visible = 1'
-    ),
+      `SELECT id, ruolo, nome, anno, sezione, citta, settore, universita, aiuto, aiuto_tags, aiuto_modo, interessi FROM members WHERE adult = 1 AND visible = 1 AND ${sameWorld}`
+    ).bind(meId || ''),
     env.DB.prepare(
       `SELECT c.member_id, c.type, c.label, c.value
        FROM contacts c
        INNER JOIN members m ON m.id = c.member_id
-       WHERE m.adult = 1 AND m.visible = 1 AND c.visible = 1
+       WHERE m.adult = 1 AND m.visible = 1 AND c.visible = 1 AND m.${sameWorld}
        ORDER BY c.member_id, c.position ASC`
-    ),
+    ).bind(meId || ''),
   ]);
   const contactsByMember = new Map();
   for (const c of (cRes.results || [])) {

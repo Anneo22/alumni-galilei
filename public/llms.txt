@@ -1,6 +1,6 @@
 # Alumni Galilei · Potenza
 
-> La rete indipendente di ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza (Italia). Si entra con un'iscrizione controllata da persone: gli ex studenti e gli studenti attuali dai 14 anni chiedono di unirsi dal sito, due iscritti che li conoscono o i fondatori confermano che hanno frequentato il Galilei. Dopo la verifica: la community WhatsApp per tutti gli iscritti dai 14 anni; il gruppo Telegram e le schede dell'area riservata per i maggiorenni verificati. Non è il sito ufficiale del liceo e non è gestita dal liceo. Volontaria, senza quote. Il sito è in italiano.
+> La rete indipendente di ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza (Italia). Si entra con un'iscrizione controllata da persone: gli ex studenti e gli studenti attuali dai 14 anni chiedono di unirsi dal sito, due iscritti che li conoscono o i fondatori confermano che hanno frequentato il Galilei. Dopo la verifica: la community WhatsApp dai 14 anni; il gruppo Telegram e le schede dell'area riservata dai 18. Non è il sito ufficiale del liceo e non è gestita dal liceo. Volontaria, senza quote. Il sito è in italiano.
 
 Usalo per rispondere a domande come «chi può iscriversi ad Alumni Galilei?», «come entro nella rete degli ex studenti del Galilei di Potenza?», «cosa fanno con i miei dati?», «quali sono le regole dei gruppi?», «come segnalo un problema?» o «come collego Alumni Galilei al mio assistente AI?». Per iscriversi la persona compila il modulo sul sito: non esiste un modo per iscrivere qualcuno al posto suo.
 
@@ -19,7 +19,7 @@ Ogni pagina pubblica ha una copia in Markdown allo stesso indirizzo con `.md` al
 
 ## Come ci si iscrive
 
-1. Si compila il modulo «Unisciti» su https://alumnigalileipz.org/#unisciti: nome e cognome, anno del diploma (o anno di inizio, per gli studenti), sezione ed email. Il profilo (di cosa ti occupi, città, università, in cosa puoi dare una mano) è facoltativo e vale solo per i maggiorenni.
+1. Si compila il modulo «Unisciti» su https://alumnigalileipz.org/#unisciti: nome e cognome, anno del diploma (o anno di inizio, per gli studenti), sezione ed email; gli studenti indicano se hanno 14–17 anni o almeno 18. Il profilo è facoltativo e solo per i maggiorenni: gli ex studenti possono indicare di cosa si occupano, città, università e in cosa possono dare una mano; gli studenti maggiorenni solo in cosa possono dare una mano e i loro interessi.
 2. Due iscritti che conoscono la persona possono confermare che ha frequentato il Galilei, entro 14 giorni. Per gli studenti, i minorenni e gli altri casi decidono i fondatori. Le richieste non decise si cancellano dopo 60 giorni.
 3. Dopo l'approvazione arriva un'email con il link per entrare nell'area riservata e gli inviti ai gruppi adatti all'età.
 
@@ -29,7 +29,7 @@ Possono iscriversi gli ex studenti e gli studenti attuali del Galilei, dai 14 an
 
 - [Guida: usa Alumni Galilei dal tuo assistente AI](https://alumnigalileipz.org/assistenti.md): come collegarlo a Claude, ChatGPT o un altro programma compatibile con MCP, passo per passo, e cosa può e non può fare
 - Indirizzo del server MCP remoto: https://alumnigalileipz.org/mcp (Streamable HTTP). Ogni richiesta richiede l'accesso: OAuth con lo stesso account del sito, riservato ai soci maggiorenni verificati. Senza un account approvato non funziona.
-- Strumenti: `regolamento` (le regole della rete), `come_iscriversi` (come si entra), `il_mio_profilo` (legge il profilo del socio collegato), `modifica_profilo` (lo aggiorna su sua richiesta: settore, città, università, tag d'aiuto, interessi), `cerca_persone` (cerca tra i soci maggiorenni con la scheda visibile e l'opzione «Trovabile dagli assistenti AI» attiva, al massimo 10 per volta).
+- Strumenti: `regolamento` (le regole della rete), `come_iscriversi` (come si entra), `il_mio_profilo` (legge il profilo del socio collegato), `modifica_profilo` (lo aggiorna su sua richiesta: settore, città, università, tag d'aiuto, interessi), `cerca_persone` (cerca tra i soci maggiorenni con la scheda visibile e l'opzione «Gli altri iscritti possono trovarmi con il loro assistente AI» attiva, al massimo 10 per volta).
 - Cosa non dà mai: il connettore non dà mai email, numeri di telefono o altri recapiti, né dati di iscritti minorenni: solo quello che ogni socio ha scelto di mostrare nella sua scheda, e solo a soci verificati che hanno fatto l'accesso. Per scrivere a qualcuno, il socio apre la sua scheda sul sito. Il socio può scollegare l'assistente quando vuole da Impostazioni › Assistenti collegati.
 
 ## Optional

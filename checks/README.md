@@ -12,6 +12,7 @@ Servono Node e `playwright-core` con Chrome e WebKit. Si lanciano da una cartell
     node legal.cjs "$U"            # le quattro pagine legali a 390: niente overflow né immagini rotte
     node f404.cjs "$U"             # elenca i file che rispondono con un errore
     node mobile.cjs "$U"           # telefoni da 320 a 768: niente scorrimento laterale, testata in riga, sezioni raggiunte (gira anche prima di ogni pubblicazione)
+    node tap.cjs "$U"              # iPhone (WebKit, tocco): ogni tipo di controllo risponde al primo tocco e nessuno stile :hover vale fuori da (hover:hover) and (pointer:fine); serve .dev.vars e D1 locale, come journey
     sh logo-drift.sh               # il logo in public/ coincide con il master in logo/
 
 I controlli che inviano il modulo vanno lanciati in locale, non sul sito vero (manderebbero email vere). Il limite è 5 invii al minuto: tra un controllo che invia e l'altro aspetta un minuto.

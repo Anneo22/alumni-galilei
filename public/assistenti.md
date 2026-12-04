@@ -2,19 +2,19 @@
 
 > Alumni Galilei · Potenza. Versione Markdown della pagina https://alumnigalileipz.org/assistenti. Indice per assistenti AI: https://alumnigalileipz.org/llms.txt
 
-Se sei un socio maggiorenne verificato puoi collegare il tuo account Alumni Galilei a un assistente AI come Claude o ChatGPT. In chat puoi chiedere, per esempio, «chi della rete può aiutarmi a trasferirmi a Londra?» oppure «aggiorna il mio profilo: ora lavoro a Milano». Il collegamento usa l'indirizzo `https://alumnigalileipz.org/mcp`, un server MCP (Model Context Protocol, lo standard con cui gli assistenti si collegano ai servizi).
+Se sei un iscritto maggiorenne puoi collegare il tuo account Alumni Galilei a un assistente AI come Claude o ChatGPT. In chat puoi chiedere, per esempio, «chi della rete può aiutarmi a trasferirmi a Londra?» oppure «aggiorna il mio profilo: ora lavoro a Milano». Il collegamento usa l'indirizzo `https://alumnigalileipz.org/mcp`, un server MCP (Model Context Protocol, lo standard con cui gli assistenti si collegano ai servizi).
 
 ## Cosa può fare l'assistente
 
 - Leggere il tuo profilo: di cosa ti occupi, città, università, i tag su cui puoi dare una mano, i tuoi interessi e se la tua scheda è visibile.
 - Modificare questi stessi campi quando glielo chiedi. Recapiti e visibilità della scheda si cambiano solo sul sito.
-- Cercare tra gli iscritti maggiorenni con la scheda visibile e l'opzione «Trovabile dagli assistenti AI» attiva, per tag, settore, città, università o parole libere. Per ognuno vede nome, tag, interessi, città, settore, università e il link alla scheda sul sito, al massimo 10 persone per volta.
+- Cercare tra gli iscritti maggiorenni che mostrano la scheda e lasciano attiva la spunta «Gli altri iscritti possono trovarmi con il loro assistente AI», per tag, settore, città, università o parole libere. Per ognuno vede nome, tag, interessi, città, settore, università e il link alla scheda sul sito, al massimo 10 persone per volta.
 - Leggere il regolamento e spiegare come ci si iscrive.
 - Dove l'assistente lo permette, mostrare i risultati come schede con il pulsante «Apri sul sito».
 
 ## Cosa non può fare
 
-- Vedere email, numeri di telefono o altri recapiti, tuoi o degli altri: per scrivere a qualcuno apri la sua scheda sul sito.
+- Vedere email, numeri di telefono o altri recapiti, tuoi o degli altri: **i recapiti non vengono mai condivisi**. Per scrivere a qualcuno apri la sua scheda sul sito.
 - Vedere gli iscritti minorenni o le schede nascoste. Gli iscritti minorenni non possono collegare un assistente.
 - Fare quello che fanno i fondatori: approvare iscrizioni, vedere le richieste o gestire i gruppi.
 
@@ -47,6 +47,6 @@ Altri programmi compatibili con MCP, come Visual Studio Code, usano lo stesso in
 
 - Quello che l'assistente legge e quello che scrivi in chat passano al fornitore dell'assistente, secondo le impostazioni del tuo account con lui.
 - Puoi scollegare un assistente quando vuoi da Impostazioni › Assistenti collegati, con «Revoca»: perde subito l'accesso. Le chat già fatte restano nel tuo account dell'assistente.
-- Se non vuoi che gli assistenti degli altri soci ti trovino, togli la spunta «Trovabile dagli assistenti AI» nel Profilo. Se la tua scheda è nascosta, nessuno ti trova comunque.
+- Se non vuoi che gli assistenti degli altri iscritti ti trovino, togli nel Profilo la spunta «Gli altri iscritti possono trovarmi con il loro assistente AI». Se la tua scheda è nascosta, nessuno ti trova comunque.
 - Ogni uso lascia una riga nel nostro registro (chi, quale funzione, quanti risultati, quando), conservata 90 giorni. Ci sono limiti al numero di richieste per evitare raccolte massive.
 - I dettagli sono nell'informativa privacy.

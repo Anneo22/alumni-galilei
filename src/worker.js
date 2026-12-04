@@ -45,13 +45,16 @@ export function validate(d, now = new Date()) {
   if (!/^\d{4}$/.test(anno) || y < lo || y > hi) errors.push('anno');
   if (!/^[A-Z]{1,2}$/.test(sezione)) errors.push('sezione');
   if (email.length > 200 || !EMAIL.test(email)) errors.push('email');
-  const maggiorenne = ruolo === 'studente' ? d.maggiorenne === true : d.maggiorenne !== false;
+  // Ex students are adults (the form no longer asks them); students say 14–17 or 18+.
+  const maggiorenne = ruolo === 'studente' ? d.maggiorenne === true : true;
   if (ruolo === 'studente' && d.almeno14 !== true && !maggiorenne) errors.push('almeno14');  // art. 2-quinquies Codice privacy
   if (d.informativa !== true) errors.push('informativa');
   if (d.regole !== true) errors.push('regole');
   const profilo = {};
   if (maggiorenne) {  // optional profile, verified adults only
-    const settore = str(d.settore, 120), citta = str(d.citta, 60), universita = str(d.universita, 100), aiuto = str(d.aiuto, 600), linkedin = str(d.linkedin, 200);
+    // Students 18+ give only help tags and interests: activity «Studente», city Potenza, no university or LinkedIn.
+    const ex = ruolo === 'ex';
+    const settore = ex ? str(d.settore, 120) : 'Studente', citta = ex ? str(d.citta, 60) : 'Potenza', universita = ex ? str(d.universita, 100) : '', aiuto = str(d.aiuto, 600), linkedin = ex ? str(d.linkedin, 200) : '';
     if (settore.length > 120) errors.push('settore');
     if (citta.length > 60) errors.push('citta');
     if (universita.length > 100) errors.push('universita');
@@ -357,6 +360,7 @@ export function page(title, text, extra = '', status = 200, {referrer = 'no-refe
   return new Response(`<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Alumni Galilei</title><link rel="icon" href="/favicon.svg">
 <style>@font-face{font-family:Source;src:url(/fonts/sourceserif4.woff2) format('woff2');font-weight:200 900}@font-face{font-family:Commissioner;src:url(/fonts/commissioner.woff2) format('woff2');font-weight:100 900}
 :root{color-scheme:light dark;--p:#F6F3EC;--c:#FFFDF9;--i:#17222A;--q:#56616A;--r:#DCD6CA;--a:#1C5D78;--o:#FFFDF9}@media(prefers-color-scheme:dark){:root{--p:#11191E;--c:#18232A;--i:#E8E4DC;--q:#A2ABB0;--r:#26333A;--a:#E3B54A;--o:#11191E}}
+html{touch-action:manipulation}a,button,label{-webkit-tap-highlight-color:transparent}
 body{margin:0;min-height:100svh;display:grid;place-items:center;background:var(--p);color:var(--i);font:400 1.0625rem/1.55 Source,Georgia,serif;padding:24px;box-sizing:border-box}
 main{width:100%;max-width:30rem;background:var(--c);border:1px solid var(--r);border-radius:10px;padding:32px 28px;box-sizing:border-box}img{width:56px;display:block}h1{font:600 1.75rem/1.2 Source,Georgia,serif;letter-spacing:-.015em;margin:18px 0 6px}p{margin:0;color:var(--q)}
 .b{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border:0;border-radius:6px;background:var(--a);color:var(--o);font:650 1rem Commissioner,system-ui,sans-serif;cursor:pointer;text-decoration:none;margin-top:22px}

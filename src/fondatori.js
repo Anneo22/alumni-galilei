@@ -118,9 +118,9 @@ export function annotateSecrets(list, now = new Date()) {
 }
 
 export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalileipz.org/api/telegram/webhook', wa = null} = {}) {
-  const [pending, members, outbox, magThrottles, aiutoThrottles, activeTgLinks, secretsRaw, mailSentToday, mailSentMonth, peerStatus] = await Promise.all([
+  const [pending, members, outbox, magThrottles, aiutoThrottles, activeTgLinks, secretsRaw, mailSentToday, mailSentMonth, peerStatus, demo] = await Promise.all([
     store.listPending(env),
-    store.listMembers(env),
+    store.listMembers(env),  // real members only; the reviewers' demo rows are just counted (demo)
     store.countOutbox(env),
     store.listThrottlesByPrefix(env, 'mag:'),
     store.listThrottlesByPrefix(env, 'aiuto:'),
@@ -129,6 +129,7 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
     store.getMailCount(env),
     store.getMailMonthCount(env),
     peer.summaries(env),
+    store.countDemoMembers(env),
   ]);
   for (const p of pending) p.witnesses = peerStatus.get(p.id) || [];
   const byId = new Map(members.map(m => [m.id, m]));
@@ -189,6 +190,7 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
     telegram,
     whatsapp,
     secrets,
+    demo,
   };
 }
 
@@ -209,7 +211,7 @@ function requestDetails(v) {
   return parts.join(' · ');
 }
 
-export function page({pending, pendingAdult, pendingRecovery, members, outbox, mailSentToday = 0, mailDailyCap = MAIL_DAILY_CAP, mailSentMonth = 0, mailMonthlyCap = MAIL_MONTHLY_CAP, telegram, whatsapp, secrets}, me, env, {WA_TAG = 'WhatsApp', TG_TAG = 'Telegram', freshReauth = false, reauthLeft = freshReauth ? 300000 : 0} = {}) {
+export function page({pending, pendingAdult, pendingRecovery, members, outbox, mailSentToday = 0, mailDailyCap = MAIL_DAILY_CAP, mailSentMonth = 0, mailMonthlyCap = MAIL_MONTHLY_CAP, telegram, whatsapp, secrets, demo = 0}, me, env, {WA_TAG = 'WhatsApp', TG_TAG = 'Telegram', freshReauth = false, reauthLeft = freshReauth ? 300000 : 0} = {}) {
   const ex = members.filter(m => m.v.ruolo === 'ex'), st = members.filter(m => m.v.ruolo === 'studente');
   const attivi = members.filter(m => (m.keys && m.keys.length) || m.pw).length, visibili = members.filter(m => m.visibile).length;
   const overdueSecrets = secrets.filter(s => s.overdue).length;
@@ -364,7 +366,7 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
       `${reqRows}<p class="q">Prima di approvare controllate che abbia frequentato il Galilei e scegliete esplicitamente l’età verificata. Senza decisione una richiesta si cancella da sola dopo 60 giorni.</p>${adultReqBlock}${recReqBlock}`,
       totalRequests ? ' hot' : ''),
     tile('iscritti', 'Iscritti', members.length,
-      `<div class="kpi"><div><b>${ex.length}</b><span>ex studenti</span></div><div><b>${st.length}</b><span>studenti</span></div><div><b>${attivi}</b><span>hanno attivato l’accesso</span></div><div><b>${visibili}</b><span>schede visibili</span></div></div>`,
+      `<div class="kpi"><div><b>${ex.length}</b><span>ex studenti</span></div><div><b>${st.length}</b><span>studenti</span></div><div><b>${attivi}</b><span>hanno attivato l’accesso</span></div><div><b>${visibili}</b><span>schede visibili</span></div></div>${demo ? `<p class="q" id="demo-count">Dati di prova per i revisori: ${demo}</p>` : ''}`,
       `<div class="m-search"><label for="members-search" class="sr-only">Cerca tra gli iscritti</label><input id="members-search" type="search" placeholder="Cerca per nome, email, anno, sezione, ruolo…" autocomplete="off"><p class="hint" id="members-count" aria-live="polite">${members.length === 1 ? '1 iscritto' : `${members.length} iscritti`}</p></div><ul class="rows" id="members-list">${memberRows}</ul>`),
     tile('telegram', 'Telegram', telegram.activeLinks, tgSummary, tgDetail, tgNeedsWebhook ? ' hot' : ''),
     tile('whatsapp', 'WhatsApp', joiners.length, waSummary, waDetail),
@@ -384,7 +386,7 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
 
 export const CSS = `.todo-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px;margin:clamp(24px,3.5vw,40px) 0 0}
 .todo-item{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:10px;background:var(--c);border:1px solid var(--r);text-decoration:none;color:var(--i);transition:border-color .15s}
-.todo-item:hover{border-color:var(--a)}.todo-item.hot{border-color:var(--g);background:color-mix(in srgb,var(--g) 7%,var(--c))}
+@media (hover:hover) and (pointer:fine){.todo-item:hover{border-color:var(--a)}}.todo-item.hot{border-color:var(--g);background:color-mix(in srgb,var(--g) 7%,var(--c))}
 .todo-item b{font:600 1.35rem/1.15 Source,Georgia,serif;color:var(--i)}.todo-item.hot b{color:var(--g)}
 .todo-item span{font:500 .85rem/1.3 Commissioner,system-ui,sans-serif;color:var(--q)}
 .todo-item .todo-sub{display:block;font:500 .75rem/1.25 Commissioner,system-ui,sans-serif;color:var(--q);opacity:.9}
@@ -395,7 +397,7 @@ export const CSS = `.todo-strip{display:grid;grid-template-columns:repeat(auto-f
 .ra-bar.confirmed .ra-info strong{display:none}.ra-bar.confirmed .ra-info .st{margin:0;color:var(--i);display:flex;gap:8px;align-items:baseline}.ra-bar.confirmed .ra-info .st::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--a);transform:translateY(-1px)}
 .ra-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:100%}.ra-controls[hidden],.ra-pw-form[hidden],.ra-pw-show[hidden]{display:none}
 .ra-controls>.gbtn{display:flex;align-items:center;margin:0;min-height:44px;min-width:200px;justify-content:flex-start}.ra-controls .b{min-height:44px;margin:0;font-size:.9rem;padding:0 16px}
-.ra-pw-show{border:0;background:none;padding:0 4px;min-height:44px;font:500 .875rem Commissioner,system-ui,sans-serif;color:var(--q);text-decoration:underline;text-underline-offset:3px;cursor:pointer}.ra-pw-show:hover{color:var(--i)}
+.ra-pw-show{border:0;background:none;padding:0 4px;min-height:44px;font:500 .875rem Commissioner,system-ui,sans-serif;color:var(--q);text-decoration:underline;text-underline-offset:3px;cursor:pointer}@media (hover:hover) and (pointer:fine){.ra-pw-show:hover{color:var(--i)}}
 .ra-pw-form{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;max-width:100%}.ra-pw-form input{width:210px;min-height:44px;margin:0;padding:6px 12px;font-size:1rem}
 .tiles{position:relative;list-style:none;padding:2px 2px 8px;margin:clamp(22px,3vw,36px) -2px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:16px;align-items:stretch;overflow-x:clip}
 .tl{min-width:0;display:flex;flex-direction:column}.tl.open{grid-column:1/-1}
@@ -404,7 +406,7 @@ export const CSS = `.todo-strip{display:grid;grid-template-columns:repeat(auto-f
 .tl.lifted{position:relative;z-index:20;will-change:transform}.tl.lifted .tlift{transform:translateY(-2px);box-shadow:0 0 0 1px var(--g),0 8px 24px rgba(20,19,15,.14);transition:none}
 .th{display:flex;align-items:center;gap:8px}.th h2{font:600 1.125rem/1.2 Source,Georgia,serif;margin:0;flex:1}
 .n{font:650 .875rem Commissioner,system-ui,sans-serif;min-width:26px;height:26px;padding:0 8px;border-radius:13px;display:grid;place-items:center;background:var(--p);color:var(--i)}.tl.hot .n{background:var(--g);color:#11191E}
-.grip,.exp{border:0;background:none;color:var(--q);width:44px;height:44px;margin:-8px;display:grid;place-items:center;border-radius:7px;cursor:grab;padding:0}.grip{touch-action:none}.grip{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.grip[aria-expanded=true]{color:var(--g)}.tl.lifted .grip{cursor:grabbing}.grip svg{width:8px;height:14px}.exp{cursor:pointer}.exp svg{width:16px;height:16px;transition:transform .2s cubic-bezier(.2,.8,.2,1)}.tl.open .exp svg{transform:rotate(180deg)}.grip:hover,.exp:hover{background:var(--p);color:var(--i)}
+.grip,.exp{border:0;background:none;color:var(--q);width:44px;height:44px;margin:-8px;display:grid;place-items:center;border-radius:7px;cursor:grab;padding:0}.grip{touch-action:none}.grip{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.grip[aria-expanded=true]{color:var(--g)}.tl.lifted .grip{cursor:grabbing}.grip svg{width:8px;height:14px}.exp{cursor:pointer}.exp svg{width:16px;height:16px;transition:transform .2s cubic-bezier(.2,.8,.2,1)}.tl.open .exp svg{transform:rotate(180deg)}@media (hover:hover) and (pointer:fine){.grip:hover,.exp:hover{background:var(--p);color:var(--i)}}
 .mv{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.mv .b{min-height:40px;font-size:.875rem;padding:0 12px}.mv .b:disabled{opacity:.45;cursor:default}
 .ts{margin-top:10px}.ts p,.td p{margin:0;font-size:1rem}.td{display:none;margin-top:14px;border-top:1px solid var(--r);padding-top:14px}.tl.open .td{display:block}.q{color:var(--q)!important;font-size:.9375rem!important;margin-top:12px!important}
 .kpi{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.kpi div{background:var(--p);border-radius:10px;padding:10px 12px}.kpi b{display:block;font:600 1.6rem/1.1 Source,Georgia,serif}.kpi span{display:block;line-height:1.3;font:500 .8125rem/1.3 Commissioner,system-ui,sans-serif;color:var(--q)}

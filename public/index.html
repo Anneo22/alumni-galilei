@@ -86,7 +86,6 @@ h1,h2,h3,p,figure,ol,ul{margin:0}
 h1,h2,h3{font-weight:480;line-height:1.04;letter-spacing:-.036em}
 h2{font-size:clamp(2.6rem,6.1vw,5.75rem)}
 svg{display:block}
-.brand-tag{white-space:nowrap}svg.brand-ico{display:inline-block;width:1.05em;height:1.05em;vertical-align:-.16em;margin-right:.26em;flex:none}.ico-wa{color:#25D366}.ico-tg{color:#26A5E4}
 .frame{width:min(100%,var(--max));margin-inline:auto;padding-inline:var(--gutter)}
 section[id],#top{scroll-margin-top:var(--head)}
 details[id]{scroll-margin-top:calc(var(--head) + 12px)}
@@ -98,23 +97,23 @@ details[id]{scroll-margin-top:calc(var(--head) + 12px)}
 .name i{font-weight:500}
 .name svg{width:40px;height:40px;flex:none}
 .seg-row{grid-column:2;grid-row:1;min-width:0;display:flex;align-items:center;gap:6px}
-.tool-login{font:560 .9375rem/1 var(--ui);color:var(--ink);min-height:44px;display:grid;place-items:center;padding-inline:12px;margin-left:6px;border-radius:6px;text-decoration:none;white-space:nowrap}.seg-login{display:none}.tool-login:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.tool-login{font:560 .9375rem/1 var(--ui);color:var(--ink);min-height:44px;display:grid;place-items:center;padding-inline:12px;margin-left:6px;border-radius:6px;text-decoration:none;white-space:nowrap}.seg-login{display:none}@media (hover:hover) and (pointer:fine){.tool-login:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}}
 .seg{position:relative;display:flex;align-items:center;gap:4px;font:520 .885rem/1 var(--ui);isolation:isolate}
 .seg a{white-space:nowrap;padding-inline:14px;min-height:44px;display:grid;place-items:center;text-decoration:none;color:var(--quiet);border-radius:6px}
-.seg a:hover,.seg a[aria-current=true]{color:var(--ink)}
+.seg a[aria-current=true]{color:var(--ink)}@media (hover:hover) and (pointer:fine){.seg a:hover{color:var(--ink)}}
 .hov{position:absolute;z-index:-2;top:3px;left:0;height:38px;border-radius:6px;background:color-mix(in srgb,var(--ink) 6%,transparent);pointer-events:none;opacity:0;transition:transform .35s var(--cf),width .35s var(--cf),opacity .15s}
 .seg.hov-fresh .hov{transition:opacity .15s}
 .pill{position:absolute;z-index:-1;top:3px;left:0;height:38px;border:1px solid var(--rule);border-radius:6px;background:var(--surface);pointer-events:none;opacity:0;transition:transform .5s var(--cf),width .5s var(--cf),opacity .2s}
 .seg.no-anim .pill{transition:opacity .2s}
 .tools{display:flex;align-items:center;gap:6px;grid-column:3;grid-row:1;justify-self:end}
 .icon{background:transparent;color:inherit;min-width:44px;height:44px;display:grid;place-items:center;border:1px solid transparent;border-radius:6px;padding:0}
-.icon:hover{background:var(--surface);border-color:var(--rule)}
+@media (hover:hover) and (pointer:fine){.icon:hover{background:var(--surface);border-color:var(--rule)}}
 .icon svg,.button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .tools .icon g{display:none}
 [data-theme-choice=light] .tools .sun,[data-theme-choice=dark] .tools .moon,[data-theme-choice=system] .tools .auto{display:inline}
 #progress{position:absolute;bottom:-1px;left:0;width:100%;height:2px;background:var(--gold);transform:scaleX(0);transform-origin:left;pointer-events:none}
 .button{display:inline-flex;justify-content:center;align-items:center;gap:12px;min-height:48px;border:1px solid transparent;border-radius:6px;padding:0 18px;background:var(--act);color:var(--on-act);text-decoration:none;font:650 .9375rem/1.2 var(--ui)}
-.button:hover{background:color-mix(in srgb,var(--act) 87%,var(--on-act))}
+@media (hover:hover) and (pointer:fine){.button:hover{background:color-mix(in srgb,var(--act) 87%,var(--on-act))}}
 .tool-join{min-height:44px;padding-inline:15px;margin-left:4px}
 .sky-scene{color:var(--sky-text);--focus:var(--light);--fine:color-mix(in srgb,currentColor 24%,transparent);--soft:color-mix(in srgb,currentColor 85%,transparent)}
 .hero{background:var(--sky);overflow:hidden}
@@ -175,7 +174,7 @@ details[id]{scroll-margin-top:calc(var(--head) + 12px)}
 .questions details{border-bottom:1px solid var(--rule)}
 summary{list-style:none;cursor:pointer;min-height:60px;padding:14px 0;display:grid;grid-template-columns:1fr 22px;gap:16px;align-items:center;font-size:clamp(1.125rem,1.6vw,1.375rem);line-height:1.27;font-weight:520}
 summary::-webkit-details-marker{display:none}
-summary:hover,details[open] summary{color:var(--act)}
+details[open] summary{color:var(--act)}@media (hover:hover) and (pointer:fine){summary:hover{color:var(--act)}}
 summary svg{width:20px;height:20px;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
 details[open] summary .vertical{display:none}
 .answer{padding-bottom:18px;color:var(--quiet);max-width:58ch}
@@ -200,11 +199,11 @@ details[open] summary .vertical{display:none}
 .field .hint{padding:0;margin:6px 0 0;font:500 .8125rem/1.4 var(--ui);color:var(--quiet)}
 .tag-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
 .tag-picker .b{min-height:46px;padding:0 14px;border:1px solid color-mix(in srgb,var(--quiet) 65%,var(--rule));border-radius:6px;background:none;color:var(--ink);font:600 .875rem var(--ui);cursor:pointer}
-.tag-picker .b:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 6%,transparent)}
+@media (hover:hover) and (pointer:fine){.tag-picker .b:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 6%,transparent)}}
 .tag-picker .b:disabled{opacity:.6;cursor:default}
 .help-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0;list-style:none}.help-chips:not(:empty){margin-bottom:8px}.help-chips li{max-width:100%}
 .help-chip{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--rule);border-radius:999px;background:var(--paper);color:var(--ink);font:550 .875rem/1.3 var(--ui);overflow-wrap:anywhere;cursor:pointer;text-align:left}
-.help-chip:hover{border-color:var(--act);background:color-mix(in srgb,var(--act) 10%,var(--surface))}
+@media (hover:hover) and (pointer:fine){.help-chip:hover{border-color:var(--act);background:color-mix(in srgb,var(--act) 10%,var(--surface))}}
 .chip-x{font-size:1.2em;line-height:1}
 .tag-suggestions{margin:6px 0 0;padding:8px;border:1px solid var(--rule);border-radius:8px;background:color-mix(in srgb,var(--act) 5%,var(--surface))}
 .tag-suggestions>div+div{margin-top:12px}.tag-suggestions .tag-heading{margin:0 0 5px;color:var(--quiet);font:650 .8125rem/1.4 var(--ui)}
@@ -218,7 +217,7 @@ details[open] summary .vertical{display:none}
 .err:empty{display:none}
 .form .button{justify-self:start}
 .roles{border:0;margin:0 0 2px;padding:0;display:flex;flex-wrap:wrap;gap:8px}
-.roles legend{font:580 .9375rem/1.3 var(--ui);margin-bottom:9px;padding:0}
+.roles legend{font:580 .9375rem/1.3 var(--ui);margin-bottom:9px;padding:0}.roles .err{flex-basis:100%;margin:0}#w-14{margin-top:6px}
 .form .roles label{display:flex;margin:0;align-items:center;gap:8px;min-height:44px;padding:0 14px 0 11px;border:1px solid color-mix(in srgb,var(--quiet) 65%,var(--rule));border-radius:6px;font:540 .9375rem/1 var(--ui);cursor:pointer;background:var(--paper)}
 .form .roles input{margin:0;width:16px;height:16px;flex:none;accent-color:var(--act)}
 .form .roles label:has(input:checked){border-color:var(--act);box-shadow:inset 0 0 0 1px var(--act)}
@@ -254,7 +253,7 @@ dialog::backdrop{background:color-mix(in srgb,var(--night) 76%,transparent)}
 #q::placeholder{color:var(--quiet);opacity:1}
 .results{padding:10px;display:grid;gap:4px}
 .result{display:grid;gap:3px;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:10px 12px;color:var(--ink)}
-.result:hover,.result[aria-selected=true]{background:var(--paper);border-color:var(--rule)}
+.result[aria-selected=true]{background:var(--paper);border-color:var(--rule)}@media (hover:hover) and (pointer:fine){.result:hover{background:var(--paper);border-color:var(--rule)}}
 .result .t{font-size:1.125rem;font-weight:600;line-height:1.3}
 .result .desc,.hint{font:500 .875rem/1.45 var(--ui);color:var(--quiet)}
 .hint{padding:8px 12px}
@@ -449,12 +448,12 @@ body > .pvhub-bar { margin: 0 !important; width: auto !important; }
       <header><h2>Domande</h2><p>Prima di entrare nella rete.</p></header>
       <div class="questions">
         <details id="ufficiale" data-search><summary>È il sito ufficiale del liceo?</summary><div class="answer"><p>No. È un’associazione indipendente di Alumni e studenti. Il sito ufficiale della scuola è <a href="https://www.liceogalileipz.edu.it/" rel="noopener" target="_blank">liceogalileipz.edu.it</a>.</p></div></details>
-        <details id="chi-puo" data-search><summary>Chi può iscriversi?</summary><div class="answer"><p>Alumni e studenti del Galilei, a partire dai 14 anni.</p><p>L’accesso agli spazi dipende dall’età verificata, non dallo stato scolastico. Tutti gli iscritti dai 14 anni possono partecipare alla community su <span class="brand-tag"><svg class="brand-ico ico-wa" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm5.82 14.01c-.25.69-1.43 1.32-1.99 1.4-.51.08-1.15.11-1.86-.12-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.91-4.27-5.06-4.47-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.25.59.84 2.05.91 2.2.07.15.12.32.02.52-.1.2-.15.32-.3.49-.15.17-.31.39-.44.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.06 1.13 1.01 2.09 1.33 2.39 1.48.3.15.47.12.64-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.97.3.15.49.22.57.34.07.12.07.72-.18 1.41Z"/></svg>WhatsApp</span> e <span class="brand-tag"><svg class="brand-ico ico-tg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.14 6.02c.08 0 .27.02.39.12a.42.42 0 0 1 .14.27c.01.08.03.25.02.39-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.21-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.12-.05-.18a.2.2 0 0 0-.21-.02c-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.91-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36Z"/></svg>Telegram</span> secondo le condizioni d’età: <span class="brand-tag"><svg class="brand-ico ico-wa" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm5.82 14.01c-.25.69-1.43 1.32-1.99 1.4-.51.08-1.15.11-1.86-.12-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.91-4.27-5.06-4.47-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.25.59.84 2.05.91 2.2.07.15.12.32.02.52-.1.2-.15.32-.3.49-.15.17-.31.39-.44.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.06 1.13 1.01 2.09 1.33 2.39 1.48.3.15.47.12.64-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.97.3.15.49.22.57.34.07.12.07.72-.18 1.41Z"/></svg>WhatsApp</span> è aperto dai 14 anni, mentre <span class="brand-tag"><svg class="brand-ico ico-tg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.14 6.02c.08 0 .27.02.39.12a.42.42 0 0 1 .14.27c.01.08.03.25.02.39-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.21-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.12-.05-.18a.2.2 0 0 0-.21-.02c-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.91-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36Z"/></svg>Telegram</span> e le schede nell’area riservata sono accessibili ai maggiorenni (alumni e studenti di almeno 18 anni). Gli iscritti minorenni ricevono notizie e inviti e non compaiono nella directory, nel rispetto del <a href="regole">regolamento</a>.</p></div></details>
-        <details id="dati" data-search><summary>Cosa fate con i miei dati?</summary><div class="answer"><p>Raccogliamo i dati minimi per gestire la partecipazione. Due iscritti che ti conoscono possono confermare che hai frequentato il Galilei; negli altri casi se ne occupano i fondatori. Le informazioni del profilo e i recapiti nella scheda si condividono solo su tua scelta esplicita nell’area riservata.</p><p>Per il funzionamento del sito e dei canali usiamo Cloudflare, la casella Gmail dell’associazione e i gruppi su <span class="brand-tag"><svg class="brand-ico ico-wa" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm5.82 14.01c-.25.69-1.43 1.32-1.99 1.4-.51.08-1.15.11-1.86-.12-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.91-4.27-5.06-4.47-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.25.59.84 2.05.91 2.2.07.15.12.32.02.52-.1.2-.15.32-.3.49-.15.17-.31.39-.44.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.06 1.13 1.01 2.09 1.33 2.39 1.48.3.15.47.12.64-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.97.3.15.49.22.57.34.07.12.07.72-.18 1.41Z"/></svg>WhatsApp</span> e <span class="brand-tag"><svg class="brand-ico ico-tg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.14 6.02c.08 0 .27.02.39.12a.42.42 0 0 1 .14.27c.01.08.03.25.02.39-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.21-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.12-.05-.18a.2.2 0 0 0-.21-.02c-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.91-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36Z"/></svg>Telegram</span> (dove gli altri partecipanti vedono il nome e, su <span class="brand-tag"><svg class="brand-ico ico-wa" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm5.82 14.01c-.25.69-1.43 1.32-1.99 1.4-.51.08-1.15.11-1.86-.12-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.91-4.27-5.06-4.47-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.25.59.84 2.05.91 2.2.07.15.12.32.02.52-.1.2-.15.32-.3.49-.15.17-.31.39-.44.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.06 1.13 1.01 2.09 1.33 2.39 1.48.3.15.47.12.64-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.97.3.15.49.22.57.34.07.12.07.72-.18 1.41Z"/></svg>WhatsApp</span>, il numero di telefono). Non vendiamo né pubblichiamo i dati e li cancelliamo entro 30 giorni dalla richiesta, salvi eventuali obblighi di legge o esigenze di tutela. Tutti i dettagli sono nell’<a href="privacy">informativa privacy</a>.</p></div></details>
-        <details id="presentazioni" data-search><summary>Come ci si mette in contatto?</summary><div class="answer"><p>Non esistono elenchi pubblici. Dopo la verifica e l’accesso all’area riservata, gli iscritti maggiorenni consultano le schede di chi ha scelto di rendersi visibile e scrivono direttamente a chi ha aggiunto volontariamente un recapito (email, telefono, <span class="brand-tag"><svg class="brand-ico ico-tg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.14 6.02c.08 0 .27.02.39.12a.42.42 0 0 1 .14.27c.01.08.03.25.02.39-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.21-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.12-.05-.18a.2.2 0 0 0-.21-.02c-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.91-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36Z"/></svg>Telegram</span> o LinkedIn).</p><p>La condivisione della scheda e dei recapiti è facoltativa.</p></div></details>
-        <details id="assistente-ai" data-search><summary>Posso usare Alumni Galilei dal mio assistente AI?</summary><div class="answer"><p>Sì, se sei un socio maggiorenne verificato. Collegando il tuo account a Claude o ChatGPT puoi chiedere in chat chi della rete può aiutarti o aggiornare il tuo profilo. L’assistente non vede mai email, numeri di telefono o altri recapiti, né gli iscritti minorenni.</p><p>Puoi scollegarlo quando vuoi dalle Impostazioni e scegliere nel Profilo se farti trovare dagli assistenti degli altri. Istruzioni e piani compatibili: <a href="/assistenti">Usa Alumni Galilei dal tuo assistente AI</a>.</p></div></details>
+        <details id="chi-puo" data-search><summary>Chi può iscriversi?</summary><div class="answer"><p>Chi ha studiato al Galilei e chi ci studia adesso, dai 14 anni. La community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18.</p></div></details>
+        <details id="dati" data-search><summary>Cosa fate con i miei dati?</summary><div class="answer"><p>Usiamo solo quello che serve per verificare che sei passato dal Galilei e per scriverti. La scheda e i recapiti li mostri solo se lo scegli tu, e solo agli iscritti maggiorenni. Non vendiamo né pubblichiamo nulla.</p><p>Nei gruppi gli altri vedono il tuo nome e, su WhatsApp, il numero di telefono. Tutti i dettagli sono nell’<a href="privacy">informativa privacy</a>.</p></div></details>
+        <details id="presentazioni" data-search><summary>Come ci si mette in contatto?</summary><div class="answer"><p>Non c’è un elenco pubblico. Nell’area riservata gli iscritti maggiorenni vedono le schede di chi sceglie di mostrarla e scrivono a chi ha aggiunto un recapito (email, telefono, Telegram o LinkedIn). Scheda e recapiti sono facoltativi.</p></div></details>
+        <details id="assistente-ai" data-search><summary>Posso usare Alumni Galilei dal mio assistente AI?</summary><div class="answer"><p>Sì, se sei maggiorenne. Colleghi il tuo account a Claude o ChatGPT e chiedi in chat chi della rete può aiutarti, o aggiorni il tuo profilo. L’assistente vede solo quello che c’è sulle schede: <b>mai email, telefoni o altri recapiti</b>, e mai gli iscritti minorenni.</p><p>Lo scolleghi quando vuoi dalle Impostazioni. Istruzioni: <a href="/assistenti">Usa Alumni Galilei dal tuo assistente AI</a>.</p></div></details>
         <details id="uscire" data-search><summary>Come esco dalla rete o cancello i miei dati?</summary><div class="answer"><p>Dall’area riservata, nelle Impostazioni con «Esci dalla rete», oppure scrivendo a <a href="mailto:info@alumnigalileipz.org">info@alumnigalileipz.org</a>. I dati sul sito si cancellano subito; la rimozione dai gruppi e dalla casella avviene entro 30 giorni, salvi eventuali obblighi di legge.</p></div></details>
-        <details id="gruppo" data-search><summary>Dove si trova il gruppo?</summary><div class="answer"><p>Gli inviti alla community su <span class="brand-tag"><svg class="brand-ico ico-wa" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm5.82 14.01c-.25.69-1.43 1.32-1.99 1.4-.51.08-1.15.11-1.86-.12-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.91-4.27-5.06-4.47-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.25.59.84 2.05.91 2.2.07.15.12.32.02.52-.1.2-.15.32-.3.49-.15.17-.31.39-.44.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.06 1.13 1.01 2.09 1.33 2.39 1.48.3.15.47.12.64-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.97.3.15.49.22.57.34.07.12.07.72-.18 1.41Z"/></svg>WhatsApp</span> (aperta dai 14 anni) e al gruppo <span class="brand-tag"><svg class="brand-ico ico-tg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.14 6.02c.08 0 .27.02.39.12a.42.42 0 0 1 .14.27c.01.08.03.25.02.39-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.21-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.12-.05-.18a.2.2 0 0 0-.21-.02c-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.91-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36Z"/></svg>Telegram</span> (riservato ai maggiorenni) arrivano dopo la verifica dell’iscrizione. Per entrare nei gruppi non è richiesto mostrare la propria scheda né alcun recapito nell’area riservata. Su WhatsApp chiedi di entrare con lo stesso nome usato nell’iscrizione: un fondatore approva la richiesta.</p></div></details>
+        <details id="gruppo" data-search><summary>Dove si trova il gruppo?</summary><div class="answer"><p>Gli inviti arrivano dopo la verifica: la community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18. Non serve mostrare la scheda né recapiti. Su WhatsApp chiedi di entrare con lo stesso nome dell’iscrizione: un fondatore approva la richiesta.</p></div></details>
       </div>
     </div>
   </section>
@@ -475,20 +474,16 @@ body > .pvhub-bar { margin: 0 !important; width: auto !important; }
           <div class="field" id="w-sez"><label for="f-sez">Sezione</label><input id="f-sez" maxlength="2" placeholder="B" autocapitalize="characters" aria-describedby="e-sez" required><p class="err" id="e-sez"></p></div>
         </div>
         <div class="field"><label for="f-mail">Email</label><input id="f-mail" type="email" autocomplete="email" aria-describedby="e-mail" required><p class="err" id="e-mail"></p></div>
-        <div id="w-14" hidden>
-          <label class="check"><input type="checkbox" id="f-14" aria-describedby="e-14"><span>Ho almeno 14 anni.</span></label><p class="err" id="e-14"></p>
-          <label class="check"><input type="checkbox" id="f-18"><span>Ho già compiuto 18 anni (facoltativo: abilita scheda e <span class="brand-tag"><svg class="brand-ico ico-tg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.14 6.02c.08 0 .27.02.39.12a.42.42 0 0 1 .14.27c.01.08.03.25.02.39-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.21-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.12-.05-.18a.2.2 0 0 0-.21-.02c-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.91-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36Z"/></svg>Telegram</span> dopo verifica).</span></label>
-        </div>
-        <div id="w-under18"><label class="check"><input type="checkbox" id="f-under18"><span>Ho meno di 18 anni (facoltativo).</span></label></div>
+        <fieldset class="roles" id="w-14" hidden><legend>Quanti anni hai?</legend><label><input type="radio" name="eta" value="14" id="f-14" aria-describedby="e-14"><span>14–17 anni</span></label><label><input type="radio" name="eta" value="18" id="f-18"><span>18 anni o più</span></label><p class="err" id="e-14"></p></fieldset>
         <fieldset class="profile" id="w-profilo"><legend>Raccontaci di te <span class="opt">(facoltativo)</span></legend>
-          <p class="note">Puoi indicare studi o lavoro, settore, città attuale, università, interessi e in cosa puoi dare una mano. Tutti i campi sono facoltativi; eventuali recapiti si scelgono dopo nel Profilo.</p>
-          <div class="field"><label for="f-settore">Di cosa ti occupi <span class="opt">(facoltativo)</span></label><input id="f-settore" maxlength="120" placeholder="Es. Ingegneria aerospaziale, medicina, ricerca, design" aria-describedby="e-settore"><p class="err" id="e-settore"></p></div>
-          <div class="field"><label for="f-citta">Città o area attuale <span class="opt">(facoltativo)</span></label><input id="f-citta" maxlength="60" placeholder="Es. Roma, Milano, Londra" aria-describedby="h-citta e-citta"><p class="hint" id="h-citta">Solo città o zona, mai l’indirizzo esatto.</p><p class="err" id="e-citta"></p></div>
-          <div class="field"><label for="f-uni">Università che frequenti o hai frequentato <span class="opt">(facoltativo)</span></label><input id="f-uni" maxlength="100" placeholder="Es. Sapienza Università di Roma, Politecnico di Torino" aria-describedby="e-uni"><p class="err" id="e-uni"></p></div>
+          <p class="note">I recapiti li aggiungi dopo, dal Profilo.</p>
+          <div class="field ex-only"><label for="f-settore">Di cosa ti occupi <span class="opt">(facoltativo)</span></label><input id="f-settore" maxlength="120" placeholder="Es. Ingegneria aerospaziale, medicina, ricerca, design" aria-describedby="e-settore"><p class="err" id="e-settore"></p></div>
+          <div class="field ex-only"><label for="f-citta">Città o area attuale <span class="opt">(facoltativo)</span></label><input id="f-citta" maxlength="60" placeholder="Es. Roma, Milano, Londra" aria-describedby="h-citta e-citta"><p class="hint" id="h-citta">Solo città o zona, mai l’indirizzo esatto.</p><p class="err" id="e-citta"></p></div>
+          <div class="field ex-only"><label for="f-uni">Università che frequenti o hai frequentato <span class="opt">(facoltativo)</span></label><input id="f-uni" maxlength="100" placeholder="Es. Sapienza Università di Roma, Politecnico di Torino" aria-describedby="e-uni"><p class="err" id="e-uni"></p></div>
           <div class="field" id="f-aiuto-slot"></div>
           <div class="field" id="f-interessi-slot"></div>
-          <div class="field"><label for="f-linkedin">Profilo LinkedIn <span class="opt">(facoltativo)</span></label><input id="f-linkedin" type="url" inputmode="url" maxlength="200" placeholder="https://www.linkedin.com/in/…" aria-describedby="e-linkedin"><p class="err" id="e-linkedin"></p></div>
-          <label class="check"><input type="checkbox" id="f-presenta"><span>Mostra la mia scheda agli altri iscritti maggiorenni nell’area riservata. Eventuali recapiti (incluso LinkedIn) si attivano dopo dal Profilo.</span></label>
+          <div class="field ex-only"><label for="f-linkedin">Profilo LinkedIn <span class="opt">(facoltativo)</span></label><input id="f-linkedin" type="url" inputmode="url" maxlength="200" placeholder="https://www.linkedin.com/in/…" aria-describedby="e-linkedin"><p class="err" id="e-linkedin"></p></div>
+          <label class="check"><input type="checkbox" id="f-presenta"><span>Mostra la mia scheda agli iscritti maggiorenni nell’area riservata.</span></label>
         </fieldset>
         <details id="f-testimoni" class="profile" open>
           <summary>Testimoni (facoltativo)</summary>
@@ -511,7 +506,7 @@ body > .pvhub-bar { margin: 0 !important; width: auto !important; }
         <label class="check"><input type="checkbox" id="f-regole" aria-describedby="e-regole" required><span>Ho letto e accetto il <a href="regole" target="_blank">regolamento</a>.</span></label>
         <p class="err" id="e-regole"></p>
         <label class="check"><input type="checkbox" id="f-news"><span>Voglio ricevere aggiornamenti sulle iniziative (facoltativo).</span></label>
-        <p class="note" id="n-studente" hidden>Da minorenne ricevi notizie e inviti ed entri nella community <span class="brand-tag"><svg class="brand-ico ico-wa" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm5.82 14.01c-.25.69-1.43 1.32-1.99 1.4-.51.08-1.15.11-1.86-.12-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.91-4.27-5.06-4.47-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.25.59.84 2.05.91 2.2.07.15.12.32.02.52-.1.2-.15.32-.3.49-.15.17-.31.39-.44.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.06 1.13 1.01 2.09 1.33 2.39 1.48.3.15.47.12.64-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.97.3.15.49.22.57.34.07.12.07.72-.18 1.41Z"/></svg>WhatsApp</span>; <span class="brand-tag"><svg class="brand-ico ico-tg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.14 6.02c.08 0 .27.02.39.12a.42.42 0 0 1 .14.27c.01.08.03.25.02.39-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.21-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.12-.05-.18a.2.2 0 0 0-.21-.02c-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.91-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36Z"/></svg>Telegram</span> e le schede nell’area riservata sono riservati ai maggiorenni. <a href="privacy#studenti" target="_blank">Privacy per studenti</a>.</p>
+        <p class="note" id="n-studente" hidden>Fino ai 18 anni hai notizie, inviti e la community WhatsApp; il gruppo Telegram e le schede si aprono dai 18. <a href="privacy#studenti" target="_blank">Privacy per studenti</a>.</p>
         <button class="button" type="submit" disabled>Invia la richiesta <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h13m-5-5 5 5-5 5"/></svg></button>
         <p class="status" id="status" role="status" tabindex="-1" hidden></p>
         <div class="after peer-receipt" id="peer-receipt" hidden>
@@ -978,7 +973,8 @@ const ENDPOINT = '/api/iscrizione';
   if (!help) helpSlot.hidden = true;
   if (!interests) interestsSlot.hidden = true;
   const role = () => $('input[name=ruolo]:checked').value;
-  const isAdultChoice = () => role() === 'studente' ? $('#f-18').checked : !$('#f-under18').checked;
+  // Ex students are adults; students choose 14–17 or 18+.
+  const isAdultChoice = () => role() !== 'studente' || $('#f-18').checked;
   const checks = {
     'f-nome': input => input.value.trim().split(/\s+/).length >= 2 ? '' : 'Scrivi nome e cognome.',
     'f-anno': input => {
@@ -987,13 +983,13 @@ const ENDPOINT = '/api/iscrizione';
       return /^\d{4}$/.test(input.value.trim()) && y >= lo && y <= hi ? '' : r === 'studente' ? `Scrivi l’anno in cui hai iniziato al Galilei, tra ${lo} e ${hi}.` : 'Scrivi un anno valido con quattro cifre.';
     },
     'f-sez': input => /^[A-Za-z]{1,2}$/.test(input.value.trim()) ? '' : 'Scrivi la sezione, per esempio B.',
-    'f-14': input => role() !== 'studente' || input.checked || $('#f-18').checked ? '' : 'Per ora possono iscriversi gli studenti dai 14 anni in su.',
+    'f-14': input => role() !== 'studente' || input.checked || $('#f-18').checked ? '' : 'Scegli la tua età: ci si iscrive dai 14 anni.',
     'f-mail': input => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.value.trim()) ? '' : 'Scrivi un indirizzo email valido.',
     'f-ok': input => input.checked ? '' : 'Conferma di aver letto l’informativa.',
     'f-linkedin': input => {
       let v = input.value.trim();
       if (v && /linkedin\.com/.test(v) && !/^https:\/\//.test(v)) { v = 'https://' + v.replace(/^(https?:)?\/*/, ''); input.value = v; }
-      return !v || !isAdultChoice() || /^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[A-Za-z0-9\-_%]+\/?$/.test(v) ? '' : 'Incolla l’indirizzo del profilo, per esempio https://www.linkedin.com/in/nome-cognome.';
+      return !v || role() !== 'ex' || /^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[A-Za-z0-9\-_%]+\/?$/.test(v) ? '' : 'Incolla l’indirizzo del profilo, per esempio https://www.linkedin.com/in/nome-cognome.';
     },
     'f-regole': input => input.checked ? '' : 'Serve accettare il regolamento.'
   };
@@ -1002,7 +998,7 @@ const ENDPOINT = '/api/iscrizione';
     const r = role(), adult = isAdultChoice();
     $('#l-anno').textContent = LABELS[r][0]; $('#f-anno').placeholder = LABELS[r][1];
     $('#w-14').hidden = r !== 'studente';
-    $('#w-under18').hidden = r !== 'ex';
+    $$('.ex-only').forEach(n => { n.hidden = r !== 'ex'; });
     $('#n-studente').hidden = adult;
     $('#w-profilo').hidden = !adult;
     if (!adult) { help?.close(); interests?.close(); }
@@ -1012,8 +1008,7 @@ const ENDPOINT = '/api/iscrizione';
   const noWitnesses = $('#f-senza-testimoni');
   const showNominees = () => { $('#f-nomine').hidden = noWitnesses.checked; };
   noWitnesses.addEventListener('change', showNominees); showNominees();
-  $('#f-18').addEventListener('change', () => { if ($('#f-18').checked) $('#f-14').checked = true; status.hidden = true; showRole(); });
-  $('#f-under18').addEventListener('change', () => { status.hidden = true; showRole(); });
+  $$('input[name=eta]').forEach(x => x.addEventListener('change', () => { status.hidden = true; if ($('#f-14').hasAttribute('aria-invalid')) validate($('#f-14')); showRole(); }));
   const validate = input => {
     const msg = checks[input.id](input);
     input.setAttribute('aria-invalid', String(Boolean(msg)));
@@ -1042,7 +1037,9 @@ const ENDPOINT = '/api/iscrizione';
       const data = {ruolo: r, maggiorenne: adult, nome: $('#f-nome').value.trim(), anno: $('#f-anno').value.trim(), email: $('#f-mail').value.trim()};
       data.sezione = $('#f-sez').value.trim().toUpperCase(); data.informativa = true; data.regole = true; data.aggiornamenti = $('#f-news').checked;
       if (r === 'studente') data.almeno14 = true;
-      if (adult) { data.settore = $('#f-settore').value.trim(); data.citta = $('#f-citta').value.trim(); data.universita = $('#f-uni').value.trim(); if (help) data.aiutoTags = help.tags.slice(); if (interests) data.interessi = interests.tags.slice(); data.linkedin = $('#f-linkedin').value.trim(); data.presentabile = $('#f-presenta').checked; }
+      // Students 18+ only add help tags and interests: the server stores «Studente» and Potenza for them.
+      if (r === 'ex') { data.settore = $('#f-settore').value.trim(); data.citta = $('#f-citta').value.trim(); data.universita = $('#f-uni').value.trim(); data.linkedin = $('#f-linkedin').value.trim(); }
+      if (adult) { if (help) data.aiutoTags = help.tags.slice(); if (interests) data.interessi = interests.tags.slice(); data.presentabile = $('#f-presenta').checked; }
       data.senzaTestimoni = noWitnesses.checked;
       if (!data.senzaTestimoni) data.testimoni = [1, 2].map(n => {
         const value = $('#f-t' + n).value.trim(), anno = $('#f-t' + n + '-anno').value.trim();

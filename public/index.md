@@ -20,27 +20,23 @@ No. È un'associazione indipendente di Alumni e studenti. Il sito ufficiale dell
 
 ### Chi può iscriversi?
 
-Alumni e studenti del Galilei, a partire dai 14 anni.
-
-L'accesso agli spazi dipende dall'età verificata, non dallo stato scolastico. Tutti gli iscritti dai 14 anni possono partecipare alla community su WhatsApp e Telegram secondo le condizioni d'età: WhatsApp è aperto dai 14 anni, mentre Telegram e le schede nell'area riservata sono accessibili ai maggiorenni (alumni e studenti di almeno 18 anni). Gli iscritti minorenni ricevono notizie e inviti e non compaiono nella directory, nel rispetto del regolamento (https://alumnigalileipz.org/regole).
+Chi ha studiato al Galilei e chi ci studia adesso, dai 14 anni. La community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18.
 
 ### Cosa fate con i miei dati?
 
-Raccogliamo i dati minimi per gestire la partecipazione. Due iscritti che ti conoscono possono confermare che hai frequentato il Galilei; negli altri casi se ne occupano i fondatori. Le informazioni del profilo e i recapiti nella scheda si condividono solo su tua scelta esplicita nell'area riservata.
+Usiamo solo quello che serve per verificare che sei passato dal Galilei e per scriverti. La scheda e i recapiti li mostri solo se lo scegli tu, e solo agli iscritti maggiorenni. Non vendiamo né pubblichiamo nulla.
 
-Per il funzionamento del sito e dei canali usiamo Cloudflare, la casella Gmail dell'associazione e i gruppi su WhatsApp e Telegram (dove gli altri partecipanti vedono il nome e, su WhatsApp, il numero di telefono). Non vendiamo né pubblichiamo i dati e li cancelliamo entro 30 giorni dalla richiesta, salvi eventuali obblighi di legge o esigenze di tutela. Tutti i dettagli sono nell'informativa privacy: https://alumnigalileipz.org/privacy
+Nei gruppi gli altri vedono il tuo nome e, su WhatsApp, il numero di telefono. Tutti i dettagli sono nell'informativa privacy: https://alumnigalileipz.org/privacy
 
 ### Come ci si mette in contatto?
 
-Non esistono elenchi pubblici. Dopo la verifica e l'accesso all'area riservata, gli iscritti maggiorenni consultano le schede di chi ha scelto di rendersi visibile e scrivono direttamente a chi ha aggiunto volontariamente un recapito (email, telefono, Telegram o LinkedIn).
-
-La condivisione della scheda e dei recapiti è facoltativa.
+Non c'è un elenco pubblico. Nell'area riservata gli iscritti maggiorenni vedono le schede di chi sceglie di mostrarla e scrivono a chi ha aggiunto un recapito (email, telefono, Telegram o LinkedIn). Scheda e recapiti sono facoltativi.
 
 ### Posso usare Alumni Galilei dal mio assistente AI?
 
-Sì, se sei un socio maggiorenne verificato. Collegando il tuo account a Claude o ChatGPT puoi chiedere in chat chi della rete può aiutarti o aggiornare il tuo profilo. L'assistente non vede mai email, numeri di telefono o altri recapiti, né gli iscritti minorenni.
+Sì, se sei maggiorenne. Colleghi il tuo account a Claude o ChatGPT e chiedi in chat chi della rete può aiutarti, o aggiorni il tuo profilo. L'assistente vede solo quello che c'è sulle schede: **mai email, telefoni o altri recapiti**, e mai gli iscritti minorenni.
 
-Puoi scollegarlo quando vuoi dalle Impostazioni e scegliere nel Profilo se farti trovare dagli assistenti degli altri. Istruzioni e piani compatibili: https://alumnigalileipz.org/assistenti
+Lo scolleghi quando vuoi dalle Impostazioni. Istruzioni: https://alumnigalileipz.org/assistenti
 
 ### Come esco dalla rete o cancello i miei dati?
 
@@ -48,11 +44,11 @@ Dall'area riservata, nelle Impostazioni con «Esci dalla rete», oppure scrivend
 
 ### Dove si trova il gruppo?
 
-Gli inviti alla community su WhatsApp (aperta dai 14 anni) e al gruppo Telegram (riservato ai maggiorenni) arrivano dopo la verifica dell'iscrizione. Per entrare nei gruppi non è richiesto mostrare la propria scheda né alcun recapito nell'area riservata. Su WhatsApp chiedi di entrare con lo stesso nome usato nell'iscrizione: un fondatore approva la richiesta.
+Gli inviti arrivano dopo la verifica: la community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18. Non serve mostrare la scheda né recapiti. Su WhatsApp chiedi di entrare con lo stesso nome dell'iscrizione: un fondatore approva la richiesta.
 
 ## Unisciti
 
-Ex studente o studente: bastano pochi dati e un'email. Il modulo è su https://alumnigalileipz.org/#unisciti (serve un browser con JavaScript): nome e cognome, anno del diploma (o anno di inizio, per gli studenti), sezione, email; per i maggiorenni un breve profilo facoltativo. Si dichiara di aver letto l'informativa privacy e di accettare il regolamento.
+Ex studente o studente: bastano pochi dati e un'email. Il modulo è su https://alumnigalileipz.org/#unisciti (serve un browser con JavaScript): nome e cognome, anno del diploma (o anno di inizio, per gli studenti), sezione, email. Gli studenti scelgono anche l'età (14–17 o 18 anni e più). Per i maggiorenni c'è un breve profilo facoltativo; agli studenti maggiorenni chiediamo solo in cosa possono dare una mano e i loro interessi. Si dichiara di aver letto l'informativa privacy e di accettare il regolamento.
 
 ## Altre pagine
 
