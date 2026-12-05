@@ -40,7 +40,7 @@ export function waJoinersHtml(list) {
 
 // Data-driven external consoles list: add a new link in one line.
 export const EXTERNAL_LINKS = [
-  {id: 'gmail', label: 'Casella Gmail dell’associazione', desc: 'alumnigalileipz@gmail.com', href: 'https://mail.google.com/mail/u/?authuser=alumnigalileipz@gmail.com'},
+  {id: 'gmail', label: 'Casella Gmail della rete', desc: 'alumnigalileipz@gmail.com', href: 'https://mail.google.com/mail/u/?authuser=alumnigalileipz@gmail.com'},
   {id: 'gh-issues', label: 'GitHub · issue private (alumni-lab)', desc: 'Attività, decisioni e tracciamento', href: 'https://github.com/Anneo22/alumni-lab/issues'},
   {id: 'gh-public', label: 'GitHub · codice pubblico', desc: 'Anneo22/alumni-galilei', href: 'https://github.com/Anneo22/alumni-galilei'},
   {id: 'cf-dash', label: 'Cloudflare · dashboard', desc: 'Worker, D1, KV, dominio e secret', href: 'https://dash.cloudflare.com/'},
@@ -275,7 +275,7 @@ export function page({pending = [], regola = {verified: 0, required: 1, counts: 
 
   const recReqBlock = `<div class="subsec" id="richieste-recupero"><h3>Richieste di recupero accesso</h3>${pendingRecovery.length
     ? `<ul class="rows" id="rec-list">${pendingRecovery.map(r => `<li class="r r-col" id="rec-row-${esc(r.id)}"><div class="r-main"><strong>${esc(r.nome)}</strong><span>${esc(r.email)}${r.at ? ` · ${esc(when(r.at))}` : ''}</span></div><div class="acts"><button type="button" class="b ghost" id="rec-nuovo-${esc(r.id)}" data-member-act="nuovo" data-member-id="${esc(r.id)}" data-scope="rec" aria-label="Crea nuovo link d’accesso per ${esc(r.nome)}">Crea nuovo link</button></div><p class="st" id="st-rec-${esc(r.id)}" role="status"></p><div class="draft-out" id="draft-rec-${esc(r.id)}" hidden></div></li>`).join('')}</ul>`
-    : '<p class="q">Le richieste di recupero accesso arrivano nella casella dell’associazione (qui compaiono solo quelle dell’ultima ora).</p>'}<p class="q"><a id="inbox-search-recupero" href="${INBOX_SEARCH_REC}" target="_blank" rel="noopener noreferrer">Cerca richieste «Accesso» nella casella Gmail</a></p></div>`;
+    : '<p class="q">Le richieste di recupero accesso arrivano nella casella della rete (qui compaiono solo quelle dell’ultima ora).</p>'}<p class="q"><a id="inbox-search-recupero" href="${INBOX_SEARCH_REC}" target="_blank" rel="noopener noreferrer">Cerca richieste «Accesso» nella casella Gmail</a></p></div>`;
 
   // 3. Members tile (searchable + inline actions + Telegram join reset)
   const memberRows = members.map(m => {
@@ -388,11 +388,11 @@ export function page({pending = [], regola = {verified: 0, required: 1, counts: 
     tile('whatsapp', 'WhatsApp', joiners.length, waSummary, waDetail),
     tile('segreti', 'Segreti', secrets.length, segSummary, segDetail, overdueSecrets ? ' hot' : ''),
     tile('collegamenti', 'Collegamenti', EXTERNAL_LINKS.length,
-      '<p>Gmail dell’associazione, GitHub, Cloudflare, Instagram, BotFather, Google Cloud e 1Password.</p>',
+      '<p>Gmail della rete, GitHub, Cloudflare, Instagram, BotFather, Google Cloud e 1Password.</p>',
       extRows),
     tile('posta', 'Email in uscita', outbox,
       `${outbox ? `<p>${outbox} email non ancora consegnate alla casella: il server riprova ogni 15 minuti per 7 giorni.</p>` : '<p>Tutte le email del sito sono arrivate alla casella.</p>'}<p class="q" style="margin-top:6px!important">Email da info@: <strong id="posta-mail-info">${fmtN(mailSentToday)} / ${fmtN(mailDailyCap)} oggi</strong> <small class="mail-month" id="posta-mail-month">(${fmtN(mailSentMonth)} / ${fmtN(mailMonthlyCap)} nel mese)</small>.</p>`,
-      `<p class="q">Le email automatiche del sito (richieste, Collabora, segnalazioni, passaggi ai 18 anni, accessi dimenticati) vanno solo alla casella dell’associazione. Le email inviate dalla dashboard partono da <code>${INFO_ADDR}</code> (massimo ${fmtN(mailDailyCap)} al giorno UTC e ${fmtN(mailMonthlyCap)} nel mese); Gmail resta sempre disponibile come alternativa.</p>`, outbox ? ' hot' : ''),
+      `<p class="q">Le email automatiche del sito (richieste, Collabora, segnalazioni, passaggi ai 18 anni, accessi dimenticati) vanno solo alla casella della rete. Le email inviate dalla dashboard partono da <code>${INFO_ADDR}</code> (massimo ${fmtN(mailDailyCap)} al giorno UTC e ${fmtN(mailMonthlyCap)} nel mese); Gmail resta sempre disponibile come alternativa.</p>`, outbox ? ' hot' : ''),
     tile('promemoria', 'Come si fa', '',
       '<p>Nuovi iscritti, link d’accesso, rimuovere qualcuno: i passaggi in breve.</p>',
       `<ol class="steps"><li><b>Nuovi iscritti.</b> Si iscrivono autonomamente e sono confermati da iscritti verificati. Da «Nuovi iscritti» sono disponibili «Verifica» per i casi particolari e «Profilo falso: rimuovi» (richiede conferma identità).</li><li><b>Link di accesso smarrito.</b> Da «Iscritti» seleziona «Nuovo link» e poi «Invia per email» (oppure copia il link o utilizza Gmail).</li><li><b>Rimozione di un iscritto.</b> Da «Iscritti» seleziona «Rimuovi l’accesso» (richiede conferma identità), quindi rimuovi manualmente l’utente da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni e regolamento.</b> Le segnalazioni dal modulo arrivano in casella, quelle da «Segnala» anche nel riquadro «Segnalazioni»: esaminarle congiuntamente, prima risposta entro 7 giorni. <a href="/regole">Regolamento</a>.</li></ol>`),

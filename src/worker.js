@@ -546,7 +546,7 @@ async function accesso(request, env, url) {
   if (a === 'maggiorenne') {
     return page('Maggiore età confermata', `${who}<br><br>Ora può ricevere l’invito al gruppo Telegram. Il messaggio di conferma è pronto in Gmail.`, `<a class="b" href="${esc(res.gmail)}" rel="noopener noreferrer">Scrivilo in Gmail</a><br><a class="s" href="${esc(res.mailto)}">Oppure con un’altra app</a>`);
   }
-  return page('Link pronto', `${who}<br><br>Il messaggio con il nuovo link è già scritto: invialo dalla casella dell’associazione.`, `<a class="b" href="${esc(res.gmail)}" rel="noopener noreferrer">Scrivilo in Gmail</a><br><a class="s" href="${esc(res.mailto)}">Oppure con un’altra app</a>`);
+  return page('Link pronto', `${who}<br><br>Il messaggio con il nuovo link è già scritto: invialo dalla casella della rete.`, `<a class="b" href="${esc(res.gmail)}" rel="noopener noreferrer">Scrivilo in Gmail</a><br><a class="s" href="${esc(res.mailto)}">Oppure con un’altra app</a>`);
 }
 
 async function telegramWebhook(request, env) {

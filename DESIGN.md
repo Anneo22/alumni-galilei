@@ -8,10 +8,10 @@ Una rete di persone. Ex studenti e studenti del Galilei collegati da fili, diseg
 
 ## Nome
 
-- Nel testo si scrive **Alumni Galilei · Potenza**, o semplicemente **l'associazione**. Non «AG»: le due lettere vivono solo dentro il logo.
+- Nel testo si scrive **Alumni Galilei · Potenza**, o semplicemente **la rete**. Non «AG»: le due lettere vivono solo dentro il logo.
 - Nel logo il nome si scrive «Alumni *Galilei*», con Galilei in corsivo.
-- Bio: «La rete del Galilei, di ieri e di oggi. / Associazione indipendente di Alumni e studenti / Liceo Scientifico G. Galilei · Potenza»
-- Frase di apertura: «L'associazione nasce per tenere vivi i legami tra Alumni e studenti: mettere in comune relazioni, competenze ed esperienze, dagli anni di scuola a quelli dopo, e farne una rete attiva che aiuti a crescere nel lavoro e nella cultura.»
+- Bio: «La rete del Galilei, di ieri e di oggi. / Rete indipendente di Alumni e studenti / Liceo Scientifico G. Galilei · Potenza»
+- Frase di apertura: «La rete nasce per tenere vivi i legami tra Alumni e studenti: mettere in comune relazioni, competenze ed esperienze, dagli anni di scuola a quelli dopo, e farne una rete attiva che aiuti a crescere nel lavoro e nella cultura.»
 
 ## Logo
 
@@ -92,7 +92,7 @@ Tutti a licenza libera (OFL), si scaricano completi da Google Fonts. Titoli in S
 - **Unisciti:** sopra il modulo, una rete più ampia con **tu** al centro, il posto vuoto collegato alle persone intorno; poi il modulo d'iscrizione. Prima «Sono» (ex studente o studente dai 14 anni), poi pochi dati; per gli ex studenti, se vogliono, un breve profilo.
 - **Per il tuo agente (area):** solo dopo l'accesso, come sezione dell'area (`/area#agente`), una scheda per usare la rete da Claude, ChatGPT o un altro assistente: il prompt, i pulsanti per aprirlo nei due assistenti o copiarlo, l'indirizzo MCP, cosa il connettore non dà mai (recapiti, minorenni) e il link alla guida. Il codice è in `sito/src/agente.js`. Non compare sulla home né in `/accedi`.
 - **Per il tuo agente (piè di pagina):** porta a `/llms.txt`, la pagina in Markdown che spiega il sito agli assistenti AI che lo visitano; ogni pagina pubblica ha la sua copia Markdown (`/index.md`, `/regole.md`, …).
-- **Piè di pagina:** «Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo.», sotto in piccolo «A cura di Emanuele Russo e Vito Moliterni» (link a Contatti: i nomi stanno dove serve qualcuno che ne risponda, non in vetrina), e i link a Privacy, Cookie, Regolamento, Segnalazioni, Contatti, Per il tuo agente, Instagram e Codice aperto.
+- **Piè di pagina:** «Rete indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo.», sotto in piccolo «A cura di Emanuele Russo e Vito Moliterni» (link a Contatti: i nomi stanno dove serve qualcuno che ne risponda, non in vetrina), e i link a Privacy, Cookie, Regolamento, Segnalazioni, Contatti, Per il tuo agente, Instagram e Codice aperto.
 
 ## Movimento
 
@@ -110,5 +110,5 @@ Tutti a licenza libera (OFL), si scaricano completi da Google Fonts. Titoli in S
 
 ## Le email
 
-Arrivano solo alla casella dell'associazione: richieste d'iscrizione, candidature, segnalazioni, richieste di verifica della maggiore età e di nuovo link d'accesso. Stessa impaginazione per tutte: il logo in alto, su un suo riquadro chiaro (così resta leggibile anche quando Gmail inverte i colori in modalità scura), una scheda bianca con un titolo che dice chi e cosa («Mario Rossi chiede di entrare»), i dati in righe, al massimo due pulsanti (quello principale petrolio, l'altro solo bordato), una nota piccola sotto. In modalità scura la scheda diventa notte e il pulsante principale oro. Il codice è in `sito/src/worker.js` (`letter`).
+Arrivano solo alla casella della rete: richieste d'iscrizione, candidature, segnalazioni, richieste di verifica della maggiore età e di nuovo link d'accesso. Stessa impaginazione per tutte: il logo in alto, su un suo riquadro chiaro (così resta leggibile anche quando Gmail inverte i colori in modalità scura), una scheda bianca con un titolo che dice chi e cosa («Mario Rossi chiede di entrare»), i dati in righe, al massimo due pulsanti (quello principale petrolio, l'altro solo bordato), una nota piccola sotto. In modalità scura la scheda diventa notte e il pulsante principale oro. Il codice è in `sito/src/worker.js` (`letter`).
 

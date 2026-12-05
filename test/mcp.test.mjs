@@ -38,7 +38,7 @@ function mkD1() {
   }};
   return {db, raw};
 }
-const RULES_HTML = '<html><body><main><h1>Regolamento</h1><p>L’associazione è volontaria e indipendente: partecipare non comporta quote né obblighi. È aperta agli ex studenti e agli studenti attuali del Galilei dai 14 anni.</p><ul><li>Rispetta gli altri: niente discriminazioni, molestie, minacce, spam.</li><li>Non pubblicare né inoltrare recapiti di altri senza il loro permesso.</li></ul><nav>x</nav></main></body></html>';
+const RULES_HTML = '<html><body><main><h1>Regolamento</h1><p>La rete è volontaria e indipendente: partecipare non comporta quote né obblighi. È aperta agli ex studenti e agli studenti attuali del Galilei dai 14 anni.</p><ul><li>Rispetta gli altri: niente discriminazioni, molestie, minacce, spam.</li><li>Non pubblicare né inoltrare recapiti di altri senza il loro permesso.</li></ul><nav>x</nav></main></body></html>';
 const ASSETS = {fetch: async r => new URL(r.url).pathname === '/regole' ? new Response(RULES_HTML, {headers: {'Content-Type': 'text/html'}}) : new Response('not found', {status: 404})};
 const SITE = 'https://alumnigalileipz.org', RESOURCE = SITE + '/mcp';
 const ctx = {waitUntil: () => {}};

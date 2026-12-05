@@ -4,7 +4,7 @@
 
 ## La rete del Galilei, di ieri e di oggi
 
-L'associazione mette in rete ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza per condividere relazioni, competenze ed esperienze nel percorso di studio, professionale e culturale.
+La rete mette in contatto ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza per condividere relazioni, competenze ed esperienze nel percorso di studio, professionale e culturale.
 
 ## Chi siamo
 
@@ -16,7 +16,7 @@ Contatti e responsabili: https://alumnigalileipz.org/contatti
 
 ### È il sito ufficiale del liceo?
 
-No. Alumni Galilei · Potenza è un'associazione indipendente di ex studenti e studenti. Il sito ufficiale dell'istituto è https://www.liceogalileipz.edu.it/.
+No. Alumni Galilei · Potenza è una rete indipendente di ex studenti e studenti. Il sito ufficiale dell'istituto è https://www.liceogalileipz.edu.it/.
 
 ### Chi può iscriversi?
 

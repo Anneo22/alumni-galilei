@@ -322,7 +322,7 @@ await t(async () => {
   assert.doesNotMatch(html, /Chiedi una presentazione|\/api\/area\/presenta/i);
   assert.match(html, /id="acct-btn"/); assert.match(html, /href="\/area\/profilo"/); assert.match(html, /href="\/area\/impostazioni"/);
   assert.match(html, /id="f-q"/); assert.match(html, /id="f-anno"/); assert.match(html, /id="f-sez"/); assert.match(html, /id="f-cit"/);
-  assert.match(html, /Mi candido per il gruppo di coordinamento dell’associazione/);
+  assert.match(html, /Mi candido per il gruppo di coordinamento della rete/);
   assert.doesNotMatch(html, /id="prof"/); assert.doesNotMatch(html, /id="npw"/);
   assert.match(html, new RegExp(`Diploma ${diplomaYear} · B · Ingegneria aerospaziale · Roma`));
   // Sara's card has no contacts, so no .act block inside her card
@@ -1384,7 +1384,7 @@ await t(async () => {
   assert.match(areaHtml, /class="b comm-wa"[^>]*><svg class="brand-ico ico-wa"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>Chiedi di entrare su WhatsApp<\/span><\/a>/);
   assert.match(areaHtml, /<p>La community WhatsApp è aperta dai 14 anni; il gruppo Telegram è riservato ai maggiorenni \(dai 18 anni\)\. Su WhatsApp la richiesta di accesso va inviata con lo stesso nome usato in fase di iscrizione ed è approvata da un amministratore\. Per Telegram puoi generare qui il tuo invito personale\. Non è necessario mostrare recapiti sulla scheda\.<\/p>/);
   assert.match(areaHtml, /Puoi candidarti oppure indicare in quale ambito desideri collaborare\./);
-  assert.match(areaHtml, /Mi candido per il gruppo di coordinamento dell’associazione/);
+  assert.match(areaHtml, /Mi candido per il gruppo di coordinamento della rete/);
   assert.ok(areaHtml.indexOf('id="c-come"') < areaHtml.indexOf('id="c-board"'), 'Collabora textarea must come before checkbox');
   assert.match(areaHtml, /Anno di diploma/);
   assert.match(areaHtml, /\.flt-row input,\.flt-row select\{min-height:46px;font:500 1rem/);
@@ -1407,7 +1407,7 @@ await t(async () => {
   for (const h of [areaHtml, impAdult, impFounder, dashHtml, accediHtml]) {
     assert.match(h, /<\/main><footer class="foot">/);
     assert.deepEqual(legalLinks(h), legalLinks(homeHtml));
-    assert.match(h, /Associazione indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo\./);
+    assert.match(h, /Rete indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo\./);
     assert.match(h, /<p class="foot-by">A cura di <a href="\/contatti">Emanuele Russo e Vito Moliterni<\/a><\/p>/);
     assert.match(h, /<a href="\/contatti">Contatti<\/a><a href="\/llms\.txt">Per il tuo agente<\/a>/);
     assert.match(h, /<svg class="ig"[^>]*aria-hidden="true">[\s\S]*?<\/svg>Instagram<\/a>/);
