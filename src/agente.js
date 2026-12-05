@@ -7,7 +7,7 @@
 export const MCP_URL = 'https://alumnigalileipz.org/mcp';
 
 // What the person pastes into their assistant. Names the five tools so the assistant knows what to call.
-export const AGENT_PROMPT = `Aiutami con Alumni Galilei · Potenza, la rete di ex studenti e studenti del Liceo Galilei di Potenza. Usa il connettore Alumni Galilei, cioè il server MCP remoto ${MCP_URL}; se non è ancora collegato, dimmi di aggiungerlo tra i connettori e di accedere con il mio account. Con cerca_persone trova chi nella rete può aiutarmi su quello che ti chiedo e dimmi perché; con leggi_profilo leggi il mio profilo e con modifica_profilo aggiornalo, ma prima mostrami cosa cambi e aspetta la mia conferma. Per le regole e l’iscrizione usa leggi_regolamento e spiega_iscrizione. Sui dati: il connettore non dà mai email, numeri di telefono o altri recapiti, né dati di iscritti minorenni; mostra solo quello che ogni socio ha scelto di far vedere nella sua scheda, e solo a soci verificati che hanno fatto l’accesso. Non serve cercare recapiti: per scrivere a qualcuno apro la sua scheda sul sito.`;
+export const AGENT_PROMPT = `Aiutami con Alumni Galilei · Potenza, la rete di ex studenti e studenti del Liceo Galilei di Potenza. Usa il connettore Alumni Galilei, cioè il server MCP remoto ${MCP_URL}; se non è ancora collegato, dimmi di aggiungerlo tra i connettori e di accedere con il mio account. Con cerca_persone trova chi nella rete può aiutarmi su quello che ti chiedo e dimmi perché; con leggi_profilo leggi il mio profilo e con modifica_profilo aggiornalo, ma prima mostrami cosa cambi e aspetta la mia conferma. Per le regole e l’iscrizione usa leggi_regolamento e spiega_iscrizione. Sui dati: il connettore non dà mai email, numeri di telefono o altri recapiti, né dati di studenti; mostra solo quello che ogni ex studente ha scelto di far vedere nella sua scheda, e solo ad altri ex studenti verificati che hanno fatto l’accesso. Non serve cercare recapiti: per scrivere a qualcuno apro la sua scheda sul sito.`;
 
 // Unchanged Simple Icons paths (CC0), the same marks Borgo uses:
 // https://github.com/simple-icons/simple-icons/blob/14.15.0/icons/openai.svg
@@ -23,7 +23,7 @@ export const CLAUDE_HREF = `https://claude.ai/new?q=${enc(AGENT_PROMPT)}`;
 
 export const AGENT_TITLE = 'Per il tuo agente';
 // What the connector never gives, said once so neither the member nor their assistant worries (the same words in /llms.txt).
-export const AGENT_DATA = 'Il connettore non dà mai email, numeri di telefono o altri recapiti, né dati di studenti o di iscritti minorenni: solo quello che ogni socio ha scelto di mostrare nella sua scheda, e solo a soci verificati che hanno fatto l’accesso.';
+export const AGENT_DATA = 'Il connettore non dà mai email, numeri di telefono o altri recapiti, né dati di studenti: solo quello che ogni ex studente ha scelto di mostrare nella sua scheda, e solo ad altri ex studenti verificati che hanno fatto l’accesso.';
 export const AGENT_INTRO = 'Usa Alumni Galilei da Claude, ChatGPT o un altro assistente AI: ti aiuta a trovare chi nella rete può darti una mano e ad aggiornare il tuo profilo.';
 
 // The card itself; `extra` adds links after «Guida passo passo» (in the area: «Assistenti collegati»).
@@ -39,7 +39,7 @@ export function agentCard({extra = ''} = {}) {
     `</div><p class="agent-hint">Con il prompt già scritto, Claude può mostrare un avviso di cautela: è normale.</p>` +
     `<p class="agent-st" id="agent-st" role="status" aria-live="polite"></p>` +
     `<p class="agent-conn"><span>Indirizzo MCP</span><code id="agent-mcp">${MCP_URL}</code></p>` +
-    `<p class="agent-note">Il collegamento è riservato ai soci maggiorenni verificati. Regolamento e iscrizione restano consultabili da tutti sul sito.</p>` +
+    `<p class="agent-note">Il collegamento è riservato agli ex studenti verificati. Regolamento e iscrizione restano consultabili da tutti sul sito.</p>` +
     `<p class="agent-note agent-safe">${AGENT_DATA}</p>` +
     `<p class="agent-links"><a href="/assistenti">${LINK_ICO}<span>Guida passo passo</span></a>${extra}</p>` +
     `</div>`;

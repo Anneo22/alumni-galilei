@@ -64,16 +64,16 @@ export const TOOLS = [
     inputSchema: OBJ(), annotations: {title: 'Come iscriversi', readOnlyHint: true, destructiveHint: false, openWorldHint: false},
     _meta: {securitySchemes: MEMBER}},
   {name: 'leggi_profilo', title: 'Il mio profilo',
-    description: 'Il profilo del socio collegato: di cosa si occupa, città, università, tag su cui può dare una mano, interessi, se la scheda è visibile e se è trovabile dagli assistenti. ' +
+    description: 'Il profilo dell’iscritto collegato: di cosa si occupa, città, università, tag su cui può dare una mano, interessi, se la scheda è visibile e se è trovabile dagli assistenti. ' +
       'Usalo quando l’utente vuole vedere il proprio profilo o prima di proporre una modifica, per partire dai valori attuali. Non contiene email né recapiti.',
     inputSchema: OBJ(), outputSchema: PROFILE_OUT, annotations: {title: 'Il mio profilo', readOnlyHint: true, destructiveHint: false, openWorldHint: false},
     _meta: {securitySchemes: MEMBER, ...UI_META, 'openai/toolInvocation/invoking': 'Apro il profilo…', 'openai/toolInvocation/invoked': 'Profilo pronto'}},
   {name: 'modifica_profilo', title: 'Modifica il mio profilo',
-    description: 'Aggiorna il profilo del socio collegato. Si possono cambiare solo: di cosa si occupa (settore), città o area, università, tag su cui può aiutare e interessi. ' +
+    description: 'Aggiorna il profilo dell’iscritto collegato. Si possono cambiare solo: di cosa si occupa (settore), città o area, università, tag su cui può aiutare e interessi. ' +
       'Usalo quando l’utente dice qualcosa di sé che può stare sul profilo («mi piace il nuoto» → aggiungi_interessi; «lavoro come giardiniere» → settore): prima proponi la modifica con le parole esatte e chiedi conferma, poi salva. ' +
       'Per i tag usa aggiungi_tag e rimuovi_tag per cambiarne alcuni, oppure aiuto_tag per sostituire tutto l’elenco (al massimo ' + store.MAX_HELP_TAGS + ' tag da ' + store.MAX_HELP_TAG_LEN + ' caratteri, senza link, email o numeri di telefono). ' +
       'Recapiti e visibilità della scheda si cambiano solo sul sito. ' +
-      'Le modifiche si salvano subito e, se la scheda è visibile, le vedono gli altri soci maggiorenni sul sito e nelle ricerche dei loro assistenti. aiuto_tag e interessi sostituiscono l’intero elenco; una stringa vuota cancella il campo. Ripetere la stessa richiesta dà lo stesso risultato.',
+      'Le modifiche si salvano subito e, se la scheda è visibile, le vedono gli altri ex studenti sul sito e nelle ricerche dei loro assistenti, e gli studenti se la scheda è mostrata anche a loro. aiuto_tag e interessi sostituiscono l’intero elenco; una stringa vuota cancella il campo. Ripetere la stessa richiesta dà lo stesso risultato.',
     inputSchema: OBJ({
       settore: STR('Di cosa si occupa: studi o lavoro e settore', FIELD_MAX.settore),
       citta: STR('Città o area attuale, mai l’indirizzo', FIELD_MAX.citta),
@@ -96,7 +96,7 @@ export const TOOLS = [
       'Non inventare filtri: usa tag, settore, università o città solo se l’utente li ha detti; servono a ordinare, non escludono nessuno (chi è nella città indicata viene prima). ' +
       'Se l’utente parla di sé («mi piace il nuoto», «lavoro come giardiniere») non usare questo strumento: proponi modifica_profilo e salva solo dopo la sua conferma. ' +
       `Restituisce al massimo ${MAX_RESULTS} persone con il perché della corrispondenza e il link alla scheda sul sito; mai recapiti. ` +
-      `Se non trova nessuno dillo chiaramente, senza inventare nomi, e suggerisci la directory sul sito (link_directory). Massimo ${LIMITS.searchPerHour} ricerche l’ora per socio.`,
+      `Se non trova nessuno dillo chiaramente, senza inventare nomi, e suggerisci la directory sul sito (link_directory). Massimo ${LIMITS.searchPerHour} ricerche l’ora per iscritto.`,
     inputSchema: OBJ({
       testo: STR('Tutta la richiesta con le parole dell’utente, per esempio «voglio fare l’ingegnere» o «chi mi aiuta con il test di medicina»', 200),
       tag: STR('Solo se l’utente nomina un tag di aiuto, per esempio «Trovare casa da fuorisede»', 60),
@@ -158,10 +158,10 @@ function joinText(base) {
     'Chi può entrare: gli ex studenti e gli studenti attuali del Galilei, a partire dai 14 anni. Per ora i docenti non sono inclusi. Partecipare non comporta quote né obblighi.',
     'Come si fa:',
     `1. Compila il modulo «Unisciti» sulla pagina ${base}/#unisciti: nome e cognome, anno del diploma (o anno di inizio, per gli studenti), sezione ed email; gli studenti scelgono anche l’età (14–17 o 18 anni e più). Si dichiara di aver letto l’informativa privacy e di accettare il regolamento.`,
-    'Gli ex studenti possono compilare anche una scheda facoltativa: di cosa si occupano, città, università, in cosa possono dare una mano, interessi, LinkedIn e se mostrarla agli iscritti maggiorenni. Gli studenti non hanno una scheda: nessun altro iscritto vede il loro nome.',
-    '2. Sei subito iscritto, con un account «nuovo»: ricevi per email il link per entrare nell’area riservata. Le schede e i gruppi si aprono quando un iscritto verificato che ti conosce conferma l’iscrizione (due iscritti, quando la rete supera i 100 verificati). La conferma si chiede dall’area riservata con «Mi conosci?» o mandando a chi ti conosce il tuo link personale.',
+    'Gli ex studenti possono compilare anche una scheda facoltativa: di cosa si occupano, città, università, in cosa possono dare una mano, interessi, LinkedIn e se mostrarla agli altri ex studenti. Gli studenti non hanno una scheda: nessun altro iscritto vede il loro nome.',
+    '2. Sei subito iscritto, con un account «nuovo»: ricevi per email il link per entrare nell’area riservata. Le schede e i gruppi si aprono quando un iscritto verificato che ti conosce conferma l’iscrizione (quando la rete arriva a 100 iscritti verificati ne servono due, verificati da almeno 30 giorni). La conferma si chiede dall’area riservata con «Mi conosci?» o mandando a chi ti conosce il tuo link personale.',
     '3. Senza conferma, dopo 14 giorni l’account va in pausa e dopo 60 giorni si cancella con tutti i dati. Chi non conosce nessun iscritto può scrivere a info@alumnigalileipz.org.',
-    'Spazi per età: la community WhatsApp è aperta agli iscritti verificati dai 14 anni; il gruppo Telegram dai 18. Gli studenti vedono solo le schede degli ex studenti che le mostrano anche agli studenti.',
+    'Spazi per età: la community WhatsApp è aperta agli iscritti verificati dai 14 anni; il gruppo Telegram e la directory delle schede dai 18. Gli studenti vedono solo le schede degli ex studenti che le mostrano anche a loro.',
     `Regolamento: ${base}/regole · Privacy: ${base}/privacy`,
   ].join('\n');
 }
@@ -185,7 +185,7 @@ function profileText(d) {
     d.salvato ? `Profilo salvato (${d.salvato.join(', ')}).` : `Profilo di ${d.nome}.`,
     d.identita, line('Di cosa si occupa', d.settore), line('Città', d.citta), line('Università', d.universita),
     line('Può aiutare su', d.tag.join(' · ')), line('Interessi', (d.interessi || []).join(' · ')),
-    `Scheda ${d.scheda_visibile ? 'visibile agli iscritti maggiorenni' : 'nascosta'}; ${d.trovabile_assistenti ? 'trovabile' : 'non trovabile'} dagli assistenti${d.scheda_visibile ? '' : ' (vale solo con la scheda visibile)'}.`,
+    `Scheda ${d.scheda_visibile ? 'visibile agli altri ex studenti' : 'nascosta'}; ${d.trovabile_assistenti ? 'trovabile' : 'non trovabile'} dagli assistenti${d.scheda_visibile ? '' : ' (vale solo con la scheda visibile)'}.`,
     `Modifica recapiti e visibilità sul sito: ${d.link_profilo}`,
   ].join('\n');
 }

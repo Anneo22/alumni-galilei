@@ -140,7 +140,7 @@ export function profileRows(v) {
     v.aiutoModo && store.HELP_MODES[v.aiutoModo] ? ['Come preferisce aiutare', store.HELP_MODES[v.aiutoModo]] : null,
     v.aiuto ? ['Come può aiutare', v.aiuto] : null,
     v.linkedin ? ['LinkedIn', v.linkedin] : null,
-    v.ruolo === 'ex' ? ['Scheda visibile', v.presentabile ? 'sì, agli iscritti maggiorenni' : 'no'] : null,
+    v.ruolo === 'ex' ? ['Scheda visibile', v.presentabile ? 'sì, agli altri ex studenti' : 'no'] : null,
   ].filter(Boolean);
 }
 
@@ -290,7 +290,7 @@ export const mails = {
   },
   maggiorenne: (v, at, conferma) => {
     const title = `${v.nome} chiede l’accesso maggiorenni`, lead = `${RUOLO[v.ruolo]} · ${annoLabel(v)} ${v.anno} · sezione ${v.sezione}`;
-    const foot = `Arrivata il ${when(at)} dalle Impostazioni dell’area riservata. Verificate che abbia compiuto 18 anni prima di confermare: la scheda resterà nascosta finché non la attiverà dal suo Profilo.`;
+    const foot = `Arrivata il ${when(at)} dalle Impostazioni dell’area riservata. Verificate che abbia compiuto 18 anni prima di confermare: la conferma apre l’invito al gruppo Telegram.`;
     return {subject: `Maggiorenne: ${v.nome}`, replyTo: v.email, text: `${title}\n${lead}\n${v.email}\n\nConferma maggiore età: ${conferma}\n\n${foot}`,
       html: letter({title, preview: 'Richiesta di passaggio alle funzionalità per maggiorenni.', lead, rows: [['Email', v.email]], buttons: [{href: conferma, label: 'Conferma maggiore età'}], foot})};
   },
@@ -457,7 +457,7 @@ export async function performMemberAction(env, url, {id, a}) {
     const msg = {
       to: updated.v.email,
       subject: 'Accesso maggiorenni attivo · Alumni Galilei',
-      body: `Ciao ${first(updated.v.nome)},\n\nabbiamo confermato la tua maggiore età nell’area riservata.${updated.v.ruolo === 'ex' ? ' Ora puoi consultare le schede degli iscritti maggiorenni e, se vuoi, attivare la tua dal Profilo: resta nascosta finché non scegli di mostrarla.' : ''}${tg ? `\n\nPuoi entrare anche nel gruppo Telegram, riservato ai maggiorenni: ${tg}` : ''}\n\nRegolamento: ${SITE}/regole${FIRMA}`,
+      body: `Ciao ${first(updated.v.nome)},\n\nabbiamo confermato la tua maggiore età nell’area riservata.${updated.v.ruolo === 'ex' ? ' Ora puoi consultare le schede degli altri ex studenti e, se vuoi, attivare la tua dal Profilo: resta nascosta finché non scegli di mostrarla.' : ''}${tg ? `\n\nOra puoi entrare nel gruppo Telegram, aperto dai 18 anni: ${tg}` : ''}\n\nRegolamento: ${SITE}/regole${FIRMA}`,
     };
     return {ok: true, action: a, id, nome: updated.v.nome, email: updated.v.email, message: msg, gmail: gmail(msg, env.TO), mailto: mailto(msg)};
   }
@@ -524,7 +524,7 @@ async function accesso(request, env, url) {
   if (!res.ok) return page('Nessun accesso', 'Questa persona non ha più accesso all’area riservata.');
   if (a === 'revoca') return page('Accesso rimosso', `${who}<br><br>Non può più entrare e la sua scheda è sparita dall’area riservata. Rimuovilo anche dai gruppi.`);
   if (a === 'maggiorenne') {
-    return page('Maggiore età confermata', `${who}<br><br>Ora può accedere alla directory dei maggiorenni (la sua scheda resta nascosta finché non sceglie di mostrarla). Il messaggio di conferma è pronto in Gmail.`, `<a class="b" href="${esc(res.gmail)}" rel="noopener noreferrer">Scrivilo in Gmail</a><br><a class="s" href="${esc(res.mailto)}">Oppure con un’altra app</a>`);
+    return page('Maggiore età confermata', `${who}<br><br>Ora può ricevere l’invito al gruppo Telegram. Il messaggio di conferma è pronto in Gmail.`, `<a class="b" href="${esc(res.gmail)}" rel="noopener noreferrer">Scrivilo in Gmail</a><br><a class="s" href="${esc(res.mailto)}">Oppure con un’altra app</a>`);
   }
   return page('Link pronto', `${who}<br><br>Il messaggio con il nuovo link è già scritto: invialo dalla casella dell’associazione.`, `<a class="b" href="${esc(res.gmail)}" rel="noopener noreferrer">Scrivilo in Gmail</a><br><a class="s" href="${esc(res.mailto)}">Oppure con un’altra app</a>`);
 }

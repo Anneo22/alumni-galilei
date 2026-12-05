@@ -2690,7 +2690,7 @@ await t(() => {
   assert.match(card, /<code id="agent-mcp">https:\/\/alumnigalileipz\.org\/mcp<\/code>/);
   assert.match(card, /<a href="\/assistenti">/);
   // r23: every /mcp request needs sign-in, so the card no longer promises anonymous use; Claude's prefill caution is explained.
-  assert.match(card, /riservato ai soci maggiorenni verificati\. Regolamento e iscrizione restano consultabili da tutti sul sito/);
+  assert.match(card, /riservato agli ex studenti verificati\. Regolamento e iscrizione restano consultabili da tutti sul sito/);
   assert.doesNotMatch(card, /senza account/);
   assert.match(card, /<\/div><p class="agent-hint">Con il prompt già scritto, Claude può mostrare un avviso di cautela: è normale\.<\/p>/);
   assert.match(card, /class="agent-st"[^>]*role="status"/);
@@ -2700,8 +2700,8 @@ await t(() => {
   assert.match(home, /<a href="\/llms\.txt">Per il tuo agente<\/a>/);
   for (const f of ['privacy', 'cookie', 'regole', 'segnalazioni', 'assistenti', 'contatti']) assert.match(readFileSync(new URL(`../public/${f}.html`, import.meta.url), 'utf8'), /<a href="\/llms\.txt">Per il tuo agente<\/a>/, f);
   // r24: the card and the prompt say plainly what the connector never gives, so neither the member nor the assistant worries.
-  assert.match(AG.AGENT_PROMPT, /non dà mai email, numeri di telefono o altri recapiti, né dati di iscritti minorenni/);
-  assert.match(AG.AGENT_PROMPT, /solo a soci verificati che hanno fatto l’accesso/);
+  assert.match(AG.AGENT_PROMPT, /non dà mai email, numeri di telefono o altri recapiti, né dati di studenti/);
+  assert.match(AG.AGENT_PROMPT, /solo ad altri ex studenti verificati che hanno fatto l’accesso/);
   assert.ok(card.includes(`<p class="agent-note agent-safe">${AG.AGENT_DATA}</p>`));
   // /llms.txt and the Markdown twins: llms.txt structure, the connector, the data promise, no member data
   const pub = f => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');

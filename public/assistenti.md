@@ -15,7 +15,7 @@ Se sei un ex studente con l'iscrizione confermata puoi collegare il tuo account 
 ## Cosa non può fare
 
 - Vedere email, numeri di telefono o altri recapiti, tuoi o degli altri: **i recapiti non vengono mai condivisi**. Per scrivere a qualcuno apri la sua scheda sul sito.
-- Vedere gli studenti, gli iscritti minorenni o le schede nascoste. Studenti, minorenni e account non ancora confermati non possono collegare un assistente.
+- Vedere gli studenti o le schede nascoste. Gli studenti e gli account non ancora confermati non possono collegare un assistente.
 - Fare quello che fa chi gestisce la rete: confermare iscrizioni, vedere le segnalazioni o gestire i gruppi.
 
 ## Con Claude

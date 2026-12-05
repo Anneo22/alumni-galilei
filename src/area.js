@@ -897,7 +897,7 @@ function areaSearchItems(me, env, cards = []) {
   if (hasWa || hasTg) {
     items.push({
       t: 'Community',
-      d: adult ? 'Area · Community WhatsApp dai 14 anni e gruppo Telegram riservato ai maggiorenni.' : 'Area · Community WhatsApp della rete, aperta a tutti gli iscritti dai 14 anni.',
+      d: adult ? 'Area · Community WhatsApp dai 14 anni e gruppo Telegram dai 18.' : 'Area · Community WhatsApp della rete, aperta a tutti gli iscritti dai 14 anni.',
       q: adult ? 'community whatsapp telegram gruppo gruppi invito link chat' : 'community whatsapp gruppo gruppi chat regole',
       h: '/area#community',
     });
@@ -920,7 +920,7 @@ function areaSearchItems(me, env, cards = []) {
     {t: 'Sessioni attive', d: 'Impostazioni · Dispositivi connessi negli ultimi 30 giorni e chiusura delle altre sessioni.', q: 'sessioni attive dispositivi browser chiudi revoca sicurezza impostazioni', h: '/area/impostazioni#sessioni'},
   );
   if (!adult) {
-    items.push({t: 'Passaggio alla maggiore età', d: 'Impostazioni · Chiedici l’attivazione delle funzioni per maggiorenni (18+).', q: 'maggiore eta maggiorenne 18 anni attivazione directory telegram impostazioni', h: '/area/impostazioni#maggiore-eta'});
+    items.push({t: 'Passaggio alla maggiore età', d: 'Impostazioni · A 18 anni chiedi l’accesso al gruppo Telegram.', q: 'maggiore eta maggiorenne 18 anni attivazione directory telegram impostazioni', h: '/area/impostazioni#maggiore-eta'});
   }
   items.push(
     {t: 'Esci da questo dispositivo', d: 'Impostazioni · Chiudi solo la sessione su questo dispositivo.', q: 'esci logout disconnetti sessione dispositivo impostazioni', h: '/area/impostazioni#esci-sessione'},
@@ -1485,7 +1485,7 @@ function profiloPage(me, env, cards = [], deps = {}, required = 1) {
     const note = isStudent(me)
       ? '<p>Gli studenti non hanno una scheda: gli altri iscritti non vedono il tuo nome né i tuoi dati. Tu vedi le schede degli ex studenti che le mostrano agli studenti.</p>'
       : '<p>Fino ai 18 anni non hai una scheda e nessun recapito è visibile agli altri.</p>';
-    const later = adult ? '' : '<p style="margin:0">Quando compi 18 anni chiedi l’attivazione dalle <a href="/area/impostazioni">Impostazioni</a>.</p>';
+    const later = adult ? '' : '<p style="margin:0">Quando compi 18 anni, dalle <a href="/area/impostazioni">Impostazioni</a> puoi chiedere l’accesso al gruppo Telegram.</p>';
     return shell('Profilo', {nav: accountNav(me, 'profilo'), seg: areaSections(me, env), main: `${newBanner(me, required)}<a class="crumb" href="/area">← Torna all’area</a><h1 id="profilo">Profilo</h1><div class="box" style="max-width:640px"><div class="id-bar">${FIG.replace('class="medal"', 'class="medal" style="width:48px;height:48px"')}<div><h3>${esc(v.nome)}</h3><p style="margin:0">${idLine}</p></div></div>${note}${later}</div>${diploma}${HATCH}`},
       {wide: true, home: '/area', script: diploma ? `document.getElementById('dip-form').onsubmit=async e=>{e.preventDefault();const st=document.getElementById('st-dip'),b=e.submitter||e.target.querySelector('button');b.disabled=true;try{await post('/api/area/diploma',{anno:Number(document.getElementById('dip-anno').value)});location.href='/area/profilo?diplomato=1#scheda'}catch(x){b.disabled=false;st.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Non è andata. Riprova.'}};` : '', search: {items: areaSearchItems(me, env), adult: false}});
   }
@@ -1494,7 +1494,7 @@ function profiloPage(me, env, cards = [], deps = {}, required = 1) {
   const identity = detailsList(cardIdentityRows({a: v.anno, s: v.sezione, r: v.ruolo === 'studente' ? 'st' : ''}));
   const fresh = deps.diplomato ? '<p class="newbar">Ora sei un ex studente. Se vuoi, crea qui la tua scheda: resta nascosta finché non scegli di mostrarla.</p>' : '';
   const main = `${HATCH}${newBanner(me, required)}${fresh}<a class="crumb" href="/area">← Torna all’area</a><h1>Profilo</h1>
-<section class="part first" id="scheda"><header><h2>La tua scheda</h2><p>Decidi cosa condividere con gli altri iscritti maggiorenni e, se vuoi, con gli studenti.${verified ? '' : ' Finché il tuo account è nuovo, la scheda non la vede nessuno.'}</p></header><div><form class="box" id="prof" novalidate autocomplete="off">
+<section class="part first" id="scheda"><header><h2>La tua scheda</h2><p>Decidi cosa condividere con gli altri ex studenti e, se vuoi, con gli studenti.${verified ? '' : ' Finché il tuo account è nuovo, la scheda non la vede nessuno.'}</p></header><div><form class="box" id="prof" novalidate autocomplete="off">
 <div class="id-bar">${FIG.replace('class="medal"', 'class="medal" style="width:48px;height:48px"')}<div><h3>${esc(v.nome)}</h3>${identity}</div></div>
 ${PROFILE_FIELDS.map(f => `<label for="p-${f.id}">${f.label} <span class="optional">(facoltativo)</span></label>
 <input id="p-${f.id}" maxlength="${f.max}" value="${esc(v[f.k] || '')}" placeholder="${esc(f.ph)}">${f.hint ? `\n<p class="hint">${f.hint}</p>` : ''}`).join('\n')}
@@ -1508,9 +1508,9 @@ ${tagEditorHtml('pi', 'interessi')}
 <p class="hint ct-add-note" id="ct-limit" hidden>Hai raggiunto il limite di ${MAX_CONTACTS} righe. Puoi cambiare tipo o rimuovere quelle che non usi.</p>
 </div>
 <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--r)">
-<label class="check"><input type="checkbox" id="p-vis"${me.visibile ? ' checked' : ''}><span>Mostra la mia scheda agli altri iscritti maggiorenni nell’area riservata</span></label>
+<label class="check"><input type="checkbox" id="p-vis"${me.visibile ? ' checked' : ''}><span>Mostra la mia scheda agli altri ex studenti nell’area riservata</span></label>
 <label class="check" style="margin-top:10px"><input type="checkbox" id="p-stud"${me.mostraStudenti && me.visibile ? ' checked' : ''}${me.visibile ? '' : ' disabled'} aria-describedby="p-stud-hint"><span>Mostra la mia scheda anche agli studenti</span></label>
-<p class="hint" id="p-stud-hint" style="margin-top:4px">Gli studenti iscritti, anche dai 14 anni, vedono la scheda e i recapiti che mostri. Rispondi con la correttezza che avrebbe un professore e resta sui canali della scheda; non incontrare da solo un minorenne conosciuto tramite la rete. Puoi togliere la spunta quando vuoi.</p>
+<p class="hint" id="p-stud-hint" style="margin-top:4px">Gli studenti verificati, anche di 14 anni, vedono la scheda e i recapiti che mostri e possono scriverti. Rispondi con la correttezza che avrebbe un professore e resta sui canali della scheda. Non contattare per primo in privato un minorenne e non incontrarlo da solo. Puoi togliere la spunta quando vuoi.</p>
 ${deps.profileAiField ? deps.profileAiField(me) : ''}
 </div>
 <button class="b" type="submit" style="margin-top:18px">Salva profilo</button>

@@ -20,23 +20,23 @@ No. È un'associazione indipendente di Alumni e studenti. Il sito ufficiale dell
 
 ### Chi può iscriversi?
 
-Chi ha studiato al Galilei e chi ci studia adesso, dai 14 anni. La community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18.
+Chi ha studiato al Galilei e chi ci studia adesso, dai 14 anni. Per ora i docenti non sono inclusi.
 
 ### Come viene confermata l'iscrizione?
 
-Con il modulo sei subito iscritto, con un account «nuovo». Le schede e i gruppi si aprono quando un iscritto verificato che ti conosce conferma che hai frequentato il Galilei (due iscritti, quando la rete supera i 100 verificati). La conferma si chiede dall'area riservata con «Mi conosci?», oppure mandando a chi ti conosce il tuo link personale.
+Con il modulo sei subito iscritto, con un account «nuovo». Le schede e i gruppi si aprono quando un iscritto verificato che ti conosce conferma che hai frequentato il Galilei (due, quando la rete arriva a 100 iscritti verificati). La conferma si chiede dall'area riservata con «Mi conosci?», oppure mandando a chi ti conosce il tuo link personale.
 
 Senza conferma, dopo 14 giorni l'account va in pausa e dopo 60 giorni si cancella con tutti i dati. Se non conosci nessun iscritto, scrivi a info@alumnigalileipz.org.
 
 ### Cosa fate con i miei dati?
 
-La rete usa solo i dati che servono per confermare che hai frequentato il Galilei e per scriverti. Gli ex studenti mostrano una scheda e dei recapiti solo se lo scelgono, agli iscritti maggiorenni e, con una scelta a parte, anche agli studenti. Gli studenti non hanno una scheda. Non vendiamo né pubblichiamo nulla.
+La rete usa solo i dati che servono per confermare che hai frequentato il Galilei e per scriverti. Scheda e recapiti sono facoltativi e solo per gli ex studenti, che scelgono chi li vede. Non vendiamo né pubblichiamo nulla.
 
 Nei gruppi gli altri vedono il tuo nome e, su WhatsApp, il numero di telefono. Tutti i dettagli sono nell'informativa privacy: https://alumnigalileipz.org/privacy
 
 ### Come ci si mette in contatto?
 
-Non c'è un elenco pubblico. Nell'area riservata gli iscritti verificati vedono le schede degli ex studenti che scelgono di mostrarla e scrivono a chi ha aggiunto un recapito (email, telefono, Telegram o LinkedIn). Gli studenti vedono solo le schede mostrate anche a loro. Scheda e recapiti sono facoltativi.
+Non c'è un elenco pubblico. Nell'area riservata gli ex studenti verificati vedono le schede di chi sceglie di mostrarla e scrivono a chi ha aggiunto un recapito (email, telefono, Telegram o LinkedIn). Gli studenti vedono solo le schede mostrate anche a loro.
 
 ### Posso usare Alumni Galilei dal mio assistente AI?
 

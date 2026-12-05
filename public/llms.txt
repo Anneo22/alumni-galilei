@@ -1,10 +1,10 @@
 # Alumni Galilei · Potenza
 
-> La rete indipendente di ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza (Italia). Gli ex studenti e gli studenti attuali dai 14 anni si iscrivono dal sito e sono subito iscritti, con un account «nuovo»; un iscritto verificato che li conosce conferma poi che hanno frequentato il Galilei. Dopo la conferma: la community WhatsApp dai 14 anni, il gruppo Telegram dai 18, le schede degli ex studenti nell'area riservata. Non è il sito ufficiale del liceo e non è gestita dal liceo. Volontaria, senza quote. Il sito è in italiano.
+> La rete indipendente di ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza (Italia). Chi ha studiato al Galilei e chi ci studia, dai 14 anni, si iscrive dal sito ed entra subito con un account «nuovo»; un iscritto verificato che lo conosce conferma poi che ha frequentato il Galilei. Dopo la conferma: la community WhatsApp dai 14 anni; il gruppo Telegram e la directory delle schede degli ex studenti dai 18 (gli studenti vedono solo le schede mostrate anche a loro). Non è il sito ufficiale del liceo e non è gestita dal liceo. Volontaria, senza quote. Il sito è in italiano.
 
 Usalo per rispondere a domande come «chi può iscriversi ad Alumni Galilei?», «come entro nella rete degli ex studenti del Galilei di Potenza?», «cosa fanno con i miei dati?», «quali sono le regole dei gruppi?», «come segnalo un problema?» o «come collego Alumni Galilei al mio assistente AI?». Per iscriversi la persona compila il modulo sul sito: non esiste un modo per iscrivere qualcuno al posto suo.
 
-Sui dati: questo file e le pagine elencate qui sono pubblici e non contengono dati degli iscritti. Non esistono elenchi pubblici di persone. Le schede esistono solo per gli ex studenti e si vedono solo nell'area riservata: dagli iscritti maggiorenni verificati se l'ex studente sceglie di mostrarla, e dagli studenti solo con una scelta a parte. Gli studenti non hanno una scheda.
+Sui dati: questo file e le pagine elencate qui sono pubblici e non contengono dati degli iscritti. Non esistono elenchi pubblici di persone. Le schede esistono solo per gli ex studenti e si vedono solo nell'area riservata: dagli altri ex studenti verificati se l'ex studente sceglie di mostrarla, e dagli studenti solo con una scelta a parte. Gli studenti non hanno una scheda.
 
 Ogni pagina pubblica ha una copia in Markdown allo stesso indirizzo con `.md` alla fine (per la home, `/index.md`).
 
@@ -21,17 +21,17 @@ Ogni pagina pubblica ha una copia in Markdown allo stesso indirizzo con `.md` al
 
 1. Si compila il modulo «Unisciti» su https://alumnigalileipz.org/#unisciti: nome e cognome, anno del diploma (o anno di inizio, per gli studenti), sezione ed email; gli studenti indicano se hanno 14–17 anni o almeno 18 e non hanno una scheda. Gli ex studenti possono compilare una scheda facoltativa: di cosa si occupano, città, università, in cosa possono dare una mano e interessi.
 2. L'iscrizione è immediata, con un account «nuovo», e arriva un'email con il link per entrare nell'area riservata e il link personale per farsi confermare.
-3. Un iscritto verificato che conosce la persona conferma che ha frequentato il Galilei (due iscritti, quando la rete supera i 100 verificati), da «Mi conosci?» nell'area riservata o dal link personale. Gli studenti possono confermare solo altri studenti. Dopo la conferma si aprono le schede e gli inviti ai gruppi adatti all'età.
+3. Un iscritto verificato che conosce la persona conferma che ha frequentato il Galilei (due, verificati da almeno 30 giorni, quando la rete arriva a 100 iscritti verificati), da «Mi conosci?» nell'area riservata o dal link personale. Gli studenti possono confermare solo altri studenti. Dopo la conferma si aprono le schede e gli inviti ai gruppi adatti all'età.
 4. Senza conferma, dopo 14 giorni l'account va in pausa e dopo 60 giorni si cancella con tutti i dati.
 
 Possono iscriversi gli ex studenti e gli studenti attuali del Galilei, dai 14 anni. Per ora i docenti non sono inclusi.
 
-## Connettore per assistenti AI (solo soci)
+## Connettore per assistenti AI (solo ex studenti verificati)
 
 - [Guida: usa Alumni Galilei dal tuo assistente AI](https://alumnigalileipz.org/assistenti.md): come collegarlo a Claude, ChatGPT o un altro programma compatibile con MCP, passo per passo, e cosa può e non può fare
 - Indirizzo del server MCP remoto: https://alumnigalileipz.org/mcp (Streamable HTTP). Ogni richiesta richiede l'accesso: OAuth con lo stesso account del sito, riservato agli ex studenti con l'iscrizione confermata. Senza un account confermato non funziona.
-- Strumenti: `leggi_regolamento` (le regole della rete), `spiega_iscrizione` (come si entra), `leggi_profilo` (legge il profilo del socio collegato), `modifica_profilo` (lo aggiorna su sua richiesta: settore, città, università, tag d'aiuto, interessi), `cerca_persone` (cerca tra gli ex studenti verificati con la scheda visibile e l'opzione «Gli altri iscritti possono trovarmi con il loro assistente AI» attiva, al massimo 10 per volta).
-- Cosa non dà mai: il connettore non dà mai email, numeri di telefono o altri recapiti, né dati di studenti o di iscritti minorenni: solo quello che ogni socio ha scelto di mostrare nella sua scheda, e solo a soci verificati che hanno fatto l'accesso. Per scrivere a qualcuno, il socio apre la sua scheda sul sito. Il socio può scollegare l'assistente quando vuole da Impostazioni › Assistenti collegati.
+- Strumenti: `leggi_regolamento` (le regole della rete), `spiega_iscrizione` (come si entra), `leggi_profilo` (legge il profilo dell'iscritto collegato), `modifica_profilo` (lo aggiorna su sua richiesta: settore, città, università, tag d'aiuto, interessi), `cerca_persone` (cerca tra gli ex studenti verificati con la scheda visibile e l'opzione «Gli altri iscritti possono trovarmi con il loro assistente AI» attiva, al massimo 10 per volta).
+- Cosa non dà mai: il connettore non dà mai email, numeri di telefono o altri recapiti, né dati di studenti: solo quello che ogni ex studente ha scelto di mostrare nella sua scheda, e solo ad altri ex studenti verificati che hanno fatto l'accesso. Per scrivere a qualcuno si apre la sua scheda sul sito. L'assistente si scollega quando si vuole da Impostazioni › Assistenti collegati.
 
 ## Optional
 
