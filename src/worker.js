@@ -63,6 +63,21 @@ export function validate(d, now = new Date()) {
     if (universita) profilo.universita = universita;
     if (aiuto) profilo.aiuto = aiuto;
     if (linkedin) profilo.linkedin = linkedin;
+    if (d.contatti !== undefined) {
+      if (!Array.isArray(d.contatti) || d.contatti.length > 4) errors.push('contatti');
+      else {
+        const contacts = [], seen = new Set();
+        for (const c of d.contatti) {
+          if (!c || !['email','li','tg','tel'].includes(c.t) || typeof c.v !== 'string' || seen.has(c.t)) { errors.push('contatti'); continue; }
+          seen.add(c.t);
+          if (!c.v.trim()) continue;
+          const value = c.v.length <= 200 ? area.normalizeContact(c.t, c.v) : '';
+          if (!value) errors.push('recapito_' + c.t);
+          else contacts.push({t:c.t, v:value, vis:false});
+        }
+        if (contacts.length) profilo.contatti = contacts;
+      }
+    }
     if (d.presentabile === true) profilo.presentabile = true;
     const tags = store.parseProfileTags(d);  // the same validator as Profilo (/api/area/profilo)
     if (!tags.ok) errors.push(tags.error);

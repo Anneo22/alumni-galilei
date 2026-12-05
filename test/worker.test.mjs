@@ -58,6 +58,13 @@ await t(() => {
   assert.equal(validate({...ok, ruolo: 'studente', anno: studentStartYear, almeno14: true, universita: 'Non pubblicare'}, now).universita, undefined);
   assert.equal(validate({...ok, universita: '   '}, now).universita, undefined);
 });
+await t(() => {
+  const contatti = [{t:'email',v:'TEST@example.com',vis:true},{t:'li',v:'https://www.linkedin.com/in/esempio',vis:true},{t:'tg',v:'@esempio_test',vis:true},{t:'tel',v:'+39 333 123 4567',vis:true}];
+  const checked = validate({...ok, contatti, presentabile:true}, now);
+  assert.deepEqual(checked.contatti, [{t:'email',v:'test@example.com',vis:false},{t:'li',v:'https://www.linkedin.com/in/esempio',vis:false},{t:'tg',v:'@esempio_test',vis:false},{t:'tel',v:'+393331234567',vis:false}]);
+  assert.equal(validate({...ok, ruolo:'studente', anno:studentStartYear, almeno14:true, contatti},now).contatti,undefined);
+  assert.deepEqual(validate({...ok,contatti:[{t:'li',v:'javascript:alert(1)'}]},now),['recapito_li']);
+});
 const prof = {settore: 'Ingegneria aerospaziale', citta: 'Roma', aiuto: 'Consigli su università', linkedin: 'https://www.linkedin.com/in/mario-rossi/', presentabile: true};
 await t(() => assert.deepEqual(validate({...ok, ...prof}, now), {...validate(ok, now), ...prof}));
 await t(() => assert.deepEqual(validate({...ok, linkedin: 'https://evil.example/in/x'}, now), ['linkedin']));
@@ -306,6 +313,16 @@ const req = (path, {method = 'POST', body, ip = '1.2.3.4', cookie, headers = {}}
 const today = () => `quota:${new Date().toISOString().slice(0, 10)}`;
 const cookieVal = res => (res.headers.get('Set-Cookie') || '').match(/ag_s=([^;]+)/)?.[1] || '';
 
+await t(async () => {
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, DB:db, MESSAGGI:kv};
+  const v = validate({...ok,contatti:[{t:'email',v:'private@example.com',vis:true},{t:'tg',v:'@esempio_test',vis:true}],presentabile:true},now);
+  const id = await A.createMember(e,v,{nuovo:true});
+  const m = await S.getMember(e,id);
+  assert.deepEqual(m.v.contatti,[{t:'email',v:'private@example.com',vis:false},{t:'tg',v:'@esempio_test',vis:false}]);
+  assert.equal(m.verificato,false);
+  assert.ok(!profileRows(v).some(row=>String(row[1]).includes('private@example.com')));
+});
+ 
 // ---- /api/area/presenta removed (returns 410) & cards without contacts have no contact action ----
 await t(async () => {
   const {db} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
@@ -1445,7 +1462,7 @@ await t(async () => {
   assert.match(dashHtml, /<button class="grip" type="button" id="grip-richieste" aria-label="Sposta riquadro: Nuovi iscritti" aria-expanded="false" aria-controls="mv-richieste"/);
   assert.match(dashHtml, /<div class="mv" id="mv-richieste" hidden><button type="button" class="b ghost sm" data-mv="-1">↑ Sposta su<\/button><button type="button" class="b ghost sm" data-mv="1">↓ Sposta giù<\/button><\/div>/);
   const dashCss = [...dashHtml.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.deepEqual([...dashCss.matchAll(/([^{}]*)\{[^{}]*touch-action:([a-z-]+)/g)].map(m => m[1].trim() + ':' + m[2]), ['.grip:none','html:manipulation']);
+  assert.deepEqual([...dashCss.matchAll(/([^{}]*)\{[^{}]*touch-action:([a-z-]+)/g)].map(m => m[1].trim() + ':' + m[2]), ['.grip:none','html:manipulation','a,button,summary,label,input,select,textarea:manipulation','.grip:none']);
   assert.doesNotMatch(dashHtml, /dblclick|touchstart|touchend|visualViewport|user-scalable|maximum-scale/);
   assert.match(dashHtml, /<meta name="viewport" content="width=device-width,initial-scale=1">/);
   assert.match(dashHtml, /setPointerCapture/);

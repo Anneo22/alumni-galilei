@@ -388,7 +388,7 @@ export async function createMember(env, v, {nuovo = false} = {}) {
   const cleanV = {...v, email, maggiorenne: adult};
   if (cleanV.linkedin) {
     const normLi = normalizeContact('li', cleanV.linkedin);
-    if (normLi) cleanV.contatti = [{t: 'li', v: normLi, vis: false}];
+    if (normLi && !cleanV.contatti?.some(c => c.t === 'li')) cleanV.contatti = [...(cleanV.contatti || []), {t: 'li', v: normLi, vis: false}];
     delete cleanV.linkedin;
   }
   if (!adult || cleanV.ruolo === 'studente') {  // minors and current students: no card at all
@@ -805,6 +805,7 @@ ${TIP_CSS}
 @media(max-width:370px){:root{--gutter:16px}}
 @media(max-width:620px){:root{--gutter:min(16px,4.4vw)}}
 html{touch-action:manipulation}a,button,summary,label,input{-webkit-tap-highlight-color:transparent}
+a,button,summary,label,input,select,textarea{touch-action:manipulation}.grip{touch-action:none}
 @media(hover:none),(pointer:coarse){input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:max(1rem,16px)!important}}
 @media(max-width:355px){.name{gap:6px;font-size:1.18rem}.name img{width:28px;height:28px}.tools{gap:0}.tools .icon{min-width:38px;width:38px;height:40px}.avatar-btn{width:42px;height:42px}.avatar{width:36px;height:36px}}
 /* Sections nav in the header, the homepage's: a box marks the section you are in; on phones a second row under the name. */

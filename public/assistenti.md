@@ -31,7 +31,7 @@ Il pulsante «Apri in Claude» avvia una chat con un prompt precompilato: Claude
 
 ## Collegamento con ChatGPT
 
-Secondo la documentazione OpenAI verificata il 4 dicembre 2026, un server MCP personalizzato può essere configurato esclusivamente da ChatGPT sul web: nei piani Business ed Enterprise/Edu (dove la creazione spetta a un amministratore dell'area di lavoro o a un utente autorizzato) sono disponibili tutte le funzioni; nel piano Pro è abilitata la sola lettura, quindi la modifica del profilo non è attiva. Per i piani Free, Go e Plus la funzione non risulta documentata da OpenAI; una prova del 5 dicembre 2026 su un account Free ha tuttavia dato esito positivo, comprese la consultazione e la modifica del profilo.
+Il collegamento a un server MCP personalizzato si configura da ChatGPT sul web, non dall’app mobile. OpenAI documenta il supporto completo per Business ed Enterprise/Edu, soggetto ai permessi dell’area di lavoro, e l’accesso in sola lettura per Pro. Su Free, Go e Plus la disponibilità della configurazione personalizzata non è garantita. Aprire ChatGPT con un prompt non installa il connettore: occorre prima aggiungerlo e autorizzarlo. Se è già installato ma gli strumenti non funzionano, verifica la connessione e aggiorna gli strumenti del plugin se l’opzione è disponibile, oppure riconfiguralo. Non è necessario condividere password o token per chiedere assistenza.
 
 1. Su chatgpt.com apri Plugins, seleziona «+» e scegli «Add custom MCP server».
 2. Inserisci un nome (ad esempio Alumni Galilei) e, nel campo «Connection», incolla `https://alumnigalileipz.org/mcp`.
