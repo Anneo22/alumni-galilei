@@ -163,7 +163,7 @@ await t('consent page: Italian, lists the powers, names the assistant and its pr
   const r = await fetchW(authQuery(claude, pkce().challenge), {cookie: 'S-me'});
   assert.equal(r.status, 200);
   const html = await r.text();
-  for (const s of ['Collega Claude', 'Mario Rossi', 'Leggere il tuo profilo', 'i tuoi interessi', 'tag e interessi', 'Modificare questi stessi campi', 'Cercare tra gli ex studenti maggiorenni', 'Mai email, numeri di telefono', 'Anthropic', 'Assistenti collegati', 'claude.ai', 'Consenti', 'Annulla']) assert.ok(html.includes(s), s);
+  for (const s of ['Collega Claude', 'Mario Rossi', 'Leggere il tuo profilo', 'i tuoi interessi', 'tag e interessi', 'Modificare il tuo profilo', 'Cercare tra gli ex studenti', 'Mai email, numeri di telefono', 'Anthropic', 'Assistenti collegati', 'claude.ai', 'Consenti', 'Annulla']) assert.ok(html.includes(s), s);
   assert.match(r.headers.get('Content-Security-Policy'), /frame-ancestors 'none'/);
   const loop = await (await fetchW(authQuery(inspector, pkce().challenge), {cookie: 'S-me'})).text();
   assert.match(loop, /programma sul tuo computer/);
@@ -205,6 +205,13 @@ await t('consent POST needs the site origin and a session; Annulla returns acces
   assert.equal((await fetchW('/oauth/consenso', {method: 'POST', body: {params: paramsOf(q), consenti: true}, origin: SITE})).status, 401);
   const no = await (await consent(paramsOf(q), 'S-me', false)).json();
   assert.equal(new URL(no.redirect).searchParams.get('error'), 'access_denied');
+});
+
+await t('a long state (ChatGPT sends ~1 KB) comes back whole', async () => {
+  const long = 'eyJ' + 'A'.repeat(1500) + '_end';
+  const q = authQuery(claude, pkce().challenge, {state: long});
+  const {redirect} = await (await consent(paramsOf(q), 'S-me')).json();
+  assert.equal(new URL(redirect).searchParams.get('state'), long);
 });
 
 // ---- token endpoint ----

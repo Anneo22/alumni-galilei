@@ -890,7 +890,7 @@ function areaSearchItems(me, env, cards = []) {
       {t: 'Il tuo link personale', d: 'Area · Il link da mandare a chi ti conosce ed è già iscritto.', q: 'link personale conferma manda condividi whatsapp', h: '/area#link-personale'},
     );
   } else if (card) {
-    items.push({t: 'Directory iscritti', d: 'Area · Schede degli ex studenti maggiorenni, filtri per anno, sezione, città e università.', q: 'area rete directory schede iscritti alumni ex studenti filtri cerca anno diploma sezione citta universita', h: '/area#directory'});
+    items.push({t: 'Directory iscritti', d: 'Area · Schede degli ex studenti, filtri per anno, sezione, città e università.', q: 'area rete directory schede iscritti alumni ex studenti filtri cerca anno diploma sezione citta universita', h: '/area#directory'});
   } else {
     items.push({t: 'Schede per gli studenti', d: 'Area · Le schede degli ex studenti che le mostrano anche agli studenti.', q: 'schede ex studenti alumni aiuto contatti orientamento', h: '/area#directory'});
   }
@@ -1269,7 +1269,7 @@ function areaPage(me, cards, env, {inbox = [], people = [], sent = [], link = ''
 
   const intro = student
     ? `<p>Qui trovi le schede degli ex studenti che hanno scelto di mostrarle anche agli studenti, con i recapiti che hanno scelto. Tu non hai una scheda: gli altri iscritti non vedono il tuo nome.</p>`
-    : `<p>Scopri gli ex studenti maggiorenni che hanno scelto di condividere la propria scheda e scrivi direttamente a chi ha reso disponibile un recapito.${!me.visibile ? ' La tua scheda è nascosta: puoi gestirla da <a href="/area/profilo">Profilo</a>.' : ''}</p>`;
+    : `<p>Scopri gli ex studenti che hanno scelto di condividere la propria scheda e scrivi direttamente a chi ha reso disponibile un recapito.${!me.visibile ? ' La tua scheda è nascosta: puoi gestirla da <a href="/area/profilo">Profilo</a>.' : ''}</p>`;
   const main = `${HATCH}${hello(intro)}
 ${inboxSection(inbox)}${figs}${commSection}${collabora}${agentSection}`;
 

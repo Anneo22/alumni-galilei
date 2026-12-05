@@ -40,7 +40,7 @@ Non c'è un elenco pubblico. Nell'area riservata gli iscritti verificati vedono 
 
 ### Posso usare Alumni Galilei dal mio assistente AI?
 
-Sì, se sei un ex studente maggiorenne con l'iscrizione confermata. Colleghi il tuo account a Claude o ChatGPT e chiedi in chat chi della rete può aiutarti, o aggiorni il tuo profilo. L'assistente vede solo quello che c'è sulle schede: **mai email, telefoni o altri recapiti**, e mai gli studenti.
+Sì, se sei un ex studente con l'iscrizione confermata. Colleghi il tuo account a Claude o ChatGPT e chiedi in chat chi della rete può aiutarti, o aggiorni il tuo profilo. L'assistente vede solo quello che c'è sulle schede: **mai email, telefoni o altri recapiti**, e mai gli studenti.
 
 Lo scolleghi quando vuoi dalle Impostazioni. Istruzioni: https://alumnigalileipz.org/assistenti
 

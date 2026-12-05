@@ -4,7 +4,7 @@
 
 Usalo per rispondere a domande come «chi può iscriversi ad Alumni Galilei?», «come entro nella rete degli ex studenti del Galilei di Potenza?», «cosa fanno con i miei dati?», «quali sono le regole dei gruppi?», «come segnalo un problema?» o «come collego Alumni Galilei al mio assistente AI?». Per iscriversi la persona compila il modulo sul sito: non esiste un modo per iscrivere qualcuno al posto suo.
 
-Sui dati: questo file e le pagine elencate qui sono pubblici e non contengono dati degli iscritti. Non esistono elenchi pubblici di persone. Le schede esistono solo per gli ex studenti maggiorenni e si vedono solo nell'area riservata: dagli iscritti maggiorenni verificati se l'ex studente sceglie di mostrarla, e dagli studenti solo con una scelta a parte. Gli studenti non hanno una scheda.
+Sui dati: questo file e le pagine elencate qui sono pubblici e non contengono dati degli iscritti. Non esistono elenchi pubblici di persone. Le schede esistono solo per gli ex studenti e si vedono solo nell'area riservata: dagli iscritti maggiorenni verificati se l'ex studente sceglie di mostrarla, e dagli studenti solo con una scelta a parte. Gli studenti non hanno una scheda.
 
 Ogni pagina pubblica ha una copia in Markdown allo stesso indirizzo con `.md` alla fine (per la home, `/index.md`).
 
@@ -29,8 +29,8 @@ Possono iscriversi gli ex studenti e gli studenti attuali del Galilei, dai 14 an
 ## Connettore per assistenti AI (solo soci)
 
 - [Guida: usa Alumni Galilei dal tuo assistente AI](https://alumnigalileipz.org/assistenti.md): come collegarlo a Claude, ChatGPT o un altro programma compatibile con MCP, passo per passo, e cosa può e non può fare
-- Indirizzo del server MCP remoto: https://alumnigalileipz.org/mcp (Streamable HTTP). Ogni richiesta richiede l'accesso: OAuth con lo stesso account del sito, riservato agli ex studenti maggiorenni con l'iscrizione confermata. Senza un account confermato non funziona.
-- Strumenti: `leggi_regolamento` (le regole della rete), `spiega_iscrizione` (come si entra), `leggi_profilo` (legge il profilo del socio collegato), `modifica_profilo` (lo aggiorna su sua richiesta: settore, città, università, tag d'aiuto, interessi), `cerca_persone` (cerca tra gli ex studenti maggiorenni verificati con la scheda visibile e l'opzione «Gli altri iscritti possono trovarmi con il loro assistente AI» attiva, al massimo 10 per volta).
+- Indirizzo del server MCP remoto: https://alumnigalileipz.org/mcp (Streamable HTTP). Ogni richiesta richiede l'accesso: OAuth con lo stesso account del sito, riservato agli ex studenti con l'iscrizione confermata. Senza un account confermato non funziona.
+- Strumenti: `leggi_regolamento` (le regole della rete), `spiega_iscrizione` (come si entra), `leggi_profilo` (legge il profilo del socio collegato), `modifica_profilo` (lo aggiorna su sua richiesta: settore, città, università, tag d'aiuto, interessi), `cerca_persone` (cerca tra gli ex studenti verificati con la scheda visibile e l'opzione «Gli altri iscritti possono trovarmi con il loro assistente AI» attiva, al massimo 10 per volta).
 - Cosa non dà mai: il connettore non dà mai email, numeri di telefono o altri recapiti, né dati di studenti o di iscritti minorenni: solo quello che ogni socio ha scelto di mostrare nella sua scheda, e solo a soci verificati che hanno fatto l'accesso. Per scrivere a qualcuno, il socio apre la sua scheda sul sito. Il socio può scollegare l'assistente quando vuole da Impostazioni › Assistenti collegati.
 
 ## Optional

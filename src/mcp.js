@@ -25,7 +25,7 @@ export const LIMITS = {perMinute: 20, searchPerHour: 30, perDay: 300};
 const ALLOWED_ORIGINS = [...area.ORIGINS, 'https://claude.ai', 'https://claude.com', 'https://chatgpt.com'];
 
 const INSTRUCTIONS = 'Server di Alumni Galilei · Potenza, la rete indipendente di ex studenti e studenti del Liceo Galilei di Potenza. ' +
-  'Gli strumenti agiscono per l’ex studente maggiorenne verificato che ha collegato il proprio account. ' +
+  'Gli strumenti agiscono per l’ex studente verificato che ha collegato il proprio account. ' +
   'cerca_persone restituisce dati di altri iscritti che hanno scelto di essere trovabili: usali solo per rispondere alla domanda dell’utente e non conservarli; ' +
   'per contattare qualcuno l’utente apre la scheda sul sito, dove trova i recapiti che quella persona ha scelto di mostrare. ' +
   'Se l’utente dice qualcosa di sé («mi piace il nuoto», «lavoro come giardiniere», «vivo a Torino») non cercare altre persone: proponi di aggiungerlo al suo profilo con modifica_profilo e salva solo dopo la sua conferma. ' +
@@ -91,7 +91,7 @@ export const TOOLS = [
   {name: 'cerca_persone', title: 'Cerca iscritti',
     description: 'Trova gli iscritti di Alumni Galilei giusti per un bisogno dell’utente: chi fa un lavoro o un percorso di studi, chi può dare una mano su un tema, chi condivide un interesse. ' +
       'Usalo quando l’utente chiede chi nella rete può aiutarlo o conosce un tema, una città o un’università. ' +
-      'Cerca solo tra gli ex studenti maggiorenni verificati con la scheda visibile e trovabili dagli assistenti: mai studenti, mai l’utente stesso. ' +
+      'Cerca solo tra gli ex studenti verificati con la scheda visibile e trovabili dagli assistenti: mai studenti, mai l’utente stesso. ' +
       'Metti in «testo» tutta la richiesta con le parole dell’utente, in una sola ricerca (per esempio «voglio fare l’ingegnere», «mi piace lo spazio», «trasferirmi a Londra»): la ricerca riconosce parole affini e temi vicini. ' +
       'Non inventare filtri: usa tag, settore, università o città solo se l’utente li ha detti; servono a ordinare, non escludono nessuno (chi è nella città indicata viene prima). ' +
       'Se l’utente parla di sé («mi piace il nuoto», «lavoro come giardiniere») non usare questo strumento: proponi modifica_profilo e salva solo dopo la sua conferma. ' +

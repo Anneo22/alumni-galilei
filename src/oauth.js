@@ -325,7 +325,7 @@ async function checkAuthorizeParams(env, url, p) {
   const redirectUri = typeof p.redirect_uri === 'string' && p.redirect_uri ? p.redirect_uri : (client.redirectUris.length === 1 ? client.redirectUris[0] : '');
   const info = redirectInfo(redirectUri);
   if (!info || !client.redirectUris.some(r => redirectMatches(r, redirectUri))) return {fatal: 'L’indirizzo di ritorno dell’assistente non corrisponde a quello registrato.'};
-  const back = {redirectUri, state: typeof p.state === 'string' ? p.state.slice(0, 500) : ''};
+  const back = {redirectUri, state: typeof p.state === 'string' && p.state.length <= 4096 ? p.state : ''};
   if (p.response_type !== 'code') return {redirectError: {...back, error: 'unsupported_response_type'}};
   if (p.code_challenge_method !== 'S256' || typeof p.code_challenge !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(p.code_challenge)) {
     return {redirectError: {...back, error: 'invalid_request', description: 'PKCE with S256 is required'}};
@@ -348,7 +348,7 @@ export function backUrl(env, url, {redirectUri, state, code, error, description}
 }
 
 const ASK = ['client_id', 'redirect_uri', 'response_type', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource'];
-const pick = src => Object.fromEntries(ASK.filter(k => typeof src[k] === 'string').map(k => [k, src[k].slice(0, 600)]));
+const pick = src => Object.fromEntries(ASK.filter(k => typeof src[k] === 'string').map(k => [k, src[k].slice(0, k === 'state' ? 4096 : 600)]));
 
 // Hosted callbacks name the assistant that receives the code. For a program on the computer, a CIMD client is named
 // by the host of its client_id (the document's own name is self-asserted), a DCR client by the name it registered.
@@ -470,8 +470,8 @@ function errorPage(title, text, status) {
 }
 
 function minorPage(env, url, req) {
-  const back = backUrl(env, url, {redirectUri: req.redirectUri, state: req.state, error: 'access_denied', description: 'Riservato agli ex studenti maggiorenni verificati'});
-  return area.shell('Non disponibile per questo account', {main: `<h1>Non disponibile per questo account</h1><div class="box"><p>Collegare un assistente AI è possibile solo per gli ex studenti maggiorenni con l’account verificato. Puoi continuare a usare l’area riservata come sempre; il regolamento e come ci si iscrive restano sul sito.</p><a class="b wide" href="${esc(back)}" rel="noreferrer">Torna all’assistente</a></div>`},
+  const back = backUrl(env, url, {redirectUri: req.redirectUri, state: req.state, error: 'access_denied', description: 'Riservato agli ex studenti verificati'});
+  return area.shell('Non disponibile per questo account', {main: `<h1>Non disponibile per questo account</h1><div class="box"><p>Collegare un assistente AI è possibile solo per gli ex studenti con l’account verificato. Puoi continuare a usare l’area riservata come sempre; il regolamento e come ci si iscrive restano sul sito.</p><a class="b wide" href="${esc(back)}" rel="noreferrer">Torna all’assistente</a></div>`},
     {door: true, referrer: 'no-referrer'});
 }
 
@@ -483,8 +483,8 @@ function consentPage(me, req, params) {
 <div class="box"><p style="margin:0;color:var(--i)"><strong>${esc(name)}</strong> chiede di usare il tuo account Alumni Galilei. Se consenti, quando glielo chiedi in chat potrà:</p>
 <ul class="can">
 <li><strong>Leggere il tuo profilo</strong><span>Di cosa ti occupi, città, università, i tag su cui puoi dare una mano e i tuoi interessi, più se la tua scheda è visibile e trovabile dagli assistenti.</span></li>
-<li><strong>Modificare questi stessi campi</strong><span>Di cosa ti occupi, città, università, tag e interessi. Recapiti e visibilità della scheda si cambiano solo sul sito.</span></li>
-<li><strong>Cercare tra gli ex studenti maggiorenni</strong><span>Tra chi ha l’iscrizione confermata, la scheda visibile e non ha escluso gli assistenti: nome, tag, interessi, città, settore, università e il link alla scheda sul sito. Al massimo 10 risultati per volta.</span></li>
+<li><strong>Modificare il tuo profilo</strong><span>Di cosa ti occupi, città, università, tag e interessi. Recapiti e visibilità della scheda si cambiano solo sul sito.</span></li>
+<li><strong>Cercare tra gli ex studenti</strong><span>Tra chi ha l’iscrizione confermata, la scheda visibile e non ha escluso gli assistenti: nome, tag, interessi, città, settore, università e il link alla scheda sul sito. Al massimo 10 risultati per volta.</span></li>
 <li><strong>Leggere le informazioni pubbliche</strong><span>Il regolamento e come ci si iscrive.</span></li>
 </ul>
 <p class="never">Mai email, numeri di telefono o altri recapiti, tuoi o degli altri. Le richieste e le risposte passano da ${esc(provider)}, secondo le impostazioni del tuo account con loro. Puoi scollegare l’assistente quando vuoi da Impostazioni › Assistenti collegati.</p>
@@ -523,7 +523,7 @@ async function revokeFromSite(request, env) {
 // Profilo: may other members' own AI assistants find this card? Saved with the rest of the card.
 export function profileAiField(me) {
   return `<label class="check" style="margin-top:10px"><input type="checkbox" id="p-ai"${me.trovabileAI !== false ? ' checked' : ''}><span>Gli altri iscritti possono trovarmi con il loro assistente AI</span></label>
-<p class="hint">Quando un ex studente maggiorenne cerca nella rete dal suo Claude o ChatGPT, può comparire la tua scheda. <b>I tuoi recapiti non vengono mai condivisi</b> (niente email, telefono o altri contatti): solo quello che c’è sulla scheda. <a href="/assistenti">Come funziona</a></p>`;
+<p class="hint">Quando un ex studente cerca nella rete dal suo Claude o ChatGPT, può comparire la tua scheda. <b>I tuoi recapiti non vengono mai condivisi</b> (niente email, telefono o altri contatti): solo quello che c’è sulla scheda. <a href="/assistenti">Come funziona</a></p>`;
 }
 // What area.js needs from here, passed in its deps (no import cycle).
 export const areaDeps = {
