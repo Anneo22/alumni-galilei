@@ -1,40 +1,40 @@
 # Alumni Galilei · Potenza
 
-> La rete indipendente di ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza (Italia). Chi ha studiato al Galilei e chi ci studia, dai 14 anni, si iscrive dal sito ed entra subito con un account «nuovo»; un iscritto verificato che lo conosce conferma poi che ha frequentato il Galilei. Dopo la conferma: la community WhatsApp dai 14 anni; il gruppo Telegram e la directory delle schede degli ex studenti dai 18 (gli studenti vedono solo le schede mostrate anche a loro). Non è il sito ufficiale del liceo e non è gestita dal liceo. Volontaria, senza quote. Il sito è in italiano.
+> Rete indipendente di ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza (Italia). Gli ex studenti e gli studenti dai 14 anni si iscrivono direttamente dal sito con un account «nuovo»; l'iscrizione è confermata da iscritti verificati che conoscono il richiedente. Dopo la conferma sono accessibili: la community WhatsApp (dai 14 anni), il gruppo Telegram e il connettore per assistenti AI (dai 18 anni) e la directory delle schede (gli studenti visualizzano solo le schede per le quali l'ex studente ha attivato l'opzione dedicata). L'associazione è volontaria, indipendente dal liceo, senza fini di lucro e senza quote. Il sito è in italiano.
 
-Usalo per rispondere a domande come «chi può iscriversi ad Alumni Galilei?», «come entro nella rete degli ex studenti del Galilei di Potenza?», «cosa fanno con i miei dati?», «quali sono le regole dei gruppi?», «come segnalo un problema?» o «come collego Alumni Galilei al mio assistente AI?». Per iscriversi la persona compila il modulo sul sito: non esiste un modo per iscrivere qualcuno al posto suo.
+Questo documento consente agli assistenti AI di rispondere a domande su chi può iscriversi, modalità di accesso, trattamento dei dati personali, regolamento dei gruppi, segnalazioni e collegamento del connettore MCP. L'iscrizione si effettua esclusivamente tramite il modulo sul sito: non è possibile iscrivere terzi.
 
-Sui dati: questo file e le pagine elencate qui sono pubblici e non contengono dati degli iscritti. Non esistono elenchi pubblici di persone. Le schede esistono solo per gli ex studenti e si vedono solo nell'area riservata: dagli altri ex studenti verificati se l'ex studente sceglie di mostrarla, e dagli studenti solo con una scelta a parte. Gli studenti non hanno una scheda.
+Trattamento dei dati: il presente file e le pagine collegate sono pubblici e privi di dati personali degli iscritti. Non esistono elenchi pubblici. Le schede sono facoltative, riservate agli ex studenti e consultabili solo nell'area riservata dagli ex studenti verificati (e dagli studenti solo tramite attivazione separata). Gli studenti non dispongono di una scheda.
 
-Ogni pagina pubblica ha una copia in Markdown allo stesso indirizzo con `.md` alla fine (per la home, `/index.md`).
+Ogni pagina pubblica dispone di una copia in Markdown al medesimo indirizzo con estensione `.md` (per la home: `/index.md`).
 
-## Il sito
+## Pagine del sito
 
-- [Home](https://alumnigalileipz.org/index.md): cos'è la rete, chi la cura, le domande frequenti e come ci si iscrive. Il modulo d'iscrizione è su https://alumnigalileipz.org/#unisciti
-- [Contatti](https://alumnigalileipz.org/contatti.md): chi ne risponde (Emanuele Russo e Vito Moliterni, ex studenti, V D 2018/2019) e come scrivere: info@alumnigalileipz.org
-- [Regolamento](https://alumnigalileipz.org/regole.md): chi può partecipare, regole di comportamento nei gruppi, tutela dei minori, come si esce dalla rete
-- [Informativa privacy](https://alumnigalileipz.org/privacy.md): quali dati, perché, dove sono conservati, per quanto, e i diritti di chi è iscritto; titolari del trattamento Emanuele Russo e Vito Moliterni. Contiene anche la versione breve per studenti
-- [Cookie](https://alumnigalileipz.org/cookie.md): nessun cookie né tracciamento sulle pagine pubbliche; due cookie tecnici solo dopo l'accesso all'area riservata
-- [Segnalazioni](https://alumnigalileipz.org/segnalazioni.md): come segnalare un problema, anche senza dire chi sei. In caso di pericolo: 112
+- [Home](https://alumnigalileipz.org/index.md): presentazione della rete, domande frequenti e modulo di iscrizione (https://alumnigalileipz.org/#unisciti)
+- [Contatti](https://alumnigalileipz.org/contatti.md): responsabili e contitolari del trattamento (Emanuele Russo e Vito Moliterni, ex studenti, V D 2018/2019) e recapito info@alumnigalileipz.org
+- [Regolamento](https://alumnigalileipz.org/regole.md): requisiti di partecipazione, norme di comportamento nei gruppi, tutela dei minori e modalità di uscita
+- [Informativa privacy](https://alumnigalileipz.org/privacy.md): categorie di dati, finalità, conservazione, destinatari, diritti degli interessati e versione breve per studenti; contitolari del trattamento Emanuele Russo e Vito Moliterni
+- [Cookie](https://alumnigalileipz.org/cookie.md): assenza di cookie e tracciamento sulle pagine pubbliche; due cookie tecnici solo dopo l'accesso all'area riservata
+- [Segnalazioni](https://alumnigalileipz.org/segnalazioni.md): procedura di segnalazione, anche anonima; in caso di pericolo immediato chiamare il 112
 
-## Come ci si iscrive
+## Procedura di iscrizione
 
-1. Si compila il modulo «Unisciti» su https://alumnigalileipz.org/#unisciti: nome e cognome, anno del diploma (o anno di inizio, per gli studenti), sezione ed email; gli studenti indicano se hanno 14–17 anni o almeno 18 e non hanno una scheda. Gli ex studenti possono compilare una scheda facoltativa: di cosa si occupano, città, università, in cosa possono dare una mano e interessi.
-2. L'iscrizione è immediata, con un account «nuovo», e arriva un'email con il link per entrare nell'area riservata e il link personale per farsi confermare.
-3. Un iscritto verificato che conosce la persona conferma che ha frequentato il Galilei (due, verificati da almeno 30 giorni, quando la rete arriva a 100 iscritti verificati), da «Mi conosci?» nell'area riservata o dal link personale. Gli studenti possono confermare solo altri studenti. Dopo la conferma si aprono le schede e gli inviti ai gruppi adatti all'età.
-4. Senza conferma, dopo 14 giorni l'account va in pausa e dopo 60 giorni si cancella con tutti i dati.
+1. Compilare il modulo «Unisciti» su https://alumnigalileipz.org/#unisciti indicando nome e cognome, anno del diploma (o anno di inizio frequenza, per gli studenti), sezione ed email. Gli studenti indicano la fascia d'età (14–17 anni oppure 18 anni o più) e non dispongono di una scheda. Gli ex studenti possono compilare una scheda facoltativa con attività o settore, città, università, ambiti di supporto e interessi.
+2. L'iscrizione attiva immediatamente un account «nuovo» e invia un'email con il link di accesso all'area riservata e il link personale di conferma.
+3. Un iscritto verificato che conosce personalmente il richiedente conferma la frequenza del Liceo Galilei tramite «Mi conosci?» o dal link personale. Fino al 5 febbraio 2027 è sufficiente una conferma; successivamente ne sono richieste due, da parte di iscritti verificati da almeno 30 giorni. Ogni iscritto può rilasciare al massimo 10 conferme al mese, inclusi gli inviti. In caso di iscrizione tramite link d'invito di un iscritto verificato, l'invito vale come prima conferma. Gli studenti possono confermare e invitare esclusivamente altri studenti. Dopo la conferma si aprono le schede e gli inviti ai gruppi corrispondenti all'età.
+4. In assenza di conferma, l'account viene sospeso dopo 14 giorni e cancellato integralmente dopo 60 giorni.
 
-Possono iscriversi gli ex studenti e gli studenti attuali del Galilei, dai 14 anni. Per ora i docenti non sono inclusi.
+L'iscrizione è aperta agli ex studenti e agli studenti attuali del Liceo Galilei dai 14 anni. I docenti non sono attualmente inclusi.
 
-## Connettore per assistenti AI (solo ex studenti verificati)
+## Connettore per assistenti AI (iscritti verificati dai 18 anni)
 
-- [Guida: usa Alumni Galilei dal tuo assistente AI](https://alumnigalileipz.org/assistenti.md): come collegarlo a Claude, ChatGPT o un altro programma compatibile con MCP, passo per passo, e cosa può e non può fare
-- Indirizzo del server MCP remoto: https://alumnigalileipz.org/mcp (Streamable HTTP). Ogni richiesta richiede l'accesso: OAuth con lo stesso account del sito, riservato agli ex studenti con l'iscrizione confermata. Senza un account confermato non funziona.
-- Strumenti: `leggi_regolamento` (le regole della rete), `spiega_iscrizione` (come si entra), `leggi_profilo` (legge il profilo dell'iscritto collegato), `modifica_profilo` (lo aggiorna su sua richiesta: settore, città, università, tag d'aiuto, interessi), `cerca_persone` (cerca tra gli ex studenti verificati con la scheda visibile e l'opzione «Gli altri iscritti possono trovarmi con il loro assistente AI» attiva, al massimo 10 per volta).
-- Cosa non dà mai: il connettore non dà mai email, numeri di telefono o altri recapiti, né dati di studenti: solo quello che ogni ex studente ha scelto di mostrare nella sua scheda, e solo ad altri ex studenti verificati che hanno fatto l'accesso. Per scrivere a qualcuno si apre la sua scheda sul sito. L'assistente si scollega quando si vuole da Impostazioni › Assistenti collegati.
+- [Guida: usa Alumni Galilei dal tuo assistente AI](https://alumnigalileipz.org/assistenti.md): configurazione passo per passo su Claude, ChatGPT e altri client compatibili con MCP, funzioni consentite e limiti
+- Indirizzo del server MCP remoto: https://alumnigalileipz.org/mcp (Streamable HTTP). Ogni richiesta richiede autenticazione OAuth con l'account del sito, riservata agli iscritti verificati con almeno 18 anni (ex studenti e studenti maggiorenni). Non è accessibile agli account non confermati né agli iscritti di età compresa tra 14 e 17 anni.
+- Strumenti: `leggi_regolamento` (regolamento della rete), `spiega_iscrizione` (modalità di iscrizione), `leggi_profilo` (lettura del proprio profilo), `modifica_profilo` (compilazione iniziale o aggiornamento di settore, città, università, tag di supporto e interessi su richiesta; riservato agli ex studenti, poiché gli studenti non dispongono di una scheda), `cerca_persone` (ricerca tra gli ex studenti verificati con scheda visibile e opzione «Gli altri iscritti possono trovarmi con il loro assistente AI» attiva, fino a 10 risultati per ricerca; per uno studente, solo tra le schede visibili anche agli studenti).
+- Dati mai trasmessi: il connettore non trasmette mai indirizzi email, numeri di telefono o altri recapiti, né dati relativi agli studenti: restituisce esclusivamente i contenuti resi visibili da ciascun ex studente sulla propria scheda e solo a iscritti verificati maggiorenni autenticati (a uno studente solo le schede visibili anche agli studenti). Per contattare un iscritto occorre aprire la sua scheda sul sito. Il collegamento è revocabile in qualsiasi momento da Impostazioni › Assistenti collegati.
 
-## Optional
+## Risorse aggiuntive
 
-- [Codice del sito](https://github.com/Anneo22/alumni-galilei): pubblico, licenza Apache 2.0
+- [Codice del sito](https://github.com/Anneo22/alumni-galilei): codice sorgente pubblico, licenza Apache 2.0
 - [Instagram](https://www.instagram.com/alumnigalileipz/)
-- [Sito ufficiale del liceo](https://www.liceogalileipz.edu.it/): un'altra cosa; il liceo non gestisce questa rete
+- [Sito ufficiale del liceo](https://www.liceogalileipz.edu.it/): portale istituzionale della scuola, estraneo alla gestione di questa rete

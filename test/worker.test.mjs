@@ -97,7 +97,7 @@ await t(() => { const m = mails.iscritto(validate({...ok, nome: 'Mario <b>Rossi<
 await t(() => {
   // The welcome (from info@): access link, personal link, the rule in force, the 14/60 days; never group links.
   const m = welcome(v, {invito: 'https://alumnigalileipz.org/attiva?t=I', link: 'https://alumnigalileipz.org/conferma/abc', required: 1});
-  assert.equal(m.to, 'm@x.it'); assert.match(m.body, /^Ciao Mario,/);
+  assert.equal(m.to, 'm@x.it'); assert.match(m.body, /^Gentile Mario Rossi,/);
   assert.match(m.body, /attiva\?t=I[\s\S]*un iscritto verificato conferma[\s\S]*Mi conosci\?[\s\S]*conferma\/abc[\s\S]*14 giorni[\s\S]*60 giorni/);
   assert.doesNotMatch(m.body, /whatsapp|t\.me|noi due|fondatori/i);
   assert.match(welcome(v, {required: 2}).body, /due iscritti verificati confermano/);
@@ -322,7 +322,7 @@ await t(async () => {
   assert.doesNotMatch(html, /Chiedi una presentazione|\/api\/area\/presenta/i);
   assert.match(html, /id="acct-btn"/); assert.match(html, /href="\/area\/profilo"/); assert.match(html, /href="\/area\/impostazioni"/);
   assert.match(html, /id="f-q"/); assert.match(html, /id="f-anno"/); assert.match(html, /id="f-sez"/); assert.match(html, /id="f-cit"/);
-  assert.match(html, /Mi candido per partecipare al gruppo che guiderà l’associazione/);
+  assert.match(html, /Mi candido per il gruppo di coordinamento dell’associazione/);
   assert.doesNotMatch(html, /id="prof"/); assert.doesNotMatch(html, /id="npw"/);
   assert.match(html, new RegExp(`Diploma ${diplomaYear} · B · Ingegneria aerospaziale · Roma`));
   // Sara's card has no contacts, so no .act block inside her card
@@ -383,7 +383,7 @@ await t(async () => {
   assert.match(areaHtml, /<dt>Università<\/dt><dd>Università di Milano<\/dd>/);
   assert.equal(A.card({...saved, visibile: false}), null);
   assert.equal(A.card({...saved, maggiorenne: false}), null);
-  assert.deepEqual(c.cts, [{t: 'tel', v: '+390971123456'}, {t: 'tg', v: '@mario_fisica'}]);
+  assert.deepEqual(c.cts, [{t: 'tg', v: '@mario_fisica'}, {t: 'tel', v: '+390971123456'}]);  // the phone last on the card (5 Dec 2026)
   assert.equal(JSON.stringify(c).includes('contatto@esempio.it'), false);
   const clear = await W.default.fetch(req('/api/area/profilo', {cookie: 'S1', body: {settore: 'Fisica', citta: 'Milano', universita: '', aiuto: 'Dottorato', visibile: true}}), e, ctx);
   assert.equal(clear.status, 200);
@@ -1270,7 +1270,7 @@ await t(async () => {
   const htmlAdult = await checkCsp(await W.default.fetch(req('/area', {method: 'GET', cookie: 'SA'}), baseEnv, ctx));
   assert.match(htmlAdult, /id="tg-btn"[^>]*><svg class="brand-ico ico-tg"[^>]*>[\s\S]*?<\/svg><span>Ottieni il tuo invito Telegram<\/span><\/button>/);
   assert.match(htmlAdult, /id="tg-link"[^>]*rel="noopener noreferrer" target="_blank"><svg class="brand-ico ico-tg"[^>]*>[\s\S]*?<\/svg><span>Apri Telegram<\/span><\/a>/);
-  assert.match(htmlAdult, /Il link vale 24 ore e per una sola persona: non inoltrarlo\./);
+  assert.match(htmlAdult, /Il link è personale, monouso e valido per 24 ore: non inoltrarlo\./);
   assert.doesNotMatch(htmlAdult, /arriva nel benvenuto/i);
   assert.doesNotMatch(htmlAdult, /\bgratis\b/i);
   assert.match(htmlAdult, /href="https:\/\/chat\.whatsapp\.com\/X"[^>]*rel="noopener noreferrer"/);
@@ -1382,9 +1382,9 @@ await t(async () => {
   assert.match(areaHtml, /id="tg-copy"[^>]*>Copia<\/button>/);
   assert.match(areaHtml, /id="st-tg-copy"/);
   assert.match(areaHtml, /class="b comm-wa"[^>]*><svg class="brand-ico ico-wa"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>Chiedi di entrare su WhatsApp<\/span><\/a>/);
-  assert.match(areaHtml, /<p>La community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18\. Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: la richiesta la approva un amministratore\. Per Telegram chiedi qui il tuo invito personale\. Non serve mostrare recapiti sulla scheda\.<\/p>/);
-  assert.match(areaHtml, /Puoi candidarti, o indicare in che altro modo ti piacerebbe dare una mano\./);
-  assert.match(areaHtml, /Mi candido per partecipare al gruppo che guiderà l’associazione/);
+  assert.match(areaHtml, /<p>La community WhatsApp è aperta dai 14 anni; il gruppo Telegram è riservato ai maggiorenni \(dai 18 anni\)\. Su WhatsApp la richiesta di accesso va inviata con lo stesso nome usato in fase di iscrizione ed è approvata da un amministratore\. Per Telegram puoi generare qui il tuo invito personale\. Non è necessario mostrare recapiti sulla scheda\.<\/p>/);
+  assert.match(areaHtml, /Puoi candidarti oppure indicare in quale ambito desideri collaborare\./);
+  assert.match(areaHtml, /Mi candido per il gruppo di coordinamento dell’associazione/);
   assert.ok(areaHtml.indexOf('id="c-come"') < areaHtml.indexOf('id="c-board"'), 'Collabora textarea must come before checkbox');
   assert.match(areaHtml, /Anno di diploma/);
   assert.match(areaHtml, /\.flt-row input,\.flt-row select\{min-height:46px;font:500 1rem/);
@@ -1428,8 +1428,8 @@ await t(async () => {
   assert.doesNotMatch(readFileSync(new URL('../public/index.md', import.meta.url), 'utf8'), /tempo libero|Ne rispondono/);
   for (const f of ['privacy', 'cookie', 'regole', 'segnalazioni', 'assistenti', 'contatti']) assert.match(readFileSync(new URL(`../public/${f}.html`, import.meta.url), 'utf8'), /<p class="foot by">A cura di <a href="contatti">Emanuele Russo e Vito Moliterni<\/a><\/p>/, f);
   const contatti = readFileSync(new URL('../public/contatti.html', import.meta.url), 'utf8');
-  assert.match(contatti, /<p>Responsabili: Emanuele Russo e Vito Moliterni, ex studenti del Liceo Galilei \(V D, 2018\/2019\), titolari del trattamento dei dati\.<\/p>/);
-  assert.match(contatti, /<p>Per domande, richieste sui tuoi dati o problemi con l'iscrizione scrivi a <a href="mailto:info@alumnigalileipz\.org">info@alumnigalileipz\.org<\/a>\. Di norma rispondiamo entro 7 giorni\.<\/p>/);
+  assert.match(contatti, /<p>Responsabili: Emanuele Russo e Vito Moliterni, ex studenti del Liceo Galilei \(V D, 2018\/2019\), contitolari del trattamento dei dati\.<\/p>/);
+  assert.match(contatti, /<p>Per informazioni, richieste relative ai dati personali o problemi di iscrizione è possibile scrivere a <a href="mailto:info@alumnigalileipz\.org">info@alumnigalileipz\.org<\/a>\. Il riscontro viene fornito di norma entro 7 giorni\.<\/p>/);
   assert.doesNotMatch(contatti, /loro due|noi due|ne rispondono|ne rispondiamo|i due fondatori/i);
   assert.match(readFileSync(new URL('../public/privacy.html', import.meta.url), 'utf8'), /I titolari del trattamento sono Emanuele Russo e Vito Moliterni/);
   // r27: no «noi due», «uno di noi», «loro due» or «i fondatori» anywhere a visitor or member reads
@@ -1499,13 +1499,13 @@ await t(async () => {
   const id = await A.createMember(baseEnv, {...v, email: 'signup-private@example.com', linkedin: undefined, presentabile: true});
   await seedSession(baseEnv, 'S1', id);
 
-  // 1) First visit: four empty rows checked by default, with no sign-up email autofill
+  // 1) First visit: four empty rows, email, LinkedIn, Telegram, then the phone last and unchecked; no sign-up email autofill
   const mFresh = await S.getMember(baseEnv, id);
   assert.deepEqual(A.initialContactRows(mFresh), [
     {t: 'email', v: '', vis: true},
-    {t: 'tel', v: '', vis: true},
-    {t: 'tg', v: '', vis: true},
     {t: 'li', v: '', vis: true},
+    {t: 'tg', v: '', vis: true},
+    {t: 'tel', v: '', vis: false},
   ]);
   const profHtml1 = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'S1'}), baseEnv, ctx)).text();
   assert.doesNotMatch(profHtml1, /signup-private@example\.com/);
@@ -1547,9 +1547,9 @@ await t(async () => {
   // Preload has 4 rows (saved email, empty tel, saved hidden tg, saved visible li) with ZERO duplicates
   assert.deepEqual(A.initialContactRows(mSaved), [
     {t: 'email', v: 'public@example.com', vis: true},
-    {t: 'tel', v: '', vis: true},
-    {t: 'tg', v: '@mario_galilei', vis: false},
     {t: 'li', v: 'https://www.linkedin.com/in/mario-galilei/', vis: true},
+    {t: 'tg', v: '@mario_galilei', vis: false},
+    {t: 'tel', v: '', vis: false},
   ]);
 
   // 4) Edit existing + add extra row (5th contact) + remove a contact
@@ -1565,17 +1565,17 @@ await t(async () => {
   assert.equal(rEdit.status, 200);
   const mEdited = await S.getMember(baseEnv, id);
   assert.deepEqual(A.card(mEdited).cts, [
+    {t: 'tg', v: '@mario_galilei'},
     {t: 'tel', v: '+393331234567'},
     {t: 'tel', v: '+447700900123'},
-    {t: 'tg', v: '@mario_galilei'},
   ]);
-  // Preload keeps all 4 saved + 1 empty li = 5 rows, no duplicates
+  // Preload keeps all 4 saved + 1 empty li = 5 rows, no duplicates, the phones last
   assert.deepEqual(A.initialContactRows(mEdited), [
     {t: 'email', v: 'edited@example.com', vis: false},
+    {t: 'li', v: '', vis: true},
+    {t: 'tg', v: '@mario_galilei', vis: true},
     {t: 'tel', v: '+393331234567', vis: true},
     {t: 'tel', v: '+447700900123', vis: true},
-    {t: 'tg', v: '@mario_galilei', vis: true},
-    {t: 'li', v: '', vis: true},
   ]);
 
   // Telegram contact button on /area carries inline SVG brand mark
@@ -1631,7 +1631,7 @@ await t(async () => {
   assert.equal(accLogged.headers.get('Location'), pl.pathname);
   // A minor student may open it but cannot confirm an ex student (students confirm only students)
   const minorPage = await (await W.default.fetch(req(pl.pathname, {method: 'GET', cookie: 'SM'}), e, ctx)).text();
-  assert.doesNotMatch(minorPage, /data-azione="conosco"/); assert.match(minorPage, /solo altri studenti/);
+  assert.doesNotMatch(minorPage, /data-azione="conosco"/); assert.match(minorPage, /esclusivamente altri studenti/);
   assert.equal((await W.default.fetch(req('/api/area/conferma', {body: {link: pl.pathname.split('/').pop(), azione: 'conosco'}, cookie: 'SM'}), e, ctx)).status, 403);
   // The old approval links answer 410 to everyone
   const esOk = new URL(await link(e, '/api/esito', {id: 'P1', a: 'ok'}));
@@ -2690,9 +2690,9 @@ await t(() => {
   assert.match(card, /<code id="agent-mcp">https:\/\/alumnigalileipz\.org\/mcp<\/code>/);
   assert.match(card, /<a href="\/assistenti">/);
   // r23: every /mcp request needs sign-in, so the card no longer promises anonymous use; Claude's prefill caution is explained.
-  assert.match(card, /riservato agli ex studenti verificati\. Regolamento e iscrizione restano consultabili da tutti sul sito/);
+  assert.match(card, /riservato agli iscritti verificati dai 18 anni \(ex studenti e studenti maggiorenni\)\. Regolamento e modalità di iscrizione restano consultabili sul sito/);
   assert.doesNotMatch(card, /senza account/);
-  assert.match(card, /<\/div><p class="agent-hint">Con il prompt già scritto, Claude può mostrare un avviso di cautela: è normale\.<\/p>/);
+  assert.match(card, /<\/div><p class="agent-hint">Con un prompt precompilato Claude può mostrare un avviso di cautela: è il comportamento previsto\.<\/p>/);
   assert.match(card, /class="agent-st"[^>]*role="status"/);
   // r24: the card is only for signed-in members, never on the homepage; there the footer's «Per il tuo agente» is /llms.txt.
   const home = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
@@ -2700,8 +2700,8 @@ await t(() => {
   assert.match(home, /<a href="\/llms\.txt">Per il tuo agente<\/a>/);
   for (const f of ['privacy', 'cookie', 'regole', 'segnalazioni', 'assistenti', 'contatti']) assert.match(readFileSync(new URL(`../public/${f}.html`, import.meta.url), 'utf8'), /<a href="\/llms\.txt">Per il tuo agente<\/a>/, f);
   // r24: the card and the prompt say plainly what the connector never gives, so neither the member nor the assistant worries.
-  assert.match(AG.AGENT_PROMPT, /non dà mai email, numeri di telefono o altri recapiti, né dati di studenti/);
-  assert.match(AG.AGENT_PROMPT, /solo ad altri ex studenti verificati che hanno fatto l’accesso/);
+  assert.match(AG.AGENT_PROMPT, /non trasmette mai indirizzi email, numeri di telefono o altri recapiti, né dati relativi agli studenti/);
+  assert.match(AG.AGENT_PROMPT, /solo a iscritti verificati maggiorenni autenticati \(a uno studente solo le schede visibili anche agli studenti\)/);  // students 18+ connect too (5 Dec 2026)
   assert.ok(card.includes(`<p class="agent-note agent-safe">${AG.AGENT_DATA}</p>`));
   // /llms.txt and the Markdown twins: llms.txt structure, the connector, the data promise, no member data
   const pub = f => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
@@ -2772,9 +2772,9 @@ await t(async () => {
   assert.match(area, /@media \(hover:hover\) and \(pointer:fine\)\{\.fig button\.help-chip:hover,\.flt-tag \.help-chip:hover\{background:#E3B54A;/);
   assert.doesNotMatch(area.replace(/@media \(hover:hover\) and \(pointer:fine\)\{[^{}]*\{[^{}]*\}\}/g, ''), /:hover/);
   assert.doesNotMatch(area, /\.card-interests \.help-chip\{border-radius:999px/);
-  assert.match(area, /Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: la richiesta la approva un amministratore\./);
+  assert.match(area, /Su WhatsApp la richiesta di accesso va inviata con lo stesso nome usato in fase di iscrizione ed è approvata da un amministratore\./);
   assert.doesNotMatch(area, /Entra nella community WhatsApp/);
-  assert.match(minor, /Su WhatsApp chiedi di entrare con lo stesso nome che usi qui/);
+  assert.match(minor, /Su WhatsApp la richiesta di accesso va inviata con lo stesso nome usato in fase di iscrizione/);
 });
 
 await t(() => {
@@ -2815,26 +2815,37 @@ async function joinFixture() {
 }
 const api = (e, path, cookie, body) => W.default.fetch(req(path, {cookie, body}), e, ctx);
 
-// Bootstrap: under 100 verified members one confirmation suffices, from anyone verified (no seniority)
+// The launch window (LAUNCH_END, its last day included): one confirmation from anyone verified, no seniority
 await t(async () => {
   const f = await joinFixture();
   const anna = await f.member('Anna Verificata'), nuovo = await f.member('Nino Nuovo', {}, {nuovo: true});
-  assert.deepEqual(await C.rules(f.e), {verified: 1, required: 1, seniority: 0});
+  const end = C.launchEnd({});
+  assert.equal(end, Math.floor(Date.parse('2027-02-05T23:59:59+01:00') / 1000));
+  assert.equal(C.launchEnd({LAUNCH_END: '2026-12-31'}), Math.floor(Date.parse('2026-12-31T23:59:59+01:00') / 1000));
+  assert.equal(C.launchEnd({LAUNCH_END: 'not a date'}), end);  // a broken value falls back to the default
+  assert.deepEqual(await C.rules(f.e, end), {verified: 1, launch: true, launchEnd: end, required: 1, seniority: 0});
+  assert.deepEqual(await C.rules(f.e, end + 1), {verified: 1, launch: false, launchEnd: end, required: 2, seniority: 30 * DAYS});
+  // inside the window the number of verified members does not matter: with 100 of them one confirmation still suffices
+  const base = f.raw.prepare('SELECT * FROM members LIMIT 0').columns().map(c => c.name);
+  for (let i = 0; i < 99; i++) f.raw.prepare(`INSERT INTO members (${base.join(', ')}) SELECT ${base.map(c => c === 'id' ? '?' : c === 'email' ? '?' : c === 'email_hmac' ? '?' : c).join(', ')} FROM members WHERE id = ?`).run(`fill-${i}`, `fill${i}@x.it`, `h${i}`, anna);
+  assert.deepEqual(await C.rules(f.e), {verified: 100, launch: true, launchEnd: end, required: 1, seniority: 0});
   assert.equal(await f.isVer(nuovo), false);
   const r = await C.confirm(f.e, anna, nuovo, 'link');
   assert.equal(r.ok, true); assert.equal(r.verified, true);
   assert.equal(await f.isVer(nuovo), true);
   const row = f.raw.prepare('SELECT member_nome, confirmer_nome, via, active FROM confirmations').get();
   assert.deepEqual({...row}, {member_nome: 'Nino Nuovo', confirmer_nome: 'Anna Verificata', via: 'link', active: 1});
+  // the founders' dashboard states the rule by date
+  await f.member('Paolo Fondatore', {fondatore: true}, {cookie: 'FD'});
+  const dash = await (await W.default.fetch(req('/fondatori', {method: 'GET', cookie: 'FD'}), f.e, ctx)).text();
+  assert.match(dash, /è sufficiente una conferma \(fino al 5 febbraio 2027, poi due da iscritti verificati da almeno 30 giorni\)/);
 });
 
-// From 100 verified on: two confirmations, from members verified for at least 30 days
+// After the launch window: two confirmations, from members verified for at least 30 days
 await t(async () => {
   const f = await joinFixture();
-  const base = f.raw.prepare('SELECT * FROM members LIMIT 0').columns().map(c => c.name);
-  const seed = await f.member('Seme Verificato');
-  for (let i = 0; i < 99; i++) f.raw.prepare(`INSERT INTO members (${base.join(', ')}) SELECT ${base.map(c => c === 'id' ? '?' : c === 'email' ? '?' : c === 'email_hmac' ? '?' : c).join(', ')} FROM members WHERE id = ?`).run(`fill-${i}`, `fill${i}@x.it`, `h${i}`, seed);
-  assert.deepEqual(await C.rules(f.e), {verified: 100, required: 2, seniority: 30 * DAYS});
+  f.e.LAUNCH_END = new Date(Date.now() - 2 * DAYS * 1000).toISOString();  // the window closed two days ago
+  assert.deepEqual(await C.rules(f.e), {verified: 0, launch: false, launchEnd: C.launchEnd(f.e), required: 2, seniority: 30 * DAYS});
   const young = await f.member('Giovane Verificato'), old1 = await f.member('Primo Anziano'), old2 = await f.member('Secondo Anziano');
   f.verifiedAgo(old1, 31); f.verifiedAgo(old2, 40); f.verifiedAgo(young, 29);
   const nuovo = await f.member('Nadia Nuova', {}, {nuovo: true});
@@ -2848,6 +2859,9 @@ await t(async () => {
   const other = await f.member('Otto Nuovo', {}, {nuovo: true});
   const people = (await C.confirmers(f.e, await S.getMember(f.e, other))).map(p => p.nome);
   assert.ok(people.includes('Primo Anziano')); assert.ok(!people.includes('Giovane Verificato'));
+  // the same members inside the window: the young one confirms alone
+  const inside = {...f.e, LAUNCH_END: '2999-01-01'}, late = await f.member('Lucia Tardi', {}, {nuovo: true});
+  assert.equal((await C.confirm(inside, young, late, 'link')).verified, true);
 });
 
 // At most 10 confirmations a month each (the founders' «Verifica» does not count); never back in a loop
@@ -2879,7 +2893,7 @@ await t(async () => {
   await f.member('Anna Visibile', {settore: 'Medicina', contatti: [{t: 'tel', v: '+393331112222', vis: true}]});
   const nuovo = await f.member('Nino Nuovo', {}, {nuovo: true, cookie: 'NUOVO'});
   const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'NUOVO'}), {...f.e, WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-1'}, ctx)).text();
-  assert.match(html, /id="nuovo-banner"/); assert.match(html, /Ti restano 14 giorni/);
+  assert.match(html, /id="nuovo-banner"/); assert.match(html, /Restano 14 giorni/);
   assert.match(html, /<strong>Anna Visibile<\/strong><span>Diploma \d{4} · sezione B<\/span>/);
   assert.match(html, /Mi conosci\?/);
   assert.doesNotMatch(html, /Medicina|3331112222|id="dir-grid"|chat\.whatsapp|tg-btn|id="collabora"/);
@@ -2976,7 +2990,7 @@ await t(async () => {
   const p = await f.member('Paola Pausa', {}, {nuovo: true, cookie: 'PP'});
   f.raw.prepare('UPDATE members SET new_since = ? WHERE id = ?').run(S.nowSec() - 15 * DAYS, p);
   const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'PP'}), f.e, ctx)).text();
-  assert.match(html, /Account in pausa/); assert.match(html, /mailto:info@alumnigalileipz\.org/); assert.doesNotMatch(html, /Anna Attiva/);
+  assert.match(html, /Account sospeso/); assert.match(html, /mailto:info@alumnigalileipz\.org/); assert.doesNotMatch(html, /Anna Attiva/);
   assert.equal((await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'PP'}), f.e, ctx)).headers.get('Location'), '/area');
   assert.equal((await api(f.e, '/api/area/mi-conosci', 'PP', {id: anna})).status, 403);
   // a confirmation through the link still reactivates the account
@@ -3023,9 +3037,243 @@ await t(async () => {
   assert.equal((await C.confirm(f.e, real, demoNew, 'link')).error, 'mancante');
   assert.deepEqual((await C.confirmers(f.e, await S.getMember(f.e, demoNew))).map(p => p.nome), ['Demo Verificato']);
   assert.deepEqual((await C.confirmers(f.e, await S.getMember(f.e, realNew))).map(p => p.nome), ['Reale Verificato']);
-  assert.equal((await C.rules(f.e)).verified, 1);  // demo members do not move the threshold
+  assert.equal((await C.rules(f.e)).verified, 1);  // demo members are not counted on the dashboard
   assert.equal((await C.founderVerify(f.e, {id: real, v: {nome: 'Reale Verificato'}}, demoNew)).ok, false);
 });
+// ---- r29 (5 Dec 2026): personal invite links, the phone last and hidden by default, info tips, passkey wording ----
+const signUp = (e, body, ip = '9.9.9.' + Math.floor(Math.random() * 250)) => W.default.fetch(req('/api/iscrizione', {body: {...ok, informativa: true, regole: true, ...body}, ip}), e, ctx);
+const inviteToken = async (e, cookie) => { const r = await api(e, '/api/area/invito', cookie, {}); assert.equal(r.status, 200, 'invite created'); const j = await r.json(); return {...j, t: new URL(j.link).searchParams.get('invito')}; };
+const byEmail = (raw, email) => raw.prepare('SELECT id, verified FROM members WHERE email = ?').get(email);
+
+// An invite during the launch window: the inviter's confirmation verifies the new member at sign-up; one use only
+await t(async () => {
+  const f = await joinFixture();
+  const anna = await f.member('Anna Invita', {}, {cookie: 'AI'});
+  const inv = await inviteToken(f.e, 'AI');
+  assert.match(inv.link, /^https:\/\/alumnigalileipz\.org\/\?invito=[0-9a-f]{32}#unisciti$/);
+  assert.equal(inv.soloStudenti, false);
+  // only the hash, the inviter, the expiry and the user are stored
+  const row = f.raw.prepare('SELECT * FROM member_invites').get();
+  assert.deepEqual(Object.keys(row).sort(), ['expires', 'inviter_id', 'token_hash', 'used_by']);
+  assert.notEqual(row.token_hash, inv.t); assert.equal(row.inviter_id, anna); assert.equal(row.used_by, null);
+  assert.ok(row.expires > S.nowSec() + 29 * DAYS && row.expires <= S.nowSec() + 30 * DAYS);
+  // the form asks who invited
+  const info = await W.default.fetch(req('/api/invito', {body: {t: inv.t}}), f.e, ctx);
+  assert.deepEqual(await info.json(), {ok: true, nome: 'Anna Invita', soloStudenti: false});
+  assert.equal((await W.default.fetch(req('/api/invito', {body: {t: 'f'.repeat(32)}}), f.e, ctx)).status, 404);
+  // sign-up through the link: verified at once, recorded as via 'invito', the welcome says so
+  assert.equal((await signUp(f.e, {nome: 'Ivo Invitato', email: 'ivo@example.com', invito: inv.t})).status, 200);
+  const ivo = byEmail(f.raw, 'ivo@example.com');
+  assert.equal(ivo.verified, 1);
+  assert.deepEqual({...f.raw.prepare('SELECT confirmer_id, via, active FROM confirmations WHERE member_id = ?').get(ivo.id)}, {confirmer_id: anna, via: 'invito', active: 1});
+  assert.equal(f.raw.prepare('SELECT used_by FROM member_invites').get().used_by, ivo.id);
+  const welcomeMsg = f.raw.prepare("SELECT msg FROM outbox WHERE json_extract(msg, '$.to') = 'ivo@example.com'").get().msg;
+  assert.match(welcomeMsg, /attiva e confermata tramite l’invito ricevuto/);
+  assert.match(welcomeMsg, /passkey \(chiave di accesso/);
+  // a second person with the same link: plain «nuovo», the invite is spent
+  assert.equal((await signUp(f.e, {nome: 'Secondo Uso', email: 'secondo@example.com', invito: inv.t})).status, 200);
+  assert.equal(byEmail(f.raw, 'secondo@example.com').verified, 0);
+  assert.equal((await W.default.fetch(req('/api/invito', {body: {t: inv.t}}), f.e, ctx)).status, 404);
+  // a broken token is ignored, never an error the form could use to probe accounts
+  assert.equal((await signUp(f.e, {nome: 'Token Rotto', email: 'rotto@example.com', invito: '<x>'})).status, 200);
+  assert.equal(byEmail(f.raw, 'rotto@example.com').verified, 0);
+  // the area shows «Invita chi conosci» with the launch rule; the unverified and demo accounts cannot invite
+  const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'AI'}), f.e, ctx)).text();
+  assert.match(html, /<section class="part" id="invita"><header><h2>Invita chi conosci<\/h2>/);
+  assert.match(html, /Fino al 5 febbraio 2027 il tuo invito è sufficiente a confermare l’iscrizione/);
+  await f.member('Nina Nuova', {}, {nuovo: true, cookie: 'NN'});
+  assert.equal((await api(f.e, '/api/area/invito', 'NN', {})).status, 403);
+  const demo = await f.member('Demo Invita', {}, {cookie: 'DI'});
+  f.raw.prepare('UPDATE members SET demo = 1 WHERE id = ?').run(demo);
+  assert.equal((await api(f.e, '/api/area/invito', 'DI', {})).status, 404);
+  assert.doesNotMatch(await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'DI'}), f.e, ctx)).text(), /id="invita"/);
+  // expired invites stop working and the cron deletes them
+  const old = await inviteToken(f.e, 'AI');
+  f.raw.prepare('UPDATE member_invites SET expires = ? WHERE used_by IS NULL').run(S.nowSec() - 1);
+  assert.equal((await signUp(f.e, {nome: 'Troppo Tardi', email: 'tardi@example.com', invito: old.t})).status, 200);
+  assert.equal(byEmail(f.raw, 'tardi@example.com').verified, 0);
+  await S.purgeExpired(f.e);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) AS n FROM member_invites WHERE used_by IS NULL').get().n, 0);
+});
+
+// After the window an invite is the first of two confirmations; the inviter needs 30 days of seniority
+await t(async () => {
+  const f = await joinFixture();
+  f.e.LAUNCH_END = new Date(Date.now() - DAYS * 1000).toISOString();
+  const young = await f.member('Gio Giovane', {}, {cookie: 'GG'}), old = await f.member('Olga Anziana', {}, {cookie: 'OA'});
+  f.verifiedAgo(young, 10); f.verifiedAgo(old, 45);
+  const refused = await api(f.e, '/api/area/invito', 'GG', {});
+  assert.equal(refused.status, 403); assert.equal((await refused.json()).error, 'anzianita');
+  const inv = await inviteToken(f.e, 'OA');
+  const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'OA'}), f.e, ctx)).text();
+  assert.match(html, /Il tuo invito vale come prima conferma; è necessaria una seconda conferma/);
+  await signUp(f.e, {nome: 'Pia Parziale', email: 'pia@example.com', invito: inv.t});
+  const pia = byEmail(f.raw, 'pia@example.com');
+  assert.equal(pia.verified, 0);
+  assert.equal(f.raw.prepare("SELECT COUNT(*) AS n FROM confirmations WHERE member_id = ? AND via = 'invito'").get(pia.id).n, 1);
+  assert.match(f.raw.prepare("SELECT msg FROM outbox WHERE json_extract(msg, '$.to') = 'pia@example.com'").get().msg, /La conferma dell’iscritto che ti ha invitato è registrata\. È necessaria una seconda conferma/);
+  const second = await f.member('Sergio Secondo'); f.verifiedAgo(second, 60);
+  assert.equal((await C.confirm(f.e, second, pia.id, 'link')).verified, true);
+});
+
+// Students invite only students; an invite spends the inviter's monthly budget of 10; the fake chain undoes invites
+await t(async () => {
+  const f = await joinFixture();
+  const stud = await f.member('Sofia Studente', {ruolo: 'studente', anno: Number(studentStartYear), maggiorenne: false}, {cookie: 'SS'});
+  const sInv = await inviteToken(f.e, 'SS');
+  assert.equal(sInv.soloStudenti, true);
+  assert.deepEqual(await (await W.default.fetch(req('/api/invito', {body: {t: sInv.t}}), f.e, ctx)).json(), {ok: true, nome: 'Sofia Studente', soloStudenti: true});
+  assert.match(await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SS'}), f.e, ctx)).text(), /Gli studenti possono invitare esclusivamente altri studenti/);
+  // an ex student signing up with a student's invite: a member, but «nuovo», and the invite stays open
+  await signUp(f.e, {nome: 'Ezio Ex', email: 'ezio@example.com', invito: sInv.t});
+  const ezio = byEmail(f.raw, 'ezio@example.com');
+  assert.equal(ezio.verified, 0);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) AS n FROM confirmations WHERE member_id = ?').get(ezio.id).n, 0);
+  assert.equal(f.raw.prepare('SELECT used_by FROM member_invites').get().used_by, null);
+  // a student uses it: verified
+  await signUp(f.e, {nome: 'Stella Studente', email: 'stella@example.com', ruolo: 'studente', anno: studentStartYear, almeno14: true, invito: sInv.t});
+  assert.equal(byEmail(f.raw, 'stella@example.com').verified, 1);
+  // the budget: nine confirmations this month, the tenth through an invite, the eleventh refused
+  const anna = await f.member('Anna Budget', {}, {cookie: 'AB'});
+  for (let i = 0; i < 9; i++) assert.equal((await C.confirm(f.e, anna, await f.member('Conf ' + i, {}, {nuovo: true}), 'link')).ok, true);
+  const tenth = await inviteToken(f.e, 'AB'), eleventh = await inviteToken(f.e, 'AB');
+  await signUp(f.e, {nome: 'Decimo Invitato', email: 'decimo@example.com', invito: tenth.t});
+  assert.equal(byEmail(f.raw, 'decimo@example.com').verified, 1);
+  await signUp(f.e, {nome: 'Undici Invitato', email: 'undici@example.com', invito: eleventh.t});
+  assert.equal(byEmail(f.raw, 'undici@example.com').verified, 0);
+  assert.equal(f.raw.prepare("SELECT COUNT(*) AS n FROM confirmations WHERE confirmer_id = ? AND via = 'invito'").get(anna).n, 1);
+  // at most 10 open invites at a time
+  for (let i = 0; i < 9; i++) await inviteToken(f.e, 'AB');  // 1 still open (eleventh) + 9 = 10
+  const capped = await api(f.e, '/api/area/invito', 'AB', {});
+  assert.equal(capped.status, 429); assert.equal((await capped.json()).error, 'troppi-inviti');
+  // the fake chain: removing a fake inviter sends whom they invited back to «nuovo» and deletes their open invites
+  const founder = await f.member('Paolo Fondatore', {fondatore: true}, {cookie: 'FF'});
+  f.raw.prepare('UPDATE sessions SET reauth_at = ?').run(Date.now());
+  const fake = await f.member('Falso Invitante', {}, {cookie: 'FI'});
+  const fInv = await inviteToken(f.e, 'FI'); await inviteToken(f.e, 'FI');
+  await signUp(f.e, {nome: 'Vittima Invito', email: 'vittima@example.com', invito: fInv.t});
+  const vittima = byEmail(f.raw, 'vittima@example.com');
+  assert.equal(vittima.verified, 1);
+  const r = await api(f.e, '/api/fondatori/falso', 'FF', {id: fake});
+  assert.equal(r.status, 200); assert.deepEqual((await r.json()).reverted, ['Vittima Invito']);
+  assert.equal(byEmail(f.raw, 'vittima@example.com').verified, 0);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) AS n FROM member_invites WHERE inviter_id = ?').get(fake).n, 0);
+  assert.ok(founder);
+});
+
+// Migration 0013 keeps every confirmation and only adds the way 'invito'
+await t(async () => {
+  const upTo12 = MIGRATIONS.filter(([n]) => n < '0013').map(([, sql]) => sql).join('\n');
+  const {raw} = mkD1(upTo12);
+  raw.prepare("INSERT INTO members (id, email_hmac, email, ruolo, nome, anno, sezione, adult, dal, created_at, updated_at) VALUES ('m1', 'h1', 'a@x.it', 'ex', 'Uno', 2010, 'A', 1, 'x', 1, 1), ('m2', 'h2', 'b@x.it', 'ex', 'Due', 2010, 'A', 1, 'x', 1, 1)").run();
+  raw.prepare("INSERT INTO confirmations (id, member_id, confirmer_id, member_nome, confirmer_nome, via, at, active) VALUES ('c1', 'm2', 'm1', 'Due', 'Uno', 'link', 5, 1)").run();
+  assert.throws(() => raw.prepare("INSERT INTO confirmations (id, member_id, confirmer_id, member_nome, confirmer_nome, via, at) VALUES ('c2', 'm1', 'm2', 'Uno', 'Due', 'invito', 6)").run(), /CHECK/);
+  raw.exec(MIGRATIONS.find(([n]) => n.startsWith('0013'))[1]);
+  assert.deepEqual({...raw.prepare('SELECT id, via, at, active FROM confirmations').get()}, {id: 'c1', via: 'link', at: 5, active: 1});
+  raw.prepare("INSERT INTO confirmations (id, member_id, confirmer_id, member_nome, confirmer_nome, via, at) VALUES ('c2', 'm1', 'm2', 'Uno', 'Due', 'invito', 6)").run();
+  raw.prepare("DELETE FROM members WHERE id = 'm1'").run();  // the trigger still dates the record for deletion
+  assert.ok(raw.prepare("SELECT expires FROM confirmations WHERE id = 'c1'").get().expires > 0);
+});
+
+// The phone: last on the card, hidden until its own tick is on; existing visible numbers stay as they are
+await t(async () => {
+  const f = await joinFixture();
+  const id = await f.member('Teo Telefono', {}, {cookie: 'TT'});
+  const save = contatti => api(f.e, '/api/area/profilo', 'TT', {visibile: true, contatti});
+  // a new number sent without a choice: hidden; the other new contacts keep showing by default
+  assert.equal((await save([{t: 'tel', v: '333 111 2222', dial: '+39'}, {t: 'email', v: 'teo@example.com'}])).status, 200);
+  let m = await S.getMember(f.e, id);
+  assert.deepEqual(m.v.contatti.map(c => [c.t, c.vis]), [['tel', false], ['email', true]]);
+  assert.deepEqual(A.card(m).cts, [{t: 'email', v: 'teo@example.com'}]);
+  // turned on by the member: shown, and last
+  assert.equal((await save([{t: 'tel', v: '+393331112222', vis: true}, {t: 'tg', v: '@teo_tel'}, {t: 'email', v: 'teo@example.com', vis: true}])).status, 200);
+  m = await S.getMember(f.e, id);
+  assert.deepEqual(A.card(m).cts.map(c => c.t), ['email', 'tg', 'tel']);
+  // an old client that omits the choice never hides a number already shown
+  assert.equal((await save([{t: 'tel', v: '+393331112222'}])).status, 200);
+  assert.equal((await S.getMember(f.e, id)).v.contatti[0].vis, true);
+  // the directory renders email, LinkedIn, Telegram, then the phone
+  f.raw.prepare("UPDATE contacts SET visible = 1 WHERE member_id = ?").run(id);
+  await save([{t: 'tel', v: '+393331112222', vis: true}, {t: 'li', v: 'https://www.linkedin.com/in/teo-tel/', vis: true}, {t: 'tg', v: '@teo_tel', vis: true}, {t: 'email', v: 'teo@example.com', vis: true}]);
+  const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'TT'}), f.e, ctx)).text();
+  const card = html.slice(html.indexOf(`id="scheda-${id}"`));
+  const at = k => card.indexOf(k);
+  assert.ok(at('mailto:teo@example.com') < at('linkedin.com/in/teo-tel') && at('linkedin.com/in/teo-tel') < at('t.me/teo_tel') && at('t.me/teo_tel') < at('tel:+393331112222'));
+  // Profilo: the phone row says «Mostra il numero sulla scheda» and a new phone row starts unchecked
+  const prof = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'TT'}), f.e, ctx)).text();
+  assert.match(prof, /visTxt\.textContent=t==='tel'\?'Mostra il numero sulla scheda':'Mostra sulla scheda'/);
+  assert.match(prof, /if\(!visTouched\)visChk\.checked=t!=='tel'/);
+  assert.match(prof, /const CONTACT_TYPES|\{"email":"Email","li":"LinkedIn","tg":"Username Telegram","tel":"Telefono","custom":"Altro recapito"\}/);
+});
+
+// «La tua scheda»: no explanation; the unverified see one sentence; the audience line names students only with the tick
+await t(async () => {
+  const f = await joinFixture();
+  await f.member('Nuova Scheda', {}, {nuovo: true, cookie: 'NS'});
+  const nuovo = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'NS'}), f.e, ctx)).text();
+  assert.match(nuovo, /<h2>La tua scheda<\/h2><p class="scheda-chi" id="scheda-chi">La scheda non è visibile agli altri membri prima della conferma dell’iscrizione\.<\/p><\/header>/);
+  assert.doesNotMatch(nuovo, /Decidi cosa condividere/);
+  const id = await f.member('Vera Visibile', {}, {cookie: 'VV'});
+  const get = async () => (await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'VV'}), f.e, ctx)).text()).match(/id="scheda-chi"[^>]*>([^<]+)</)[1];
+  assert.equal(await get(), 'Visibile agli altri ex studenti verificati.');
+  await api(f.e, '/api/area/profilo', 'VV', {visibile: true, studenti: true});
+  assert.equal(await get(), 'Visibile agli altri ex studenti verificati e agli studenti verificati.');
+  await api(f.e, '/api/area/profilo', 'VV', {visibile: false});
+  assert.equal(await get(), 'Nascosta: non è visibile agli altri iscritti.');
+  assert.ok(id);
+});
+
+// «i» tips: a button with aria-describedby on a hidden tooltip, one sentence and «Perché lo chiediamo» to a real anchor
+await t(async () => {
+  const home = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const priv = readFileSync(new URL('../public/privacy.html', import.meta.url), 'utf8');
+  const anchors = new Set([...priv.matchAll(/ id="([a-z-]+)"/g)].map(m => m[1]));
+  const tips = html => [...html.matchAll(/<button type="button" class="tip-btn" aria-label="([^"]+)" aria-describedby="([^"]+)" aria-expanded="false"><span aria-hidden="true">i<\/span><\/button><span class="tip-pop" id="([^"]+)" role="tooltip" hidden>([^<]+) <a href="\/privacy#([a-z-]+)">Perché lo chiediamo<\/a><\/span>/g)]
+    .map(([, label, by, id, text, anchor]) => ({label, by, id, text, anchor}));
+  const signup = tips(home);
+  assert.deepEqual(signup.map(x => x.id), ['tip-ruolo', 'tip-anno', 'tip-sez', 'tip-mail', 'tip-eta']);
+  for (const x of signup) {
+    assert.equal(x.by, x.id); assert.ok(anchors.has(x.anchor), x.anchor);
+    assert.match(x.label, /^Perché chiediamo /); assert.equal(x.text.split(/[.;:]\s/).length >= 1, true);
+    assert.match(x.text, /^[A-ZÈL][^]*\.$/); assert.doesNotMatch(x.text, /gratis/i);
+  }
+  // the homepage runs the same script and styles as Profilo, and :hover only under (hover:hover)
+  assert.ok(home.includes(A.TIP_JS)); assert.ok(home.includes(A.TIP_CSS));
+  assert.match(A.TIP_JS, /e\.key==='Escape'/); assert.match(A.TIP_JS, /mouseenter/); assert.match(A.TIP_JS, /focusin/);
+  assert.doesNotMatch(A.TIP_CSS.replace(/@media \(hover:hover\) and \(pointer:fine\)\{[^{}]*\{[^{}]*\}\}/g, ''), /:hover/);
+  // Profilo: the student-visibility tick and one tip per contact row, by type, to #scheda
+  const f = await joinFixture();
+  await f.member('Pia Profilo', {}, {cookie: 'PP'});
+  const prof = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'PP'}), f.e, ctx)).text();
+  const own = tips(prof);
+  assert.deepEqual(own.map(x => [x.id, x.anchor]), [['tip-p-stud', 'scheda']]);
+  assert.ok(anchors.has('scheda'));
+  assert.ok(prof.includes(A.TIP_JS)); assert.match(prof, /agTips\(row\)/);
+  assert.match(prof, /aria-describedby="'\+tipId\+'"/); assert.match(prof, /<a href="\/privacy#scheda">Perché lo chiediamo<\/a>/);
+  for (const t of ['email', 'li', 'tg', 'tel', 'custom']) assert.ok(prof.includes(JSON.stringify(A.CONTACT_TIPS[t]).slice(1, -1)), t);
+  // the privacy page highlights 5 to 8 key passages
+  const marks = priv.match(/<mark>/g) || [];
+  assert.ok(marks.length >= 5 && marks.length <= 8, `${marks.length} marks`);
+  assert.match(priv, /<mark>dopo 60 giorni l&#x27;account viene cancellato integralmente con tutti i dati\.<\/mark>|<mark>dopo 60 giorni l'account viene cancellato integralmente con tutti i dati\.<\/mark>/);
+  assert.doesNotMatch(readFileSync(new URL('../public/privacy.md', import.meta.url), 'utf8'), /==|\{#/);
+});
+
+// «passkey» everywhere in the UI: the first mention may add «(chiave di accesso)»; never «chiave d’accesso»
+await t(async () => {
+  const f = await joinFixture();
+  const id = await f.member('Kia Chiave', {}, {cookie: 'KC'});
+  const m = await S.getMember(f.e, id); m.keys = [{id: 'k1', spki: 'x', at: sampleTs}]; await S.saveMember(f.e, m);
+  const pages = [];
+  for (const path of ['/accedi', '/area/impostazioni', '/area']) pages.push(await (await W.default.fetch(req(path, {method: 'GET', cookie: path === '/accedi' ? undefined : 'KC'}), f.e, ctx)).text());
+  const invite = await A.invite(f.e, id, 'https://alumnigalileipz.org');
+  pages.push(await (await W.default.fetch(req('/attiva?t=' + new URL(invite).searchParams.get('t'), {method: 'GET'}), f.e, ctx)).text());
+  for (const h of pages) assert.doesNotMatch(h, /chiav[ei] d[’']accesso/i);
+  assert.match(pages[0], />Accedi con la passkey</);
+  assert.match(pages[1], /<h3>Passkey<\/h3>/); assert.match(pages[1], /passkey \(chiave di accesso\)/);
+  assert.match(pages[3], /La passkey \(chiave di accesso\) utilizza l’impronta/);
+  for (const file of ['../public/privacy.html', '../public/cookie.html']) assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /chiav[ei] d'accesso/);
+});
+
 // ---- «Segnala» on directory cards (r26): reasons, note, limits, demo world, founders' list and archive ----
 await t(async () => {
   const {db, raw} = mkD1(), {kv} = mkKv();
@@ -3047,8 +3295,8 @@ await t(async () => {
   const cardOf = id => html.split(`id="scheda-${id}"`)[1].split('</li>')[0];
   assert.match(cardOf(targetId), /<div class="card-foot"><button type="button" class="seg-btn" data-segnala="[^"]+" data-nome="Ugo Segnalato" aria-haspopup="dialog" aria-label="Segnala Ugo Segnalato">[\s\S]*?<span>Segnala<\/span><\/button><\/div>$/);
   assert.doesNotMatch(cardOf(meId), /data-segnala/);
-  assert.match(html, /<dialog class="report" id="seg-dlg"[\s\S]*?value="falso"><span>Non è del Galilei \/ profilo falso<\/span>[\s\S]*?value="comportamento"><span>Comportamento scorretto<\/span>[\s\S]*?<textarea id="seg-nota" maxlength="300"/);
-  assert.match(html, /Arriva solo a chi gestisce la rete, che non dice a nessuno chi ha segnalato\./);
+  assert.match(html, /<dialog class="report" id="seg-dlg"[\s\S]*?value="falso"><span>Non ha frequentato il Galilei o profilo falso<\/span>[\s\S]*?value="comportamento"><span>Comportamento scorretto<\/span>[\s\S]*?<textarea id="seg-nota" maxlength="300"/);
+  assert.match(html, /La segnalazione è visibile solo ai responsabili della rete\. L’identità di chi segnala resta riservata\./);
   // Demo accounts see their own world without the control, and the API refuses them: nothing reaches the founders.
   const demoHtml = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SDEMO'}), e, ctx)).text();
   assert.match(demoHtml, /Demo Scheda/); assert.doesNotMatch(demoHtml, /data-segnala|id="seg-dlg"/);

@@ -163,7 +163,7 @@ await t('consent page: Italian, lists the powers, names the assistant and its pr
   const r = await fetchW(authQuery(claude, pkce().challenge), {cookie: 'S-me'});
   assert.equal(r.status, 200);
   const html = await r.text();
-  for (const s of ['Collega Claude', 'Mario Rossi', 'Leggere il tuo profilo', 'i tuoi interessi', 'tag e interessi', 'Modificare il tuo profilo', 'Cercare tra gli ex studenti', 'Mai email, numeri di telefono', 'Anthropic', 'Assistenti collegati', 'claude.ai', 'Consenti', 'Annulla']) assert.ok(html.includes(s), s);
+  for (const s of ['Collega Claude', 'Mario Rossi', 'Leggere il tuo profilo', 'interessi', 'tag e interessi', 'Modificare i campi del tuo profilo', 'Cercare tra gli ex studenti', 'Nessun indirizzo email, numero di telefono', 'Anthropic', 'Assistenti collegati', 'claude.ai', 'Consenti', 'Annulla']) assert.ok(html.includes(s), s);
   assert.match(r.headers.get('Content-Security-Policy'), /frame-ancestors 'none'/);
   const loop = await (await fetchW(authQuery(inspector, pkce().challenge), {cookie: 'S-me'})).text();
   assert.match(loop, /programma sul tuo computer/);
@@ -178,15 +178,24 @@ await t('authorize rejects bad clients and redirects with errors only to the reg
   const wrongResource = await fetchW(authQuery(claude, pkce().challenge, {resource: 'https://evil.example/mcp'}), {cookie: 'S-me'});
   assert.equal(new URL(wrongResource.headers.get('Location')).searchParams.get('error'), 'invalid_target');
 });
-await t('students and «nuovo» members cannot authorise either', async () => {
-  for (const who of ['student', 'nuovo']) {
-    const q = authQuery(claude, pkce().challenge);
-    const html = await (await fetchW(q, {cookie: 'S-' + who})).text();
-    assert.match(html, /Non disponibile per questo account/, who); assert.doesNotMatch(html, /id="yes"/);
-    const r = await (await consent(paramsOf(q), 'S-' + who)).json();
-    assert.equal(new URL(r.redirect).searchParams.get('error'), 'access_denied', who);
-    assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM oauth_codes WHERE member_id = ?').get(ids[who]).n, 0);
-  }
+await t('«nuovo» members cannot authorise', async () => {
+  const q = authQuery(claude, pkce().challenge);
+  const html = await (await fetchW(q, {cookie: 'S-nuovo'})).text();
+  assert.match(html, /Non disponibile per questo account/); assert.doesNotMatch(html, /id="yes"/);
+  assert.match(html, /almeno 18 anni/);
+  const r = await (await consent(paramsOf(q), 'S-nuovo')).json();
+  assert.equal(new URL(r.redirect).searchParams.get('error'), 'access_denied');
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM oauth_codes WHERE member_id = ?').get(ids.nuovo).n, 0);
+});
+await t('students 18+ may authorise: their consent page lists what a student gets, no profile editing', async () => {
+  const html = await (await fetchW(authQuery(claude, pkce().challenge), {cookie: 'S-student'})).text();
+  assert.match(html, /id="yes"/); assert.match(html, /Elena Studente/);
+  assert.match(html, /Gli studenti non dispongono di una scheda/); assert.match(html, /mostrano la scheda anche agli studenti/);
+  assert.doesNotMatch(html, /Modificare i campi del tuo profilo/);
+  const ex = await (await fetchW(authQuery(claude, pkce().challenge), {cookie: 'S-me'})).text();
+  assert.match(ex, /Compilazione iniziale e aggiornamento/);  // the connector also fills in a new card
+  const tk = await connect('student');
+  assert.match(tk.access_token, /^agt_/);
 });
 await t('minors cannot authorise: refusal page and access_denied, never a code', async () => {
   const q = authQuery(claude, pkce().challenge);
@@ -317,7 +326,7 @@ await t('CIMD: ChatGPT (none among several methods) and Claude Code (loopback, a
   const cc = await fetchW(authQuery(cimd(CIMD_IDS.code, 'http://localhost:51234/callback'), pkce().challenge), {cookie: 'S-me'});
   assert.equal(cc.status, 200);
   const html = await cc.text();
-  assert.match(html, /Collega claude\.ai \(programma sul tuo computer\)/); assert.match(html, /consenti solo se l’hai avviato tu/);
+  assert.match(html, /Collega claude\.ai \(programma sul tuo computer\)/); assert.match(html, /concedi il consenso solo se l’hai avviato tu/);
   const tk = await connect('me', cimd(CIMD_IDS.code, 'http://127.0.0.1:40000/callback'));
   assert.equal(raw.prepare('SELECT label FROM oauth_grants WHERE client_id = ?').get(CIMD_IDS.code).label, 'claude.ai (programma sul tuo computer)');
   assert.equal((await call('leggi_profilo', {}, {token: tk.access_token})).status, 200);
@@ -340,7 +349,7 @@ await t('CIMD: wrong client_id, secret-only clients, redirects, non-JSON, oversi
       O.clearCimdCache();
       const started = Date.now();
       const r = await fetchW(authQuery(cimd(BAD + name, 'https://claude.ai/api/mcp/auth_callback'), pkce().challenge), {cookie: 'S-me'});
-      assert.equal(r.status, 400, name); assert.match(await r.text(), /Non riusciamo a riconoscere questo assistente/, name);
+      assert.equal(r.status, 400, name); assert.match(await r.text(), /Impossibile riconoscere questo assistente/, name);
       assert.ok(Date.now() - started < 2000, `${name} took ${Date.now() - started} ms`);
     }
   } finally { O.CIMD.timeoutMs = keep; }
@@ -517,6 +526,40 @@ await t('cerca_persone: adults with visible card and opt-in only; never minors, 
   const self = await call('cerca_persone', {testo: 'Mario Rossi Torino'}, {token: tokens.access_token});
   assert.ok(!self.json.result.structuredContent.risultati.some(p => p.nome === 'Mario Rossi'));
 });
+await t('students 18+: search finds only adults who show the card to students; profile read-only, edit politely refused', async () => {
+  cool();
+  const tk = (await connect('student')).access_token;
+  raw.prepare('UPDATE members SET students_visible = 0').run();
+  raw.prepare('UPDATE members SET students_visible = 1 WHERE id = ?').run(ids.found);
+  try {
+    const r = await call('cerca_persone', {citta: 'Londra'}, {token: tk});
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json.result.structuredContent.risultati.map(p => p.nome), ['Giulia Lorusso']);  // not Vito, who did not tick it
+    assert.doesNotMatch(r.text, /visible-contact|3331234567|Elena Studente|Chiara Bruno|Nicola Nuovo/);
+    const adult = await call('cerca_persone', {citta: 'Londra'}, {token: tokens.access_token});
+    assert.deepEqual(adult.json.result.structuredContent.risultati.map(p => p.nome).sort(), ['Giulia Lorusso', 'Vito Fondatore']);  // adults are not narrowed
+    const prof = await call('leggi_profilo', {}, {token: tk});
+    assert.equal(prof.status, 200);
+    const d = prof.json.result.structuredContent;
+    assert.equal(d.ruolo, 'studente'); assert.equal(d.nome, 'Elena Studente'); assert.equal(d.scheda_visibile, false); assert.deepEqual(d.tag, []);
+    assert.match(prof.json.result.content[0].text, /Gli studenti non dispongono di una scheda/);
+    const before = raw.prepare('SELECT settore, citta, interessi, visible FROM members WHERE id = ?').get(ids.student);
+    const edit = await call('modifica_profilo', {settore: 'Medicina', aggiungi_interessi: ['Nuoto']}, {token: tk});
+    assert.equal(edit.status, 200); assert.equal(edit.json.result.isError, true);
+    assert.match(edit.json.result.content[0].text, /Gli studenti non dispongono di una scheda/);
+    assert.deepEqual({...raw.prepare('SELECT settore, citta, interessi, visible FROM members WHERE id = ?').get(ids.student)}, {...before});
+    // turning 14–17 (adult = 0) or losing the verification closes the connector at once
+    raw.prepare('UPDATE members SET adult = 0 WHERE id = ?').run(ids.student);
+    assert.equal((await call('leggi_profilo', {}, {token: tk})).status, 401);
+  } finally {
+    raw.prepare('UPDATE members SET adult = 1 WHERE id = ?').run(ids.student);
+    raw.prepare('UPDATE members SET students_visible = 0').run();
+  }
+  const tools = (await rpc('tools/list', {}, {token: tokens.access_token})).json.result.tools;
+  assert.match(tools.find(x => x.name === 'cerca_persone').description, /Se chi cerca è uno studente, la ricerca è limitata agli ex studenti che mostrano la scheda anche agli studenti/);
+  assert.match(tools.find(x => x.name === 'modifica_profilo').description, /inclusa la compilazione iniziale/);
+  assert.match(tools.find(x => x.name === 'modifica_profilo').description, /gli studenti non dispongono di una scheda/);
+});
 await t('no contact values leak: not visible ones, not hidden ones, not login emails', async () => {
   for (const args of [{citta: 'Londra'}, {testo: 'Giulia'}, {tag: 'Test di Medicina'}, {testo: 'contact fixture hidden'}]) {
     const r = await call('cerca_persone', args, {token: tokens.access_token});
@@ -540,7 +583,7 @@ cool();
 await t('opt-out from Profilo is respected at once; the Profilo checkbox and its validation', async () => {
   const html = await (await fetchW('/area/profilo', {cookie: 'S-found'})).text();
   assert.match(html, /<input type="checkbox" id="p-ai" checked><span>Gli altri iscritti possono trovarmi con il loro assistente AI<\/span>/);
-  assert.match(html, /<b>I tuoi recapiti non vengono mai condivisi<\/b>/);
+  assert.match(html, /<b>I recapiti non vengono mai condivisi<\/b>/);
   assert.match(html, /trovabileAI:document\.getElementById\('p-ai'\)\.checked/);
   assert.equal((await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-found', body: {trovabileAI: 'no'}})).status, 400);
   assert.equal((await fetchW('/api/area/profilo', {method: 'POST', cookie: 'S-found', body: {trovabileAI: false}})).status, 200);

@@ -2,51 +2,51 @@
 
 > Alumni Galilei · Potenza. Versione Markdown della pagina https://alumnigalileipz.org/assistenti. Indice per assistenti AI: https://alumnigalileipz.org/llms.txt
 
-Se sei un ex studente con l'iscrizione confermata puoi collegare il tuo account Alumni Galilei a un assistente AI come Claude o ChatGPT. In chat puoi chiedere, per esempio, «chi della rete può aiutarmi a trasferirmi a Londra?» oppure «aggiorna il mio profilo: ora lavoro a Milano». Il collegamento usa l'indirizzo `https://alumnigalileipz.org/mcp`, un server MCP (Model Context Protocol, lo standard con cui gli assistenti si collegano ai servizi).
+Gli iscritti verificati con almeno 18 anni, ex studenti e studenti maggiorenni, possono collegare il proprio account Alumni Galilei a un assistente AI come Claude o ChatGPT. In chat è possibile chiedere, ad esempio, «chi nella rete può aiutarmi a trasferirmi a Londra?», «aiutami a compilare il mio profilo» oppure «aggiorna il mio profilo: ora lavoro a Milano». La funzione non è disponibile tra i 14 e i 17 anni, perché fornitori come Claude e ChatGPT richiedono la maggiore età o il consenso dei genitori. Il collegamento avviene tramite l'indirizzo `https://alumnigalileipz.org/mcp`, un server MCP (Model Context Protocol, lo standard per l'integrazione con assistenti AI).
 
-## Cosa può fare l'assistente
+## Funzioni consentite
 
-- Leggere il tuo profilo: di cosa ti occupi, città, università, i tag su cui puoi dare una mano, i tuoi interessi e se la tua scheda è visibile.
-- Modificare i campi del tuo profilo quando glielo chiedi. Recapiti e visibilità della scheda si cambiano solo sul sito.
-- Cercare tra gli ex studenti verificati che mostrano la scheda e lasciano attiva la spunta «Gli altri iscritti possono trovarmi con il loro assistente AI», per tag, settore, città, università o parole libere. Per ognuno vede nome, tag, interessi, città, settore, università e il link alla scheda sul sito, al massimo 10 persone per volta.
-- Leggere il regolamento e spiegare come ci si iscrive.
-- Dove l'assistente lo permette, mostrare i risultati come schede con il pulsante «Apri sul sito».
+- Lettura del profilo personale: attività, città, università, tag di supporto, interessi e stato di visibilità della scheda.
+- Compilazione iniziale e aggiornamento del profilo su richiesta esplicita, riservati agli ex studenti (gli studenti non dispongono di una scheda). I recapiti e la visibilità della scheda restano modificabili esclusivamente dal sito.
+- Ricerca tra gli ex studenti verificati che mostrano la scheda e mantengono attiva l'opzione «Gli altri iscritti possono trovarmi con il loro assistente AI», per tag, settore, città, università o parole libere. Per gli studenti la ricerca è limitata alle schede visibili anche agli studenti. Per ciascuna persona vengono restituiti nome, tag, interessi, città, settore, università e collegamento alla scheda sul sito, fino a un massimo di 10 risultati per ricerca.
+- Consultazione del regolamento e delle modalità di iscrizione.
+- Visualizzazione dei risultati come schede con collegamento diretto «Apri sul sito», ove supportato dall'assistente.
 
-## Cosa non può fare
+## Limiti del connettore
 
-- Vedere email, numeri di telefono o altri recapiti, tuoi o degli altri: **i recapiti non vengono mai condivisi**. Per scrivere a qualcuno apri la sua scheda sul sito.
-- Vedere gli studenti o le schede nascoste. Gli studenti e gli account non ancora confermati non possono collegare un assistente.
-- Fare quello che fa chi gestisce la rete: confermare iscrizioni, vedere le segnalazioni o gestire i gruppi.
+- Nessun accesso a indirizzi email, numeri di telefono o altri recapiti, propri o altrui: **i recapiti non vengono mai condivisi**. Per contattare un iscritto è necessario aprire la sua scheda sul sito.
+- Nessun accesso ai dati degli studenti né alle schede nascoste. Gli studenti di età compresa tra 14 e 17 anni e gli account non ancora confermati non possono collegare un assistente.
+- Nessuna funzione amministrativa: il connettore non consente di confermare iscrizioni, consultare segnalazioni o gestire i gruppi.
 
-## Con Claude
+## Collegamento con Claude
 
-Secondo la documentazione di Anthropic, controllata il 4 dicembre 2026, i connettori personalizzati si possono aggiungere con i piani Free (un solo connettore personalizzato), Pro, Max, Ultra, Team ed Enterprise. Con Team ed Enterprise il connettore lo aggiunge prima un Owner dell'organizzazione; poi ognuno si collega con il proprio account.
+Secondo la documentazione Anthropic verificata il 4 dicembre 2026, i connettori personalizzati sono disponibili nei piani Free (un solo connettore personalizzato), Pro, Max, Ultra, Team ed Enterprise. Nei piani Team ed Enterprise il connettore deve essere aggiunto preliminarmente da un Owner dell'organizzazione; successivamente ciascun utente effettua il collegamento con il proprio account.
 
-1. Su claude.ai o nell'app desktop apri Settings › Connectors (in alcune versioni si chiama Plugins o Customize › Connectors).
-2. Premi «Add», poi «Add custom connector».
-3. Incolla `https://alumnigalileipz.org/mcp` e premi «Add». Claude riconosce da solo che serve l'accesso: lascia le opzioni come sono.
-4. Premi «Connect»: si apre il sito di Alumni Galilei, accedi come sempre e premi «Consenti». Il collegamento compare in Impostazioni › Assistenti collegati.
+1. Su claude.ai o nell'app desktop apri Settings › Connectors (in alcune versioni Plugins oppure Customize › Connectors).
+2. Seleziona «Add», quindi «Add custom connector».
+3. Inserisci `https://alumnigalileipz.org/mcp` e seleziona «Add». Claude rileva automaticamente la necessità di autenticazione: mantieni invariate le opzioni predefinite.
+4. Seleziona «Connect»: si apre il sito di Alumni Galilei; effettua l'accesso e conferma con «Consenti». Il collegamento viene elencato in Impostazioni › Assistenti collegati.
 
-Il pulsante «Apri in Claude» apre una chat con il prompt già scritto: Claude può mostrare un avviso di cautela, è normale per i prompt precompilati. Una volta aggiunto, il connettore funziona anche nell'app di Claude sul telefono. Da Claude Code basta il comando `claude mcp add --transport http alumni-galilei https://alumnigalileipz.org/mcp`.
+Il pulsante «Apri in Claude» avvia una chat con un prompt precompilato: Claude può mostrare un avviso di cautela, comportamento previsto per i prompt preimpostati. Una volta configurato, il connettore è utilizzabile anche nell'app mobile di Claude. Da Claude Code è disponibile il comando `claude mcp add --transport http alumni-galilei https://alumnigalileipz.org/mcp`.
 
-## Con ChatGPT
+## Collegamento con ChatGPT
 
-Secondo la documentazione di OpenAI, controllata il 4 dicembre 2026, un server MCP personalizzato si aggiunge solo da ChatGPT sul web: con i piani Business ed Enterprise/Edu, dove lo crea un amministratore dell'area di lavoro (con Enterprise/Edu anche chi ha il permesso), tutte le funzioni sono disponibili; con il piano Pro solo la lettura, quindi la modifica del profilo non funziona. Per i piani Free, Go e Plus OpenAI non documenta questa possibilità.
+Secondo la documentazione OpenAI verificata il 4 dicembre 2026, un server MCP personalizzato può essere configurato esclusivamente da ChatGPT sul web: nei piani Business ed Enterprise/Edu (dove la creazione spetta a un amministratore dell'area di lavoro o a un utente autorizzato) sono disponibili tutte le funzioni; nel piano Pro è abilitata la sola lettura, quindi la modifica del profilo non è attiva. Per i piani Free, Go e Plus la funzione non risulta documentata da OpenAI.
 
-1. Su chatgpt.com apri Plugins, premi «+» e scegli «Add custom MCP server».
-2. Scrivi un nome, per esempio Alumni Galilei, e sotto «Connection» incolla `https://alumnigalileipz.org/mcp`.
-3. Come autenticazione scegli OAuth e lascia le altre opzioni come sono.
-4. Premi «I understand and want to continue» e poi «Create as a plugin». Quando ChatGPT lo chiede si apre il sito di Alumni Galilei: accedi come sempre e premi «Consenti».
-5. Installa il plugin, apri una nuova chat, scrivi @ e scegli Alumni Galilei.
+1. Su chatgpt.com apri Plugins, seleziona «+» e scegli «Add custom MCP server».
+2. Inserisci un nome (ad esempio Alumni Galilei) e, nel campo «Connection», incolla `https://alumnigalileipz.org/mcp`.
+3. Seleziona OAuth come metodo di autenticazione e mantieni invariate le altre impostazioni.
+4. Seleziona «I understand and want to continue», quindi «Create as a plugin». Alla richiesta di autenticazione di ChatGPT si apre il sito di Alumni Galilei: effettua l'accesso e conferma con «Consenti».
+5. Installa il plugin, avvia una nuova chat, digita @ e seleziona Alumni Galilei.
 
-## Altri programmi
+## Altri client compatibili
 
-Altri programmi compatibili con MCP, come Visual Studio Code, usano lo stesso indirizzo. Per sicurezza il sito accetta il ritorno dopo il consenso solo verso Claude, ChatGPT, Visual Studio Code o un programma sul tuo computer.
+Altri programmi conformi allo standard MCP, tra cui Visual Studio Code, utilizzano il medesimo indirizzo. Per ragioni di sicurezza, il sito accetta il reindirizzamento successivo al consenso esclusivamente verso Claude, ChatGPT, Visual Studio Code o applicazioni locali in esecuzione sul computer dell'utente.
 
 ## Privacy e controllo
 
-- Quello che l'assistente legge e quello che scrivi in chat passano al fornitore dell'assistente, secondo le impostazioni del tuo account con lui.
-- Puoi scollegare un assistente quando vuoi da Impostazioni › Assistenti collegati, con «Revoca»: perde subito l'accesso. Le chat già fatte restano nel tuo account dell'assistente.
-- Se non vuoi che gli assistenti degli altri iscritti ti trovino, togli nel Profilo la spunta «Gli altri iscritti possono trovarmi con il loro assistente AI». Se la tua scheda è nascosta, nessuno ti trova comunque.
-- Ogni uso lascia una riga nel registro del sito (chi, quale funzione, quanti risultati, quando), conservata 90 giorni. Ci sono limiti al numero di richieste per evitare raccolte massive.
+- I dati letti dall'assistente e i messaggi scritti in chat sono trattati dal fornitore dell'assistente secondo le condizioni del relativo account.
+- Il collegamento può essere revocato in qualsiasi momento da Impostazioni › Assistenti collegati tramite il comando «Revoca», con effetto immediato. Le conversazioni pregresse restano archiviate nell'account dell'assistente.
+- Per escludere la propria scheda dalle ricerche degli assistenti altrui basta disattivare nel Profilo l'opzione «Gli altri iscritti possono trovarmi con il loro assistente AI». Le schede impostate come nascoste sono comunque escluse.
+- Ogni chiamata è registrata nei log di sicurezza del sito (utente, strumento, numero di risultati, data) per 90 giorni. Sono attivi limiti di frequenza per impedire raccolte massive di dati.
 - I dettagli sono nell'informativa privacy.

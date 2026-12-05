@@ -229,11 +229,12 @@ async function embedMembers(env, list) {
 // ---- search ----
 // args: {testo, tag, settore, citta, universita} as validated by src/mcp.js. Returns hits sorted by score, each with the
 // row, the card lists, why it matched (perche) and the exact card words or chips to highlight (evidenzia).
-export async function search(env, memberId, args) {
+// A student searching (forStudents) finds only the adults who also ticked «Mostra la mia scheda anche agli studenti».
+export async function search(env, memberId, args, {forStudents = false} = {}) {
   const {results} = await env.DB.prepare(
     `SELECT m.id, m.nome, m.citta, m.settore, m.universita, m.aiuto, m.aiuto_tags, m.interessi, e.text_hash, e.dims, e.fields, e.vecs
      FROM members m LEFT JOIN member_embeddings e ON e.member_id = m.id AND e.model = ?
-     WHERE m.adult = 1 AND m.visible = 1 AND m.ai_search = 1 AND m.verified = 1 AND m.ruolo = 'ex' AND m.id != ?
+     WHERE m.adult = 1 AND m.visible = 1 AND m.ai_search = 1 AND m.verified = 1 AND m.ruolo = 'ex' AND m.id != ?${forStudents ? ' AND m.students_visible = 1' : ''}
        AND m.demo = (SELECT demo FROM members WHERE id = ?)`  // reviewers' sandbox: demo and real members never meet
   ).bind(MODEL, memberId, memberId).all();
   const rows = (results || []).map(row => ({row, card: cardOf(row)}));

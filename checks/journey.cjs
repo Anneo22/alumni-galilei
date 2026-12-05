@@ -114,7 +114,7 @@ async function signUp(b, eng, who) {
   await p.check('#f-ok'); await p.check('#f-regole');
   await p.click('#form button[type=submit]');
   await p.waitForSelector('#form.sent', {timeout: 8000});
-  need(await p.textContent('#status') === 'Iscrizione fatta.' && await p.isVisible('#join-after'), 'no «Iscrizione fatta» with the next steps');
+  need(await p.textContent('#status') === 'Iscrizione completata.' && await p.isVisible('#join-after'), 'no «Iscrizione completata» with the next steps');
   if (!who.minor) await shots390(p, p.locator('#form'), eng, 'form-sent');
   clean(p); await c.close();
   return who.minor ? 'studente 14–17, no card fields' : `tags ${who.tags.join(' · ')}; interest ${who.interest}`;
@@ -196,7 +196,7 @@ async function activate(b, eng, link) {
         const acc = await accessLink(adult.email); adultId = acc.id;
         A = await activate(b, eng, acc.link);
         need(await A.p.isVisible('#nuovo-banner'), 'no «nuovo» banner');
-        need(/Ti restano 14 giorni/.test(await A.p.textContent('#nuovo-banner')), 'banner without the days left');
+        need(/Restano 14 giorni/.test(await A.p.textContent('#nuovo-banner')), 'banner without the days left');
         need(await A.p.locator('#dir-grid').count() === 0 && await A.p.locator('a.comm-wa, #tg-btn').count() === 0, 'cards or groups before the confirmation');
         need(/\/conferma\/[0-9a-f]{32}$/.test((await A.p.textContent('#my-link')).trim()), 'no personal link');
         await shots390(A.p, A.p.locator('#nuovo-banner'), eng, 'nuovo-home');
@@ -225,7 +225,7 @@ async function activate(b, eng, link) {
           await V.p.waitForFunction(() => /Confermato/.test(document.querySelector('[data-conf] .st').textContent), null, {timeout: 8000});
           clean(V.p);
         } finally { await V.c.close(); }
-        return 'one confirmation verifies (under 100 verified)';
+        return 'one confirmation verifies (launch window)';
       });
       await step(eng, 'Confirmed: directory, WhatsApp and Telegram open', async () => {
         await A.p.goto(U + '/area', {waitUntil: 'networkidle'});
@@ -276,7 +276,7 @@ async function activate(b, eng, link) {
         await V.p.locator('#seg-dlg label', {hasText: 'Comportamento scorretto'}).click();
         await V.p.fill('#seg-nota', note);
         await V.p.click('#seg-send');
-        await V.p.waitForFunction(() => /arrivata a chi gestisce la rete/.test(document.getElementById('st-seg').textContent), null, {timeout: 8000});
+        await V.p.waitForFunction(() => /visibile solo ai responsabili della rete/.test(document.getElementById('st-seg').textContent), null, {timeout: 8000});
         await V.p.click('#seg-close');
         clean(V.p); await V.c.close();
         await F.p.goto(U + '/fondatori', {waitUntil: 'networkidle'});

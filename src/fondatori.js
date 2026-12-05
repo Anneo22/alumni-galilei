@@ -242,14 +242,14 @@ export function page({pending = [], regola = {verified: 0, required: 1, counts: 
   const raUse = 'Serve per verificare un iscritto, approvare i 18+, rimuovere un accesso o un profilo falso e modificare Telegram, WhatsApp e segreti; vale 5 minuti.';
   const raHow = hasGoogle ? `Accedi con Google per confermare che sei tu. ${raUse}`
     : hasPw ? `Scrivi la tua password per confermare che sei tu. ${raUse}`
-    : hasPasskey ? `Usa la chiave d’accesso per confermare che sei tu. ${raUse}` : `Per confermare serve Google, una chiave d’accesso o una password. ${raUse}`;
+    : hasPasskey ? `Usa la passkey per confermare che sei tu. ${raUse}` : `Per confermare serve Google, una passkey o una password. ${raUse}`;
   const raOk = 'Identità confermata: per qualche minuto puoi verificare iscritti, approvare i 18+, rimuovere un accesso o un profilo falso e modificare Telegram, WhatsApp e segreti.';
   const pwHidden = hasGoogle;
   const reauthPanel = `<section class="ra-bar${freshReauth ? ' confirmed' : ''}" id="founder-reauth" aria-label="Conferma identità" data-left="${Math.max(0, Math.round(reauthLeft))}">` +
     `<div class="ra-info"><strong>Conferma la tua identità</strong><p class="st" id="st-reauth" role="status" data-how="${esc(raHow)}">${esc(freshReauth ? raOk : raHow)}</p></div>` +
     `<div class="ra-controls" id="ra-controls"${freshReauth ? ' hidden' : ''}>` +
     (hasGoogle ? '<div id="founder-ra-g" class="gbtn"></div>' : '') +
-    (hasPasskey ? '<button type="button" class="b ghost" id="founder-ra-pk" aria-label="Conferma identità con chiave d’accesso">Chiave d’accesso</button>' : '') +
+    (hasPasskey ? '<button type="button" class="b ghost" id="founder-ra-pk" aria-label="Conferma identità con la passkey">Passkey</button>' : '') +
     (hasPw && pwHidden ? '<button type="button" class="ra-pw-show" id="founder-ra-pw-show" aria-expanded="false" aria-controls="founder-ra-pw-form">Usa la password</button>' : '') +
     (hasPw ? `<form id="founder-ra-pw-form" class="ra-pw-form"${pwHidden ? ' hidden' : ''}><label class="sr-only" for="founder-ra-pw">Password attuale</label><input id="founder-ra-pw" type="password" autocomplete="current-password" placeholder="Password attuale" required><button type="submit" class="b" id="founder-ra-pw-btn" aria-label="Conferma identità con password">Conferma</button></form>` : '') +
     `</div></section>`;
@@ -316,7 +316,7 @@ export function page({pending = [], regola = {verified: 0, required: 1, counts: 
     : '';
   const repEmpty = `<p class="q" id="rep-empty"${reports.length ? ' hidden' : ''}>Nessuna segnalazione aperta.</p>`;
   const repSummary = `<p id="rep-summary">${reports.length === 0 ? 'Nessuna segnalazione aperta dalla directory.' : reports.length === 1 ? 'Una segnalazione aperta dalla directory.' : `${reports.length} segnalazioni aperte dalla directory.`}</p>`;
-  const repDetail = `${repRows}${repEmpty}<p class="q">Arrivano da «Segnala» sulle schede, con un avviso in casella. Leggetele in due; quando una è gestita, archiviatela: si cancella dopo 12 mesi. Chi è segnalato non sa chi l’ha segnalato.</p>`;
+  const repDetail = `${repRows}${repEmpty}<p class="q">Segnalazioni ricevute tramite «Segnala» sulle schede, accompagnate da notifica in casella. Esaminarle congiuntamente e archiviarle a gestione conclusa: vengono cancellate dopo 12 mesi. L’identità di chi segnala resta riservata.</p>`;
 
   // 4. Telegram tile
   const tgSummary = telegram.configured
@@ -377,8 +377,8 @@ export function page({pending = [], regola = {verified: 0, required: 1, counts: 
   const tiles = [
     tile('richieste', 'Nuovi iscritti', totalRequests,
       `<p>${nuovi.length === 0 ? 'Nessun nuovo iscritto da confermare.' : nuovi.length === 1 ? 'Un nuovo iscritto aspetta una conferma.' : `${nuovi.length} nuovi iscritti aspettano una conferma.`}${pendingAdult.length ? ` ${pendingAdult.length === 1 ? 'Una richiesta 18+ in attesa.' : `${pendingAdult.length} richieste 18+ in attesa.`}` : ''}</p>` +
-        `<p class="q" id="regola">${regola.verified} iscritti verificati: ${regola.required === 1 ? `basta una conferma (fino a ${conferme.THRESHOLD} verificati)` : `servono due conferme, da iscritti verificati da almeno 30 giorni`}. Massimo ${conferme.MONTH_CAP} conferme al mese a testa.</p>`,
-      `${reqRows}${legacy}<p class="q">Si iscrivono da soli e restano «nuovi» finché un iscritto verificato non li conferma. Senza conferma vanno in pausa dopo 14 giorni e si cancellano dopo 60. «Verifica» serve solo per i casi particolari; «Profilo falso: rimuovi» cancella l’account, riporta a «nuovo» chi era stato confermato solo da quel profilo e toglie per 6 mesi il diritto di conferma a chi l’aveva confermato.</p>${adultReqBlock}${recReqBlock}`,
+        `<p class="q" id="regola">${regola.verified} iscritti verificati: ${regola.required === 1 ? `è sufficiente una conferma${regola.launchEnd ? ` (fino al ${new Intl.DateTimeFormat('it-IT', {dateStyle: 'long', timeZone: 'Europe/Rome'}).format(new Date(regola.launchEnd * 1000))}, poi due da iscritti verificati da almeno 30 giorni)` : ''}` : `sono necessarie due conferme, da iscritti verificati da almeno 30 giorni`}. Massimo ${conferme.MONTH_CAP} conferme al mese per iscritto.</p>`,
+      `${reqRows}${legacy}<p class="q">Ogni iscrizione attiva un account «nuovo» fino alla conferma da parte di iscritti verificati. Senza conferma l’account viene sospeso dopo 14 giorni e cancellato dopo 60. «Verifica» va utilizzato solo per casi particolari; «Profilo falso: rimuovi» elimina l’account, riporta a «nuovo» gli iscritti confermati solo da quel profilo e sospende la facoltà di conferma di chi l’ha confermato (6 mesi, definitiva alla seconda violazione).</p>${adultReqBlock}${recReqBlock}`,
       totalRequests ? ' hot' : ''),
     tile('segnalazioni', 'Segnalazioni', reports.length, repSummary, repDetail, reports.length ? ' hot' : ''),
     tile('iscritti', 'Iscritti', members.length,
@@ -395,9 +395,9 @@ export function page({pending = [], regola = {verified: 0, required: 1, counts: 
       `<p class="q">Le email automatiche del sito (richieste, Collabora, segnalazioni, passaggi ai 18 anni, accessi dimenticati) vanno solo alla casella dell’associazione. Le email inviate dalla dashboard partono da <code>${INFO_ADDR}</code> (massimo ${fmtN(mailDailyCap)} al giorno UTC e ${fmtN(mailMonthlyCap)} nel mese); Gmail resta sempre disponibile come alternativa.</p>`, outbox ? ' hot' : ''),
     tile('promemoria', 'Come si fa', '',
       '<p>Nuovi iscritti, link d’accesso, rimuovere qualcuno: i passaggi in breve.</p>',
-      `<ol class="steps"><li><b>Nuovi iscritti.</b> Entrano da soli e li conferma chi li conosce. Da «Nuovi iscritti» potete premere «Verifica» per un caso particolare, o «Profilo falso: rimuovi» (richiede conferma identità).</li><li><b>Link d’accesso perso.</b> Da «Iscritti» premi «Nuovo link» e poi «Invia per email» accanto al link (oppure copialo o usa Gmail).</li><li><b>Rimuovere qualcuno.</b> Da «Iscritti» premi «Rimuovi l’accesso» (richiede conferma identità); poi rimuovilo a mano da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni e regolamento.</b> Quelle dal modulo arrivano in casella, quelle da «Segnala» anche nel riquadro «Segnalazioni»: leggetele in due, prima risposta entro 7 giorni. <a href="/regole">Regolamento</a>.</li></ol>`),
+      `<ol class="steps"><li><b>Nuovi iscritti.</b> Si iscrivono autonomamente e sono confermati da iscritti verificati. Da «Nuovi iscritti» sono disponibili «Verifica» per i casi particolari e «Profilo falso: rimuovi» (richiede conferma identità).</li><li><b>Link di accesso smarrito.</b> Da «Iscritti» seleziona «Nuovo link» e poi «Invia per email» (oppure copia il link o utilizza Gmail).</li><li><b>Rimozione di un iscritto.</b> Da «Iscritti» seleziona «Rimuovi l’accesso» (richiede conferma identità), quindi rimuovi manualmente l’utente da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni e regolamento.</b> Le segnalazioni dal modulo arrivano in casella, quelle da «Segnala» anche nel riquadro «Segnalazioni»: esaminarle congiuntamente, prima risposta entro 7 giorni. <a href="/regole">Regolamento</a>.</li></ol>`),
   ];
-  return `<div id="dash"><section class="hello"><div><h1>Dashboard fondatori</h1><p>Ciao ${esc(me.v.nome.split(/\s+/)[0])}, ecco il quadro della rete. Trascina un riquadro dalla maniglia per spostarlo (toccala per «Sposta su» e «Sposta giù»), aprilo per gestire tutto da qui.</p></div><svg class="net" id="net-chi" viewBox="0 0 360 170" aria-hidden="true">${STARS.chi}</svg></section>${todoStrip}${reauthPanel}<ul class="tiles" id="tiles">${tiles.join('')}</ul><p class="live" aria-live="polite"></p></div>`;
+  return `<div id="dash"><section class="hello"><div><h1>Dashboard fondatori</h1><p>Quadro operativo della rete (${esc(me.v.nome)}). Trascina un riquadro dalla maniglia per riordinarlo (oppure selezionala per «Sposta su» e «Sposta giù») e aprilo per gestire le operazioni.</p></div><svg class="net" id="net-chi" viewBox="0 0 360 170" aria-hidden="true">${STARS.chi}</svg></section>${todoStrip}${reauthPanel}<ul class="tiles" id="tiles">${tiles.join('')}</ul><p class="live" aria-live="polite"></p></div>`;
 }
 
 export const CSS = `.todo-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px;margin:clamp(24px,3.5vw,40px) 0 0}
@@ -765,7 +765,7 @@ if(raBar&&raBar.classList.contains('confirmed'))markReauth(Number(raBar.dataset.
 if(raPwShow&&raPwForm){raPwShow.onclick=()=>{raPwForm.hidden=false;raPwShow.hidden=true;raPwShow.setAttribute('aria-expanded','true');document.getElementById('founder-ra-pw').focus()}}
 if(raPk){raPk.onclick=async()=>{say(raSt,'');if(!window.PublicKeyCredential){say(raSt,${jsJson(NOKEY)});return}raPk.setAttribute('aria-busy','true');
 try{const o=await post('/api/area/riautentica-sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
-await post('/api/area/riautentica',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature)});markReauth()}catch{say(raSt,'Conferma con chiave d’accesso non riuscita. Riprova.')}raPk.removeAttribute('aria-busy')}}
+await post('/api/area/riautentica',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature)});markReauth()}catch{say(raSt,'Conferma con la passkey non riuscita. Riprova.')}raPk.removeAttribute('aria-busy')}}
 if(raPwForm){raPwForm.onsubmit=async e=>{e.preventDefault();const inp=document.getElementById('founder-ra-pw');say(raSt,'');try{await post('/api/area/riautentica',{currentPw:inp.value});inp.value='';markReauth()}catch(x){say(raSt,x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Password non corretta.')}}}
 ${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('founder-ra-g');if(!el)return;google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});markReauth()}catch{say(raSt,'Account Google non corrispondente. Usa l’email con cui sei iscritto.')}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',phone=matchMedia('(max-width: 620px)').matches;google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'large',text:'signin_with',shape:'rectangular',locale:'it',...(phone?{width:Math.max(200,Math.min(400,Math.round(el.clientWidth)))}:{})})};` : ''}
 
@@ -810,7 +810,7 @@ box.addEventListener('click',async e=>{
     fakeBtn.disabled=true;fakeBtn.setAttribute('aria-busy','true');say(stEl,'Rimozione in corso…');
     try{
       const r=await post('/api/fondatori/falso',{id});
-      say(stEl,'Rimosso: '+r.nome+'.'+(r.reverted.length?' Tornano «nuovi»: '+r.reverted.join(', ')+'.':'')+(r.suspended.length?' Non possono confermare per 6 mesi: '+r.suspended.join(', ')+'.':'')+' Toglietelo anche a mano da WhatsApp e Telegram.');
+      say(stEl,'Rimosso: '+r.nome+'.'+(r.reverted.length?' Tornano «nuovi»: '+r.reverted.join(', ')+'.':'')+(r.suspended.length?' Facoltà di conferma sospesa: '+r.suspended.join(', ')+'.':'')+' Rimuovere l’utente anche manualmente da WhatsApp e Telegram.');
       for(const sel of ['#req-row-','#member-row-'])document.querySelectorAll(sel+CSS.escape(id)+' button').forEach(b=>b.disabled=true);
     }catch(x){fakeBtn.disabled=false;if(x.message==='riautentica')promptReauth(stEl);else if(x.message==='mancante')say(stEl,'Non risulta più iscritto.');else say(stEl,'Operazione non riuscita. Riprova.')}
     fakeBtn.removeAttribute('aria-busy');
@@ -854,7 +854,7 @@ box.addEventListener('click',async e=>{
         const r18=document.getElementById('mag-confirm-'+id);if(r18)r18.disabled=true;
         decTodo('todo-n-maggiorenni','todo-maggiorenni');
       }else if(a==='revoca'){
-        say(stEl,'Accesso rimosso a '+r.nome+'. Rimuovilo anche a mano da WhatsApp e Telegram.');
+        say(stEl,'Accesso rimosso per '+r.nome+'. Rimuovere l’utente anche manualmente da WhatsApp e Telegram.');
         const row=document.getElementById('member-row-'+id);
         if(row)row.querySelectorAll('button').forEach(b=>b.disabled=true);
       }

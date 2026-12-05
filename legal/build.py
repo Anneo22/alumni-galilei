@@ -20,6 +20,7 @@ for n in '12345':
 def inline(t):
     t = html.escape(t, quote=False)
     t = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', t)
+    t = re.sub(r'==(.+?)==', r'<mark>\1</mark>', t)  # the key sentences, highlighted on the page
     t = re.sub(r'(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])', r'<i>\1</i>', t)
     t = re.sub(r'(?<![\w/@])(info@alumnigalileipz\.org|alumnigalileipz@gmail\.com)', r'<a href="mailto:\1">\1</a>', t)
     t = re.sub(r'\((https://www\.garanteprivacy\.it/)\)', r'(<a href="\1">garanteprivacy.it</a>)', t)
@@ -31,6 +32,12 @@ def inline(t):
     t = t.replace("I dettagli sono nell'informativa privacy.", 'I dettagli sono nell\'<a href="privacy">informativa privacy</a>.')
     t = t.replace('usa la pagina Segnalazioni.', 'usa la pagina <a href="segnalazioni">Segnalazioni</a>.')
     return t
+
+ANCHOR = re.compile(r'\s*\{#([a-z][a-z0-9-]*)\}$')  # «… {#scheda}» at the end of an item: its id, linked from the site's «i» tips
+
+def item(l):
+    m = ANCHOR.search(l)
+    return f'<li id="{m.group(1)}">{inline(ANCHOR.sub("", l))}</li>' if m else f'<li>{inline(l)}</li>'
 
 def body(text):
     out = []
@@ -44,22 +51,22 @@ def body(text):
         elif all(re.match(r'\d+\. ', l) for l in lines):
             out.append('<ol>' + ''.join(f'<li>{inline(l.split(". ", 1)[1])}</li>' for l in lines) + '</ol>')
         elif all(l.startswith('- ') for l in lines):
-            out.append('<ul>' + ''.join(f'<li>{inline(l[2:])}</li>' for l in lines) + '</ul>')
+            out.append('<ul>' + ''.join(item(l[2:]) for l in lines) + '</ul>')
         else:
             out.append(f'<p>{inline(" ".join(lines))}</p>')
     return '\n'.join(out)
 
 FORM = '''<form class="report" id="report" novalidate>
 <h2>Invia una segnalazione</h2>
-<label for="r-msg">Cosa è successo</label>
+<label for="r-msg">Descrizione dell’accaduto</label>
 <textarea id="r-msg" rows="6" maxlength="4000" required aria-describedby="r-err"></textarea>
-<label for="r-nome">Il tuo nome <span>(facoltativo)</span></label>
+<label for="r-nome">Nome e cognome <span>(facoltativo)</span></label>
 <input id="r-nome" maxlength="120" autocomplete="name">
-<label for="r-mail">Email per risponderti <span>(facoltativa: senza, la segnalazione è anonima)</span></label>
+<label for="r-mail">Email di contatto <span>(facoltativa; senza indirizzo la segnalazione resta anonima)</span></label>
 <input id="r-mail" type="email" maxlength="200" autocomplete="email">
 <div class="trap" aria-hidden="true"><label for="r-sito">Sito web</label><input id="r-sito" tabindex="-1" autocomplete="off"></div>
 <p class="err" id="r-err" role="alert"></p>
-<button type="submit">Invia la segnalazione</button>
+<button type="submit">Invia segnalazione</button>
 <p class="status" id="r-status" role="status" tabindex="-1" hidden></p>
 </form>
 <script>
@@ -67,17 +74,17 @@ const f = document.getElementById('report'), err = document.getElementById('r-er
 f.addEventListener('submit', async e => {
   e.preventDefault(); err.textContent = '';
   const messaggio = f['r-msg'].value.trim(), contatto = f['r-mail'].value.trim();
-  if (messaggio.length < 10) { err.textContent = 'Scrivi almeno qualche parola su cosa è successo.'; f['r-msg'].focus(); return; }
-  if (contatto && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(contatto)) { err.textContent = 'L’email non sembra valida: correggila o lasciala vuota.'; f['r-mail'].focus(); return; }
+  if (messaggio.length < 10) { err.textContent = 'Descrivi l’accaduto in almeno 10 caratteri.'; f['r-msg'].focus(); return; }
+  if (contatto && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(contatto)) { err.textContent = 'L’indirizzo email non è valido: correggilo o lascia il campo vuoto.'; f['r-mail'].focus(); return; }
   btn.disabled = true; btn.textContent = 'Invio in corso…';
   try {
     const r = await fetch('/api/segnalazione', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({messaggio, contatto, nome: f['r-nome'].value.trim(), sito_web: f['r-sito'].value})});
     if (!r.ok) throw new Error(r.status);
     f.querySelectorAll('label,textarea,input,button,.err').forEach(n => n.hidden = true);
-    st.textContent = contatto ? 'Grazie. L’abbiamo ricevuta e ti rispondiamo entro 7 giorni.' : 'Grazie. L’abbiamo ricevuta.';
+    st.textContent = contatto ? 'Segnalazione ricevuta. Il riscontro viene inviato entro 7 giorni.' : 'Segnalazione ricevuta.';
   } catch (x) {
-    btn.disabled = false; btn.textContent = 'Invia la segnalazione';
-    st.textContent = x.message === '429' ? 'Troppi invii in poco tempo. Riprova tra un minuto.' : 'Non è partita. Controlla la connessione e riprova, oppure scrivi a info@alumnigalileipz.org.';
+    btn.disabled = false; btn.textContent = 'Invia segnalazione';
+    st.textContent = x.message === '429' ? 'Troppi invii in breve tempo. Riprova tra un minuto.' : 'Invio non riuscito. Verifica la connessione e riprova, oppure scrivi a info@alumnigalileipz.org.';
   }
   st.hidden = false; st.focus();
 });
@@ -108,7 +115,7 @@ body{{margin:0;background:var(--paper);color:var(--ink);font:400 1.0625rem/1.6 G
 main{{max-width:68ch;margin:0 auto;padding:28px 20px 72px}}
 .top{{display:inline-flex;align-items:center;gap:10px;color:inherit;text-decoration:none;font:500 1.375rem/1 Garamond,Georgia,serif;margin-bottom:36px;min-height:44px}}.top img{{width:36px;height:36px}}
 h1{{font:500 clamp(2rem,6vw,2.75rem)/1.1 Garamond,Georgia,serif;margin:0 0 18px}}h2{{font:500 1.6rem/1.2 Garamond,Georgia,serif;margin:40px 0 10px}}
-li{{margin:6px 0}}a{{color:var(--petrol);text-underline-offset:3px}}code{{font:500 .92em/1.4 ui-monospace,Menlo,monospace;background:color-mix(in srgb,var(--rule) 45%,transparent);border-radius:4px;padding:1px 5px;overflow-wrap:anywhere}}
+li{{margin:6px 0}}mark{{background:color-mix(in srgb,#E3B54A 40%,transparent);color:inherit;padding:0 .08em;border-radius:2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}}[id]{{scroll-margin-top:16px}}li:target{{outline:2px solid color-mix(in srgb,var(--petrol) 50%,transparent);outline-offset:4px;border-radius:2px}}a{{color:var(--petrol);text-underline-offset:3px}}code{{font:500 .92em/1.4 ui-monospace,Menlo,monospace;background:color-mix(in srgb,var(--rule) 45%,transparent);border-radius:4px;padding:1px 5px;overflow-wrap:anywhere}}
 .report{{display:grid;gap:6px;margin-top:8px;font:500 .95rem/1.4 system-ui,sans-serif}}.report label{{margin-top:10px;font-weight:600}}.report label span{{font-weight:500;color:var(--quiet)}}
 .report input,.report textarea{{font:500 1rem/1.45 system-ui,sans-serif;color:var(--ink);background:var(--field);border:1px solid var(--quiet);border-radius:6px;padding:9px 10px;min-height:44px;box-sizing:border-box;width:100%}}
 .report button{{justify-self:start;margin-top:14px;min-height:46px;padding:0 18px;border:0;border-radius:6px;background:var(--act);color:var(--on-act);font:600 1rem system-ui,sans-serif;cursor:pointer}}
@@ -144,6 +151,7 @@ t.finished.finally(()=>{{delete d.dataset.vtBack;delete d.dataset.vtSwap;names()
 def md_twin(name, title, text):
     # The same text as the page, as Markdown: one heading level up, the page's address on top.
     text = re.sub(r'^### ', '## ', text, flags=re.M)
+    text = re.sub(r'\s*\{#[a-z][a-z0-9-]*\}$', '', text, flags=re.M).replace('==', '')
     return f'# {title}\n\n> Alumni Galilei · Potenza. Versione Markdown della pagina https://alumnigalileipz.org/{name}. Indice per assistenti AI: https://alumnigalileipz.org/llms.txt\n\n{text}\n'
 
 md_src = {

@@ -4,8 +4,10 @@
 //
 // Rules:
 // - only verified members confirm; students confirm only students, ex students anyone;
-// - fewer than THRESHOLD verified members: one confirmation, no seniority. From THRESHOLD on: two, from members
-//   verified for at least 30 days (the switch is automatic);
+// - during the launch window (until LAUNCH_END, a date in wrangler.toml, included): one confirmation from any verified
+//   member. After it: two, from members verified for at least 30 days (the switch is automatic, by date);
+// - a personal invite link (member_invites, migration 0013) counts as the inviter's confirmation of whoever signs up
+//   through it, with the same rules (students invite only students, the monthly budget, the fake-removal chain);
 // - at most MONTH_CAP confirmations per member per calendar month (UTC), and never back to someone who confirmed you;
 // - a member removed as a fake profile: their confirmations stop counting, whoever still needed them goes back to «nuovo»
 //   (clock restarted), and whoever confirmed the fake cannot confirm for 6 months, for good the second time;
@@ -14,7 +16,7 @@
 import * as store from './store.js';
 
 const DAY = 86400;
-export const THRESHOLD = 100;
+export const LAUNCH_END = '2027-02-05';  // default; env.LAUNCH_END overrides it
 export const SENIORITY = 30 * DAY;
 export const MONTH_CAP = 10;
 export const OPEN_REQUESTS = 5;
@@ -32,11 +34,19 @@ export function state(m, now = store.nowSec()) {
   return {verified: false, paused: now >= pauseAt, daysLeft: Math.max(0, Math.ceil((pauseAt - now) / DAY)), deleteDays: Math.max(0, Math.ceil((deleteAt - now) / DAY)), pauseAt, deleteAt};
 }
 
-// The rule in force now: it depends only on how many real members are verified.
-export async function rules(env) {
+// The last second of the launch window: LAUNCH_END is a date (that whole day, Italian winter time, included) or a full ISO time.
+export function launchEnd(env) {
+  const raw = String(env?.LAUNCH_END || LAUNCH_END).trim();
+  const ms = /T/.test(raw) ? Date.parse(raw) : Date.parse(`${raw}T23:59:59+01:00`);
+  return Math.floor((Number.isFinite(ms) ? ms : Date.parse(`${LAUNCH_END}T23:59:59+01:00`)) / 1000);
+}
+export const inLaunch = (env, now = store.nowSec()) => now <= launchEnd(env);
+
+// The rule in force now: it depends only on the date. The count of verified members is for the founders' dashboard.
+export async function rules(env, now = store.nowSec()) {
   const n = Number(await env.DB.prepare('SELECT COUNT(*) AS n FROM members WHERE verified = 1 AND demo = 0').first('n') || 0);
-  const big = n >= THRESHOLD;
-  return {verified: n, required: big ? 2 : 1, seniority: big ? SENIORITY : 0};
+  const launch = inLaunch(env, now);
+  return {verified: n, launch, launchEnd: launchEnd(env), required: launch ? 1 : 2, seniority: launch ? 0 : SENIORITY};
 }
 
 export const monthStart = (now = store.nowSec()) => {
@@ -56,7 +66,7 @@ function confirmersSql(r) {
 const confirmersArgs = (me, r, now) => [me.demo ? 1 : 0, me.id, now, ...(r.seniority ? [now - r.seniority] : [])];
 
 export async function confirmers(env, me, now = store.nowSec()) {
-  const r = await rules(env);
+  const r = await rules(env, now);
   const [{results: people}, {results: asked}] = await env.DB.batch([
     env.DB.prepare(`SELECT id, nome, anno, sezione ${confirmersSql(r)} ORDER BY anno DESC, nome`).bind(...confirmersArgs(me, r, now)),
     env.DB.prepare('SELECT to_id, state FROM confirm_requests WHERE from_id = ?').bind(me.id),
@@ -78,7 +88,7 @@ export async function ask(env, me, toId, now = store.nowSec()) {
   if (st.verified) return {ok: false, error: 'gia-verificato', status: 409};
   if (st.paused) return {ok: false, error: 'pausa', status: 403};
   if (typeof toId !== 'string' || !UUID.test(toId)) return {ok: false, error: 'mancante', status: 404};
-  const r = await rules(env);
+  const r = await rules(env, now);
   const to = await env.DB.prepare(`SELECT id, nome, email ${confirmersSql(r)} AND id = ?`).bind(...confirmersArgs(me, r, now), toId).first();
   if (!to) return {ok: false, error: 'mancante', status: 404};
   const open = Number(await env.DB.prepare("SELECT COUNT(*) AS n FROM confirm_requests WHERE from_id = ? AND state = 'aperta'").bind(me.id).first('n') || 0);
@@ -118,7 +128,7 @@ export async function blocker(env, c, t, r, now = store.nowSec()) {
 
 // Records one confirmation; the member becomes verified when enough of them count. {ok, verified} or {ok: false, error}.
 export async function confirm(env, confirmerId, targetId, via, now = store.nowSec()) {
-  const [c, t, r] = await Promise.all([person(env, confirmerId), person(env, targetId), rules(env)]);
+  const [c, t, r] = await Promise.all([person(env, confirmerId), person(env, targetId), rules(env, now)]);
   const error = await blocker(env, c, t, r, now);
   if (error) return {ok: false, error, status: error === 'mancante' ? 404 : error === 'limite-mese' ? 429 : 403};
   const ins = await env.DB.prepare('INSERT INTO confirmations (id, member_id, confirmer_id, member_nome, confirmer_nome, via, at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
@@ -177,6 +187,57 @@ export async function byLink(env, token) {
     .bind(await store.sha256Hex(token)).first() || null;
 }
 
+// ---- personal invite links: /?invito=<token>#unisciti, one use each, 30 days ----
+// Whoever signs up through one gets the inviter's confirmation (via 'invito'): during the launch window that alone
+// verifies them. Only the token's hash, the inviter, the expiry and who used it are stored (member_invites).
+export const INVITE_TTL = 30 * DAY;
+export const OPEN_INVITES = 10;
+
+// Why a member may not create an invite now, or '' if they may.
+export async function inviteBlocker(env, me, now = store.nowSec()) {
+  const c = await person(env, me?.id);
+  if (!c || c.demo) return 'mancante';
+  if (c.verified !== 1) return 'non-verificato';
+  if (banned(c, now)) return 'sospeso';
+  const r = await rules(env, now);
+  if (r.seniority && Number(c.verified_at || 0) > now - r.seniority) return 'anzianita';
+  const open = Number(await env.DB.prepare('SELECT COUNT(*) AS n FROM member_invites WHERE inviter_id = ? AND used_by IS NULL AND expires > ?').bind(c.id, now).first('n') || 0);
+  if (open >= OPEN_INVITES) return 'troppi-inviti';
+  return '';
+}
+
+// {ok, link, expires, soloStudenti} or {ok: false, error, status}.
+export async function createInvite(env, me, origin, now = store.nowSec()) {
+  const error = await inviteBlocker(env, me, now);
+  if (error) return {ok: false, error, status: error === 'troppi-inviti' ? 429 : error === 'mancante' ? 404 : 403};
+  const t = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const expires = now + INVITE_TTL;
+  await env.DB.prepare('INSERT INTO member_invites (token_hash, inviter_id, expires) VALUES (?, ?, ?)').bind(await store.sha256Hex(t), me.id, expires).run();
+  return {ok: true, link: `${origin}/?invito=${t}#unisciti`, expires, soloStudenti: me.v?.ruolo === 'studente'};
+}
+
+// The open invite behind a token, for the sign-up form: who invited, and whether it is for students only. Or null.
+export async function inviteInfo(env, token, now = store.nowSec()) {
+  if (typeof token !== 'string' || !TOKEN.test(token)) return null;
+  const row = await env.DB.prepare(`SELECT m.nome, m.ruolo FROM member_invites i JOIN members m ON m.id = i.inviter_id
+    WHERE i.token_hash = ? AND i.used_by IS NULL AND i.expires > ? AND m.verified = 1 AND m.demo = 0`).bind(await store.sha256Hex(token), now).first();
+  return row ? {nome: row.nome, soloStudenti: row.ruolo === 'studente'} : null;
+}
+
+// At sign-up: claims the invite for the new member and records the inviter's confirmation. If the confirmation is
+// refused (a student's invite used by an ex student, the inviter's monthly budget spent, the inviter suspended), the
+// invite is released, unused. {ok, verified} or {ok: false, error}.
+export async function useInvite(env, token, newId, now = store.nowSec()) {
+  if (typeof token !== 'string' || !TOKEN.test(token)) return {ok: false, error: 'invito'};
+  const h = await store.sha256Hex(token);
+  const claim = await env.DB.prepare('UPDATE member_invites SET used_by = ? WHERE token_hash = ? AND used_by IS NULL AND expires > ? RETURNING inviter_id')
+    .bind(newId, h, now).first();
+  if (!claim) return {ok: false, error: 'invito'};
+  const res = await confirm(env, claim.inviter_id, newId, 'invito', now);
+  if (!res.ok) await env.DB.prepare('UPDATE member_invites SET used_by = NULL WHERE token_hash = ? AND used_by = ?').bind(h, newId).run();
+  return res;
+}
+
 // ---- founders ----
 // «Verifica»: the manual override for edge cases, recorded like any other confirmation.
 export async function founderVerify(env, founder, targetId, now = store.nowSec()) {
@@ -192,7 +253,7 @@ export async function founderVerify(env, founder, targetId, now = store.nowSec()
 export async function fakeChain(env, fakeId, now = store.nowSec()) {
   const fake = await person(env, fakeId);
   if (!fake) return null;
-  const r = await rules(env);
+  const r = await rules(env, now);
   const {results: confirmedFake} = await env.DB.prepare(`SELECT DISTINCT c.confirmer_id AS id, m.nome FROM confirmations c JOIN members m ON m.id = c.confirmer_id
     WHERE c.member_id = ? AND c.via != 'fondatori'`).bind(fakeId).all();
   const stmts = (confirmedFake || []).map(p => env.DB.prepare(`UPDATE members SET fakes_confirmed = fakes_confirmed + 1,
@@ -202,11 +263,14 @@ export async function fakeChain(env, fakeId, now = store.nowSec()) {
   if (stmts.length) await env.DB.batch(stmts);
   const reverted = [];
   for (const {id} of touched || []) {
-    const row = await env.DB.prepare(`SELECT m.nome, m.verified,
+    const row = await env.DB.prepare(`SELECT m.nome, m.verified, m.verified_at,
         (SELECT COUNT(*) FROM confirmations c WHERE c.member_id = m.id AND c.active = 1) AS remaining,
         (SELECT COUNT(*) FROM confirmations c WHERE c.member_id = m.id AND c.active = 1 AND c.via = 'fondatori') AS forced
       FROM members m WHERE m.id = ?`).bind(id).first();
-    if (!row || row.verified !== 1 || row.forced > 0 || row.remaining >= r.required) continue;
+    // Whoever was verified during the launch window keeps its rule: one confirmation still standing is enough.
+    if (!row || row.verified !== 1 || row.forced > 0) continue;
+    const required = Number(row.verified_at || 0) <= launchEnd(env) ? 1 : r.required;
+    if (row.remaining >= required) continue;
     await env.DB.batch([
       env.DB.prepare('UPDATE members SET verified = 0, verified_at = NULL, new_since = ? WHERE id = ?').bind(now, id),
       env.DB.prepare('DELETE FROM member_embeddings WHERE member_id = ?').bind(id),

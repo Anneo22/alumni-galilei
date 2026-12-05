@@ -851,7 +851,7 @@ export async function setAiSearch(env, memberId, on) {
 
 // ---- Scheduled expired-row cleanup ----
 // ---- Member reports («Segnala» on a directory card, migration 0010) ----
-export const REPORT_REASONS = Object.freeze({falso: 'Non è del Galilei / profilo falso', comportamento: 'Comportamento scorretto'});
+export const REPORT_REASONS = Object.freeze({falso: 'Non ha frequentato il Galilei o profilo falso', comportamento: 'Comportamento scorretto'});
 export const REPORT_NOTE_MAX = 300, REPORTS_PER_DAY = 5, REPORT_KEEP = 365 * DAY;
 
 // The member a reporter may report: someone else whose card the reporter can see, in the reporter's own world (demo or real).
@@ -913,6 +913,7 @@ export async function purgeExpired(env, nowMs = Date.now()) {
     env.DB.prepare('DELETE FROM mail_tokens WHERE expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM reports WHERE expires IS NOT NULL AND expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM confirmations WHERE expires IS NOT NULL AND expires <= ?').bind(now),
+    env.DB.prepare('DELETE FROM member_invites WHERE expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM mail_counts WHERE day < ?').bind(mailMonthStart),
     env.DB.prepare('DELETE FROM telegram WHERE joined_at IS NULL AND issued_at IS NOT NULL AND issued_at <= ?').bind(tgCutoff),
     env.DB.prepare(

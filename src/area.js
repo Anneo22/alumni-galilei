@@ -21,7 +21,7 @@ import * as store from './store.js';
 const DAY = 24 * 3600, INVITE_TTL = 30 * DAY, SESSION_TTL = 30 * DAY, CHALLENGE_TTL = 300, REAUTH_MS = 5 * 60 * 1000;
 const MAX_CONTACTS = 7;
 const MAX_CONTACT_LABEL = 24, MAX_CONTACT_VALUE = 200;
-const CONTACT_TYPES = {email: 'Email', tel: 'Telefono', tg: 'Username Telegram', li: 'LinkedIn', custom: 'Altro recapito'};
+const CONTACT_TYPES = {email: 'Email', li: 'LinkedIn', tg: 'Username Telegram', tel: 'Telefono', custom: 'Altro recapito'};
 // Concrete things you could ask a former classmate. City names belong in the city field.
 const HELP_GROUPS = {
   'Studio': ['Scelta dell’università', 'Test di Medicina', 'TOLC', 'Metodo di studio', 'Cambiare corso', 'Magistrale',
@@ -174,8 +174,9 @@ export const isVerified = m => Boolean(m) && m.verificato !== false;
 export const isStudent = m => m?.v?.ruolo === 'studente';
 // May keep a card: adult ex students (a «nuovo» one fills it in, hidden until verified).
 export const hasCard = m => isAdult(m) && !isStudent(m);
-// The AI assistants' connector: verified adult ex students only.
-export const canUseAssistant = m => hasCard(m) && isVerified(m);
+// The AI assistants' connector: verified adults (ex students and students 18+; Claude's terms require 18+, ChatGPT asks
+// for parental consent under 18, so 14–17 stay out).
+export const canUseAssistant = m => isAdult(m) && isVerified(m);
 
 // Validates and normalizes phone numbers to E.164, keeping the leading zero of Italian landlines (+39 0...).
 export function normalizePhone(raw, defaultDial = '+39') {
@@ -327,7 +328,12 @@ export function memberContacts(m) {
   return out.slice(0, MAX_CONTACTS);
 }
 
-const DEFAULT_CONTACT_TYPES = ['email', 'tel', 'tg', 'li'];
+// On the card and in Profilo: email, LinkedIn, Telegram, any other, then the phone, last.
+const CONTACT_RANK = {email: 0, li: 1, tg: 2, custom: 3, tel: 4};
+export const sortContacts = list => list.map((c, i) => [c, i]).sort(([a, i], [b, j]) => (CONTACT_RANK[a.t] ?? 3) - (CONTACT_RANK[b.t] ?? 3) || i - j).map(([c]) => c);
+// A new phone number never shows on the card until the member ticks «Mostra il numero sulla scheda».
+export const contactVisibleByDefault = t => t !== 'tel';
+const DEFAULT_CONTACT_TYPES = ['email', 'li', 'tg', 'tel'];
 export function initialContactRows(m) {
   const saved = memberContacts(m);
   let vacancies = MAX_CONTACTS - saved.length;
@@ -336,17 +342,17 @@ export function initialContactRows(m) {
     const matches = saved.filter(c => c.t === t);
     if (matches.length) rows.push(...matches);
     else if (vacancies > 0) {
-      rows.push({t, v: '', vis: true});
+      rows.push({t, v: '', vis: contactVisibleByDefault(t)});
       vacancies--;
     }
   }
-  return [...rows, ...saved.filter(c => !DEFAULT_CONTACT_TYPES.includes(c.t))];
+  return sortContacts([...rows, ...saved.filter(c => !DEFAULT_CONTACT_TYPES.includes(c.t))]);
 }
 
 export function card(m) {  // what other verified members may see; nothing for students or the unverified, nothing unless chosen
   if (!hasCard(m) || !isVerified(m) || !m.visibile) return null;
   const isSt = m.v.ruolo === 'studente';
-  const cts = memberContacts(m).filter(x => x.vis).map(({t, l, v}) => ({t, ...(l ? {l} : {}), v}));
+  const cts = sortContacts(memberContacts(m).filter(x => x.vis)).map(({t, l, v}) => ({t, ...(l ? {l} : {}), v}));
   const help = store.resolveMemberHelp(m.v);
   return {
     n: String(m.v.nome || '').slice(0, 120),
@@ -593,6 +599,33 @@ t.finished.finally(()=>{delete d.dataset.vtBack;delete d.dataset.vtSwap;names().
 
 const LIGHT = `--p:#F6F3EC;--c:#FFFDF9;--i:#17222A;--q:#56616A;--r:#DCD6CA;--a:#1C5D78;--o:#FFFDF9;--g:#C08A14;--d:#B42318;--d-bg:#B42318;--d-fg:#FFFDF9;--chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%2356616A' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")`;
 const DARK = `color-scheme:dark;--p:#11191E;--c:#18232A;--i:#E8E4DC;--q:#A2ABB0;--r:#26333A;--a:#E3B54A;--o:#11191E;--g:#E3B54A;--d:#F87171;--d-bg:#B91C1C;--d-fg:#FFFDF9;--chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23A2ABB0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")`;
+// ---- «i» info tips: why a field is asked, one sentence and a link to the privacy page ----
+// A button with aria-describedby on the tip. Desktop: hover or focus shows it; touch: a tap toggles it; Esc closes it.
+// The homepage carries the same CSS and script (public/index.html, kept equal by a test).
+export const TIP_CSS = `.tip{position:relative;display:inline-flex;vertical-align:middle;margin:-8px 0 -8px 2px}.tip-btn{display:inline-grid;place-items:center;width:32px;height:32px;min-height:32px;padding:0;border:0;border-radius:50%;background:none;color:var(--q,var(--quiet));cursor:pointer;-webkit-tap-highlight-color:transparent}.tip-btn span{display:grid;place-items:center;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;font:italic 700 12px/1 Georgia,serif}.tip-btn[aria-expanded=true]{color:var(--a,var(--act))}.tip-btn:focus-visible{outline:2px solid var(--a,var(--act));outline-offset:1px}@media (hover:hover) and (pointer:fine){.tip-btn:hover{color:var(--a,var(--act))}}.tip-pop{position:absolute;z-index:30;top:calc(100% + 4px);left:50%;width:max-content;max-width:min(300px,calc(100vw - 32px));transform:translateX(calc(-50% + var(--dx,0px)));padding:10px 12px;border:1px solid var(--r,var(--rule));border-radius:8px;background:var(--c,var(--surface));color:var(--i,var(--ink));box-shadow:0 6px 20px rgb(0 0 0/.14);font:500 .875rem/1.45 Commissioner,system-ui,sans-serif;text-align:left;white-space:normal;text-transform:none;letter-spacing:normal}.tip-pop[hidden]{display:none}.tip-pop a{display:inline-block;margin-top:4px;color:var(--a,var(--act));font-weight:600}`;
+export const TIP_JS = `function agTips(root){const hov=matchMedia('(hover:hover) and (pointer:fine)'),all=()=>document.querySelectorAll('.tip');
+(root||document).querySelectorAll('.tip').forEach(t=>{if(t.dataset.tipOn)return;t.dataset.tipOn='1';const b=t.querySelector('.tip-btn'),p=t.querySelector('.tip-pop');let pinned=false,quiet=false;
+const place=()=>{p.style.setProperty('--dx','0px');const r=p.getBoundingClientRect(),m=8;p.style.setProperty('--dx',(r.left<m?m-r.left:r.right>innerWidth-m?innerWidth-m-r.right:0)+'px')};
+const show=()=>{if(!p.hidden)return;all().forEach(o=>{if(o!==t&&o.agTipHide)o.agTipHide()});p.hidden=false;b.setAttribute('aria-expanded','true');place()};
+const hide=()=>{pinned=false;p.hidden=true;b.setAttribute('aria-expanded','false')};t.agTipHide=hide;
+b.addEventListener('click',e=>{e.preventDefault();if(p.hidden){show();pinned=true}else if(!pinned)pinned=true;else hide()});
+t.addEventListener('focusin',()=>{if(!quiet)show()});
+t.addEventListener('focusout',e=>{const to=e.relatedTarget;if(to?!t.contains(to):!pinned)hide()});
+t.addEventListener('mouseenter',()=>{if(hov.matches)show()});
+t.addEventListener('mouseleave',()=>{if(hov.matches&&!pinned&&!t.contains(document.activeElement))hide()});
+t.addEventListener('keydown',e=>{if(e.key==='Escape'&&!p.hidden){e.preventDefault();e.stopPropagation();hide();quiet=true;b.focus();quiet=false}})});
+if(!window.agTipsOn){window.agTipsOn=1;document.addEventListener('click',e=>{all().forEach(t=>{if(!t.contains(e.target)&&t.agTipHide)t.agTipHide()})})}}`;
+export const tipHtml = (id, label, text, anchor) => `<span class="tip"><button type="button" class="tip-btn" aria-label="${esc(label)}" aria-describedby="${id}" aria-expanded="false"><span aria-hidden="true">i</span></button><span class="tip-pop" id="${id}" role="tooltip" hidden>${esc(text)} <a href="/privacy#${anchor}">Perché lo chiediamo</a></span></span>`;
+// Profilo: one tip per contact row (by type) and one for «Mostra la mia scheda anche agli studenti».
+export const CONTACT_TIPS = {
+  email: 'L’indirizzo email consente agli iscritti che visualizzano la scheda di contattarti; compare solo se reso visibile.',
+  li: 'Il profilo LinkedIn consente agli iscritti che visualizzano la scheda di conoscere il tuo percorso; compare solo se reso visibile.',
+  tg: 'Lo username Telegram consente il contatto diretto senza condividere il numero di telefono; compare solo se reso visibile.',
+  tel: 'Il numero di telefono resta nascosto finché non viene attivata l’opzione «Mostra il numero sulla scheda».',
+  custom: 'Eventuali altri recapiti (sito personale o profilo social) compaiono sulla scheda solo se resi visibili.',
+};
+export const STUDENTS_TIP = 'Attivando questa opzione, la scheda e i recapiti resi visibili diventano accessibili anche agli studenti verificati dai 14 anni.';
+
 const CSS = `@font-face{font-family:Source;src:url(/fonts/sourceserif4.woff2) format('woff2');font-weight:200 900;font-display:swap}@font-face{font-family:Source;src:url(/fonts/sourceserif4-italic.woff2) format('woff2');font-weight:200 900;font-style:italic;font-display:swap}@font-face{font-family:Commissioner;src:url(/fonts/commissioner.woff2) format('woff2');font-weight:100 900;font-display:swap}
 @font-face{font-family:Garamond;src:url(/fonts/wm-ebg.woff2) format('woff2');font-weight:500;font-display:swap}@font-face{font-family:Garamond;src:url(/fonts/wm-ebgi.woff2) format('woff2');font-weight:500;font-style:italic;font-display:swap}
 :root{color-scheme:light;${LIGHT};--gutter:clamp(20px,5vw,80px)}:root[data-theme=dark]{${DARK}}@media(prefers-color-scheme:dark){:root:not([data-theme]){${DARK}}}
@@ -707,6 +740,8 @@ input::placeholder,textarea::placeholder{color:var(--q);opacity:1}
 .ct-bot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .ct-vis{display:inline-flex;align-items:center;gap:8px;min-height:36px;margin:0;font:500 .875rem Commissioner,system-ui,sans-serif;color:var(--i);cursor:pointer}
 .ct-vis input{width:17px;height:17px;min-height:17px;margin:0;accent-color:var(--a)}
+${TIP_CSS}
+.ct-vis-wrap{display:inline-flex;align-items:center;gap:2px}.scheda-chi{margin:6px 0 0;font:560 .9375rem/1.45 Commissioner,system-ui,sans-serif;color:var(--i)}
 .dial-btn{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 9px;border:1px solid var(--q);border-radius:6px;background:var(--c);color:var(--i);font:600 .875rem/1 Commissioner,system-ui,sans-serif;white-space:nowrap;cursor:pointer;flex:none}
 @media (hover:hover) and (pointer:fine){.dial-btn:hover{border-color:var(--a)}}
 .dial-pop{position:absolute;left:0;top:calc(100% + 4px);width:min(280px,calc(100vw - 56px));background:var(--c);border:1px solid var(--r);border-radius:8px;padding:8px;box-shadow:0 12px 30px rgba(17,25,30,.18);z-index:25}
@@ -862,7 +897,7 @@ let hits=[],sel=0;
 const render=()=>{const words=wordsOf(inp.value);
 hits=!words.length?[]:index.map(r=>{let score=0;for(const w of words){if(r.primary.some(x=>x.startsWith(w)))score+=3;else if(r.tokens.some(x=>x.startsWith(w)))score+=1;else return null}return{r,score}}).filter(Boolean).sort((a,b)=>b.score-a.score).map(x=>x.r);
 out.replaceChildren();sel=0;inp.setAttribute('aria-expanded',String(Boolean(hits.length)));
-if(!hits.length){inp.removeAttribute('aria-activedescendant');const p=document.createElement('p');p.className='hint';p.textContent=words.length?'Niente per «'+inp.value.trim()+'».':${jsJson(adult ? 'Prova un nome, «password», «recapiti» o «Telegram».' : 'Prova «password», «sessioni» o «WhatsApp».')};out.append(p);note.textContent=words.length?'Nessun risultato.':'';return}
+if(!hits.length){inp.removeAttribute('aria-activedescendant');const p=document.createElement('p');p.className='hint';p.textContent=words.length?'Nessun risultato per «'+inp.value.trim()+'».':${jsJson(adult ? 'Prova un nome, «password», «recapiti» o «Telegram».' : 'Prova «password», «sessioni» o «WhatsApp».')};out.append(p);note.textContent=words.length?'Nessun risultato.':'';return}
 note.textContent=hits.length===1?'Un risultato.':hits.length+' risultati.';
 hits.forEach((hit,i)=>{const b=document.createElement('button');b.type='button';b.className='result';b.id='r'+i;b.dataset.i=i;b.setAttribute('role','option');b.setAttribute('aria-selected',String(i===0));
 const tt=document.createElement('span');tt.className='t';highlights(tt,hit.t,words);
@@ -886,41 +921,44 @@ function areaSearchItems(me, env, cards = []) {
   const items = [];
   if (!verified) {
     items.push(
-      {t: 'Mi conosci?', d: 'Area · Chiedi a un iscritto verificato di confermare che vi conoscete.', q: 'mi conosci conferma conferme verifica iscritti nuovo', h: '/area#mi-conosci'},
-      {t: 'Il tuo link personale', d: 'Area · Il link da mandare a chi ti conosce ed è già iscritto.', q: 'link personale conferma manda condividi whatsapp', h: '/area#link-personale'},
+      {t: 'Mi conosci?', d: 'Area · Richiedi la conferma di appartenenza a un iscritto verificato.', q: 'mi conosci conferma conferme verifica iscritti nuovo', h: '/area#mi-conosci'},
+      {t: 'Il tuo link personale', d: 'Area · Il link personale da inviare a un iscritto verificato che ti conosce.', q: 'link personale conferma manda condividi whatsapp', h: '/area#link-personale'},
     );
   } else if (card) {
     items.push({t: 'Directory iscritti', d: 'Area · Schede degli ex studenti, filtri per anno, sezione, città e università.', q: 'area rete directory schede iscritti alumni ex studenti filtri cerca anno diploma sezione citta universita', h: '/area#directory'});
   } else {
-    items.push({t: 'Schede per gli studenti', d: 'Area · Le schede degli ex studenti che le mostrano anche agli studenti.', q: 'schede ex studenti alumni aiuto contatti orientamento', h: '/area#directory'});
+    items.push({t: 'Schede per gli studenti', d: 'Area · Schede degli ex studenti rese visibili agli studenti.', q: 'schede ex studenti alumni aiuto contatti orientamento', h: '/area#directory'});
+  }
+  if (verified && !me.demo) {
+    items.push({t: 'Invita chi conosci', d: 'Area · Link d’invito personale: vale come prima conferma per chi si iscrive.', q: 'invita invito link amico compagno conferma iscrizione', h: '/area#invita'});
   }
   if (hasWa || hasTg) {
     items.push({
       t: 'Community',
-      d: adult ? 'Area · Community WhatsApp dai 14 anni e gruppo Telegram dai 18.' : 'Area · Community WhatsApp della rete, aperta a tutti gli iscritti dai 14 anni.',
+      d: adult ? 'Area · Community WhatsApp dai 14 anni e gruppo Telegram dai 18.' : 'Area · Community WhatsApp della rete, aperta agli iscritti verificati dai 14 anni.',
       q: adult ? 'community whatsapp telegram gruppo gruppi invito link chat' : 'community whatsapp gruppo gruppi chat regole',
       h: '/area#community',
     });
   }
   if (adult && verified) {
-    items.push({t: 'Collabora', d: 'Area · Candidati per il gruppo che guiderà l’associazione o proponi come dare una mano.', q: 'collabora gruppo associazione candidatura volontari aiuto contribuire direttivo', h: '/area#collabora'});
+    items.push({t: 'Collabora', d: 'Area · Candidatura per il gruppo di coordinamento o disponibilità a collaborare.', q: 'collabora gruppo associazione candidatura volontari aiuto contribuire direttivo', h: '/area#collabora'});
   }
   if (card) {
     items.push(
-      {t: 'La tua scheda', d: 'Profilo · Settore, città attuale, università, in cosa puoi dare una mano e visibilità.', q: 'profilo la tua scheda lavoro studi settore citta universita aiuto visibile mostra', h: '/area/profilo#scheda'},
-      {t: 'Recapiti', d: 'Profilo · Email, telefono, Telegram, LinkedIn e altri recapiti facoltativi.', q: 'recapiti contatti email telefono prefisso telegram linkedin github sito instagram mostra sulla scheda profilo', h: '/area/profilo#recapiti'},
+      {t: 'La tua scheda', d: 'Profilo · Attività o settore, città attuale, università, ambiti di supporto e visibilità.', q: 'profilo la tua scheda lavoro studi settore citta universita aiuto visibile mostra', h: '/area/profilo#scheda'},
+      {t: 'Recapiti', d: 'Profilo · Email, LinkedIn, Telegram, telefono e altri recapiti facoltativi.', q: 'recapiti contatti email telefono prefisso telegram linkedin github sito instagram mostra sulla scheda profilo', h: '/area/profilo#recapiti'},
     );
   } else {
-    items.push({t: 'Profilo', d: 'Profilo · I tuoi dati d’iscrizione.', q: 'profilo dati iscrizione studente', h: '/area/profilo#profilo'});
+    items.push({t: 'Profilo', d: 'Profilo · Dati di iscrizione.', q: 'profilo dati iscrizione studente', h: '/area/profilo#profilo'});
   }
-  if (verified) items.push({t: 'Per il tuo agente', d: 'Area · Usa Alumni Galilei da Claude, ChatGPT o un altro assistente AI: prompt e indirizzo MCP.', q: 'agente assistente ai intelligenza artificiale claude chatgpt mcp prompt connettore collega', h: '/area#agente'});
+  if (verified) items.push({t: 'Per il tuo agente', d: 'Area · Collegamento ad assistenti AI (Claude, ChatGPT, MCP): prompt e indirizzo del server.', q: 'agente assistente ai intelligenza artificiale claude chatgpt mcp prompt connettore collega', h: '/area#agente'});
   items.push(
-    {t: 'Password', d: 'Impostazioni · Aggiungi o aggiorna la password per accedere all’area riservata.', q: 'password accesso credenziali cambia imposta impostazioni', h: '/area/impostazioni#password'},
-    {t: 'Passkey e chiavi d’accesso', d: 'Impostazioni · Gestisci le chiavi d’accesso (passkey) registrate sull’account.', q: 'passkey chiave chiavi accesso impronta viso biometrico rimuovi impostazioni', h: '/area/impostazioni#passkey'},
-    {t: 'Sessioni attive', d: 'Impostazioni · Dispositivi connessi negli ultimi 30 giorni e chiusura delle altre sessioni.', q: 'sessioni attive dispositivi browser chiudi revoca sicurezza impostazioni', h: '/area/impostazioni#sessioni'},
+    {t: 'Password', d: 'Impostazioni · Aggiungi o modifica la password di accesso all’area riservata.', q: 'password accesso credenziali cambia imposta impostazioni', h: '/area/impostazioni#password'},
+    {t: 'Passkey', d: 'Impostazioni · Gestisci le passkey registrate sull’account.', q: 'passkey chiave chiavi accesso impronta viso biometrico rimuovi impostazioni', h: '/area/impostazioni#passkey'},
+    {t: 'Sessioni attive', d: 'Impostazioni · Dispositivi autenticati negli ultimi 30 giorni e chiusura delle altre sessioni.', q: 'sessioni attive dispositivi browser chiudi revoca sicurezza impostazioni', h: '/area/impostazioni#sessioni'},
   );
   if (!adult) {
-    items.push({t: 'Passaggio alla maggiore età', d: 'Impostazioni · A 18 anni chiedi l’accesso al gruppo Telegram.', q: 'maggiore eta maggiorenne 18 anni attivazione directory telegram impostazioni', h: '/area/impostazioni#maggiore-eta'});
+    items.push({t: 'Passaggio alla maggiore età', d: 'Impostazioni · Al compimento dei 18 anni richiedi l’abilitazione a Telegram e agli assistenti AI.', q: 'maggiore eta maggiorenne 18 anni attivazione directory telegram impostazioni', h: '/area/impostazioni#maggiore-eta'});
   }
   items.push(
     {t: 'Esci da questo dispositivo', d: 'Impostazioni · Chiudi solo la sessione su questo dispositivo.', q: 'esci logout disconnetti sessione dispositivo impostazioni', h: '/area/impostazioni#esci-sessione'},
@@ -967,7 +1005,7 @@ function accountNav(me, current = '') {
 // is there at once and one click confirms. A button inside a closed <details> loads it when that section opens.
 const GOOGLE_LOAD = `
 {const els=[...document.querySelectorAll('.gbtn')];let on=false;
-const load=()=>{if(on)return;on=true;const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onerror=()=>{on=false;s.remove();els.forEach(el=>{el.textContent='Google non risponde: ricarica la pagina o usa un altro modo.';el.classList.add('gfail')})};document.head.append(s)};
+const load=()=>{if(on)return;on=true;const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onerror=()=>{on=false;s.remove();els.forEach(el=>{el.textContent='Il servizio Google non risponde. Ricarica la pagina o scegli un altro metodo di accesso.';el.classList.add('gfail')})};document.head.append(s)};
 if(els.some(el=>!el.closest('details:not([open])')))load();else els.forEach(el=>{const d=el.closest('details');if(d)d.addEventListener('toggle',()=>{if(d.open)load()})})}
 `;
 
@@ -995,21 +1033,21 @@ export async function shell(title, body, {script = '', wide = false, door = fals
 <script>${bodyJs}</script>${agent ? '<script src="/agente.js" defer></script>' : ''}</body></html>`, {status, headers: h});
 }
 const rateOk = async (r, lim) => !lim || (await lim.limit({key: r.headers.get('CF-Connecting-IP') || 'local'})).success;
-const tooMany = (opts = {}) => shell('Troppi tentativi', {main: '<h1>Troppi tentativi</h1><p>Hai fatto troppe richieste: riprova tra un minuto.</p>'}, {door: true, status: 429, ...opts});
-const NOKEY = 'Questo browser non sa creare chiavi d’accesso. Aggiorna il telefono o il browser, oppure usa un altro dispositivo.';
+const tooMany = (opts = {}) => shell('Troppi tentativi', {main: '<h1>Troppi tentativi</h1><p>Sono state effettuate troppe richieste: riprova tra un minuto.</p>'}, {door: true, status: 429, ...opts});
+const NOKEY = 'Questo browser non supporta la creazione di passkey. Aggiorna il browser o il dispositivo, oppure utilizza un altro metodo di accesso.';
 
 function activatePage(name, t) {
-  return shell('Attiva l’accesso', {main: `<h1>Ciao ${esc(first(name))}</h1><div class="box"><p>Scegli come entrerai nell’area riservata. La chiave d’accesso usa l’impronta, il viso o il codice del telefono: niente da ricordare.</p><button class="b" id="go">Crea la chiave d’accesso</button><p class="st" id="st" role="status"></p>
-<form id="pw" style="margin-top:22px;border-top:1px solid var(--r);padding-top:6px"><label for="p1">Oppure scegli una password (almeno 10 caratteri)</label><input id="p1" type="password" autocomplete="new-password" minlength="10" required><label for="p2">Ripetila</label><input id="p2" type="password" autocomplete="new-password" minlength="10" required><button class="b ghost" style="margin-top:14px">Usa la password</button><p class="st" id="st2" role="status"></p></form></div>`},
+  return shell('Attiva l’accesso', {main: `<h1>Attiva l’accesso</h1><div class="box"><p style="color:var(--i)"><strong>${esc(name)}</strong></p><p>Seleziona il metodo di accesso all’area riservata. La passkey (chiave di accesso) utilizza l’impronta, il riconoscimento del volto o il codice del dispositivo.</p><button class="b" id="go">Crea la passkey</button><p class="st" id="st" role="status"></p>
+<form id="pw" style="margin-top:22px;border-top:1px solid var(--r);padding-top:6px"><label for="p1">Oppure imposta una password (almeno 10 caratteri)</label><input id="p1" type="password" autocomplete="new-password" minlength="10" required><label for="p2">Ripeti la password</label><input id="p2" type="password" autocomplete="new-password" minlength="10" required><button class="b ghost" style="margin-top:14px">Imposta la password</button><p class="st" id="st2" role="status"></p></form></div>`},
     {script: `const t=${jsJson(t)},st=document.getElementById('st'),go=document.getElementById('go');
 go.onclick=async()=>{st.textContent='';if(!window.PublicKeyCredential){st.textContent=${jsJson(NOKEY)};return}go.setAttribute('aria-busy','true');
 try{const o=await post('/api/chiave/inizio',{t});const cred=await navigator.credentials.create({publicKey:{challenge:unb64u(o.c),rp:{id:location.hostname,name:'Alumni Galilei'},user:{id:unb64u(o.uid),name:o.name,displayName:o.name},pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{residentKey:'required',userVerification:'preferred'},attestation:'none',timeout:120000}});
 const r=cred.response;if(!r.getPublicKey){st.textContent=${jsJson(NOKEY)};return}
 await post('/api/chiave/fine',{t,c:o.c,id:b64u(cred.rawId),cd:b64u(r.clientDataJSON),spki:b64u(r.getPublicKey()),alg:r.getPublicKeyAlgorithm()});location.href='/area'}
-catch(e){st.textContent=e.message==='scaduto'?'Questo link è scaduto o è già stato usato. Scrivici e te ne mandiamo un altro.':'Non è andata. Riprova, oppure scegli una password qui sotto.'}go.removeAttribute('aria-busy')};
+catch(e){st.textContent=e.message==='scaduto'?'Questo link è scaduto o è già stato utilizzato. Scrivi a info@alumnigalileipz.org per richiederne uno nuovo.':'Operazione non riuscita. Riprova oppure imposta una password qui sotto.'}go.removeAttribute('aria-busy')};
 document.getElementById('pw').onsubmit=async e=>{e.preventDefault();const s2=document.getElementById('st2'),a=document.getElementById('p1').value,b=document.getElementById('p2').value;
-if(a.length<10){s2.textContent='Almeno 10 caratteri.';return}if(a!==b){s2.textContent='Le due password non coincidono.';return}
-try{await post('/api/chiave/password',{t,pw:a});location.href='/area'}catch(x){s2.textContent=x.message==='scaduto'?'Questo link è scaduto o è già stato usato. Scrivici e te ne mandiamo un altro.':'Non è andata. Riprova.'}}`, door: true, referrer: 'no-referrer'});
+if(a.length<10){s2.textContent='La password deve contenere almeno 10 caratteri.';return}if(a!==b){s2.textContent='Le password inserite non coincidono.';return}
+try{await post('/api/chiave/password',{t,pw:a});location.href='/area'}catch(x){s2.textContent=x.message==='scaduto'?'Questo link è scaduto o è già stato utilizzato. Scrivi a info@alumnigalileipz.org per richiederne uno nuovo.':'Operazione non riuscita. Riprova.'}}`, door: true, referrer: 'no-referrer'});
 }
 
 export function founderConfirmPage({title, summary, extraForm = '', buttonLabel, needReauthNote = '', info, env, back = '<a href="/fondatori">Torna alla Dashboard fondatori</a>', status = 200, referrer = 'no-referrer'}) {
@@ -1020,7 +1058,7 @@ export function founderConfirmPage({title, summary, extraForm = '', buttonLabel,
   const hasPw = Boolean(me.pw);
   const reauthBlock = fresh
     ? '<p class="hint" style="margin-top:14px">Identità confermata di recente: puoi procedere.</p>'
-    : `<div class="reauth-box" style="margin-top:16px"><p style="margin:0;color:var(--i)"><strong>Conferma la tua identità</strong></p><p class="hint">${esc(needReauthNote || 'Questa azione richiede una conferma d’identità recente.')}</p>${hasPw ? '<label for="fc-pw">Password attuale</label><input id="fc-pw" name="currentPw" type="password" autocomplete="current-password">' : ''}${hasPasskey || hasGoogle ? `<div class="reauth-acts">${hasPasskey ? '<button type="button" class="b ghost sm" id="fc-ra-pk">Conferma con chiave d’accesso</button>' : ''}${hasGoogle ? '<div id="fc-ra-g" class="gbtn" style="margin-top:0"></div>' : ''}</div>` : ''}<p class="st" id="st-fc-ra" role="status"></p></div>`;
+    : `<div class="reauth-box" style="margin-top:16px"><p style="margin:0;color:var(--i)"><strong>Conferma la tua identità</strong></p><p class="hint">${esc(needReauthNote || 'Questa azione richiede una conferma d’identità recente.')}</p>${hasPw ? '<label for="fc-pw">Password attuale</label><input id="fc-pw" name="currentPw" type="password" autocomplete="current-password">' : ''}${hasPasskey || hasGoogle ? `<div class="reauth-acts">${hasPasskey ? '<button type="button" class="b ghost sm" id="fc-ra-pk">Conferma con la passkey</button>' : ''}${hasGoogle ? '<div id="fc-ra-g" class="gbtn" style="margin-top:0"></div>' : ''}</div>` : ''}<p class="st" id="st-fc-ra" role="status"></p></div>`;
   const script = fresh ? '' : `const stRa=document.getElementById('st-fc-ra'),pkBtn=document.getElementById('fc-ra-pk');
 if(pkBtn){pkBtn.onclick=async()=>{stRa.textContent='';if(!window.PublicKeyCredential){stRa.textContent=${jsJson(NOKEY)};return}pkBtn.setAttribute('aria-busy','true');
 try{const o=await post('/api/area/riautentica-sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
@@ -1033,26 +1071,26 @@ ${hasGoogle ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById(
 function loginPage(googleId, next = '/area') {
   const dest = safeNext(next);
   const google = googleId ? `<div id="gbtn" class="gbtn"></div><p class="hint google-note">Google può usare cookie tecnici propri per l’accesso. <a href="/cookie">Cookie</a></p><p class="st" id="st3" role="status"></p>` : '';
-  return shell('Accedi', {main: `<h1>Accedi</h1><div class="box"><button class="b wide" id="go">Accedi con la chiave d’accesso</button><p class="st" id="st" role="status"></p>${google}
+  return shell('Accedi', {main: `<h1>Accedi</h1><div class="box"><button class="b wide" id="go">Accedi con la passkey</button><p class="st" id="st" role="status"></p>${google}
 <p class="or"><span>oppure con email e password</span></p><form id="pw"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required><label for="pp">Password</label><input id="pp" type="password" autocomplete="current-password" required><button class="b ghost wide" style="margin-top:16px">Accedi con la password</button><p class="st" id="st2" role="status"></p></form></div>
-<details class="help"><summary>Password dimenticata o telefono nuovo?</summary><form id="aiuto"><p>Scrivi l’email con cui ti sei iscritto: la richiesta arriva a noi e ti mandiamo un nuovo link d’accesso.</p><label for="ae">Email</label><input id="ae" type="email" autocomplete="email" required><button class="b ghost" style="margin-top:14px">Chiedi un nuovo link</button><p class="st" id="st4" role="status"></p></form></details>`},
+<details class="help"><summary>Recupero dell’accesso</summary><form id="aiuto"><p>Inserisci l’indirizzo email di iscrizione: la richiesta viene inoltrata ai responsabili della rete per l’invio di un nuovo link di accesso.</p><label for="ae">Email</label><input id="ae" type="email" autocomplete="email" required><button class="b ghost" style="margin-top:14px">Richiedi un nuovo link</button><p class="st" id="st4" role="status"></p></form></details>`},
     {script: `const NEXT=${jsJson(dest)},st=document.getElementById('st'),go=document.getElementById('go');
 go.onclick=async()=>{st.textContent='';if(!window.PublicKeyCredential){st.textContent=${jsJson(NOKEY)};return}go.setAttribute('aria-busy','true');
 try{const o=await post('/api/chiave/sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
 await post('/api/chiave/entra',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature),uh:r.userHandle?b64u(r.userHandle):''});location.href=NEXT}
-catch(e){st.textContent='Accesso non riuscito. Se hai cambiato dispositivo, usa Google o la password, oppure chiedi un nuovo link qui sotto.'}go.removeAttribute('aria-busy')};
+catch(e){st.textContent='Accesso non riuscito. In caso di cambio dispositivo, utilizza Google o la password, oppure richiedi un nuovo link qui sotto.'}go.removeAttribute('aria-busy')};
 document.getElementById('pw').onsubmit=async e=>{e.preventDefault();const s2=document.getElementById('st2');
 try{await post('/api/chiave/entra-password',{email:document.getElementById('em').value.trim(),pw:document.getElementById('pp').value});location.href=NEXT}catch(x){s2.textContent=x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Email o password non corrette.'}};
 document.getElementById('aiuto').onsubmit=async e=>{e.preventDefault();const s4=document.getElementById('st4'),b=e.target.querySelector('button');b.setAttribute('aria-busy','true');
-try{await post('/api/chiave/aiuto',{email:document.getElementById('ae').value.trim()});s4.textContent='Fatto. Se l’email è di un iscritto, ti mandiamo un nuovo link appena vediamo la richiesta.';b.disabled=true}catch(x){s4.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Non è partita. Riprova.'}b.removeAttribute('aria-busy')};
-${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('gbtn');google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{const s3=document.getElementById('st3');s3.textContent='';try{await post('/api/chiave/google',{credential:r.credential});location.href=NEXT}catch(x){s3.textContent='Questo account Google non corrisponde a nessun iscritto. Usa l’email con cui ti sei iscritto.'}}});
+try{await post('/api/chiave/aiuto',{email:document.getElementById('ae').value.trim()});s4.textContent='Richiesta inviata. Se l’indirizzo corrisponde a un iscritto, verrà inviato un nuovo link di accesso.';b.disabled=true}catch(x){s4.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Invio non riuscito. Riprova.'}b.removeAttribute('aria-busy')};
+${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('gbtn');google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{const s3=document.getElementById('st3');s3.textContent='';try{await post('/api/chiave/google',{credential:r.credential});location.href=NEXT}catch(x){s3.textContent='Questo account Google non corrisponde ad alcun iscritto. Utilizza l’indirizzo email di iscrizione.'}}});
 google.accounts.id.renderButton(el,{type:'standard',theme:(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',size:'large',text:'signin_with',shape:'rectangular',logo_alignment:'center',width:Math.min(400,Math.round(el.clientWidth)),locale:'it'})};` : ''}`, door: true, google: Boolean(googleId)});
 }
 
 function cardContacts(c) {
   const out = [];
   if (Array.isArray(c.cts)) {
-    for (const item of c.cts) {
+    for (const item of sortContacts(c.cts)) {
       if (item.t === 'custom') {
         const custom = customContact(item.l, item.v);
         if (custom) out.push({t: item.t, ...custom});
@@ -1115,7 +1153,7 @@ export function cardInterests(c) {
 
 const FLAG_ICO = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 14.5v-12m0 0h8l-1.6 3 1.6 3h-8"/></svg>';
 // «Segnala» on every other member's card: a small dialog with two reasons and a short note, straight to us (/api/area/segnala).
-const REPORT_DIALOG = `<dialog class="report" id="seg-dlg" aria-labelledby="seg-title"><form id="seg-form" novalidate><h2 id="seg-title">Segnala <span id="seg-who"></span></h2><p class="hint">Arriva solo a chi gestisce la rete, che non dice a nessuno chi ha segnalato.</p><fieldset><legend>Perché?</legend>${Object.entries(store.REPORT_REASONS).map(([k, l]) => `<label class="check"><input type="radio" name="seg-motivo" value="${k}"><span>${esc(l)}</span></label>`).join('')}</fieldset><label for="seg-nota">Nota <span class="hint">(facoltativa)</span></label><textarea id="seg-nota" maxlength="${store.REPORT_NOTE_MAX}" rows="3" aria-describedby="seg-count"></textarea><p class="hint" id="seg-count">0/${store.REPORT_NOTE_MAX}</p><p class="st" id="st-seg" role="status"></p><div class="seg-acts"><button class="b" type="submit" id="seg-send">Invia segnalazione</button><button class="b ghost" type="button" id="seg-close">Annulla</button></div></form></dialog>`;
+const REPORT_DIALOG = `<dialog class="report" id="seg-dlg" aria-labelledby="seg-title"><form id="seg-form" novalidate><h2 id="seg-title">Segnala <span id="seg-who"></span></h2><p class="hint">La segnalazione è visibile solo ai responsabili della rete. L’identità di chi segnala resta riservata.</p><fieldset><legend>Motivo</legend>${Object.entries(store.REPORT_REASONS).map(([k, l]) => `<label class="check"><input type="radio" name="seg-motivo" value="${k}"><span>${esc(l)}</span></label>`).join('')}</fieldset><label for="seg-nota">Nota <span class="hint">(facoltativa)</span></label><textarea id="seg-nota" maxlength="${store.REPORT_NOTE_MAX}" rows="3" aria-describedby="seg-count"></textarea><p class="hint" id="seg-count">0/${store.REPORT_NOTE_MAX}</p><p class="st" id="st-seg" role="status"></p><div class="seg-acts"><button class="b" type="submit" id="seg-send">Invia segnalazione</button><button class="b ghost" type="button" id="seg-close">Annulla</button></div></form></dialog>`;
 const REPORT_JS = `
 const sd=document.getElementById('seg-dlg');
 if(sd){
@@ -1130,12 +1168,12 @@ if(sd){
   sf.addEventListener('change',e=>{if(e.target.name==='seg-motivo')st.textContent=''});
   sf.addEventListener('submit',async e=>{e.preventDefault();
     const m=sf.querySelector('input[name=seg-motivo]:checked');
-    if(!m){st.textContent='Scegli un motivo.';return}
+    if(!m){st.textContent='Seleziona un motivo.';return}
     send.disabled=true;send.setAttribute('aria-busy','true');st.textContent='';
     try{await post('/api/area/segnala',{id:cur.dataset.segnala,motivo:m.value,nota:nota.value.trim()});
-      st.textContent='Grazie: la segnalazione è arrivata a chi gestisce la rete.';send.hidden=true;cls.textContent='Chiudi';sf.querySelectorAll('input,textarea').forEach(x=>x.disabled=true);
+      st.textContent='Segnalazione inviata. È visibile solo ai responsabili della rete; l’identità di chi segnala resta riservata.';send.hidden=true;cls.textContent='Chiudi';sf.querySelectorAll('input,textarea').forEach(x=>x.disabled=true);
       cur.disabled=true;cur.lastChild.textContent='Segnalata';cur.setAttribute('aria-label','Segnalata: '+cur.dataset.nome);cls.focus()}
-    catch(x){send.disabled=false;st.textContent=x.message==='doppia'?'Hai già segnalato questa scheda: la stiamo guardando.':x.message==='limite-giorno'?'Hai già fatto 5 segnalazioni oggi. Riprova domani o scrivici a info@alumnigalileipz.org.':x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Non è partita. Riprova tra un minuto.'}
+    catch(x){send.disabled=false;st.textContent=x.message==='doppia'?'Questa scheda risulta già segnalata ed è in fase di verifica.':x.message==='limite-giorno'?'Limite giornaliero di 5 segnalazioni raggiunto. Riprova domani o scrivi a info@alumnigalileipz.org.':x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Invio non riuscito. Riprova tra un minuto.'}
     send.removeAttribute('aria-busy');
   });
 }`;
@@ -1148,21 +1186,21 @@ const chiConferma = required => required > 1 ? 'due iscritti verificati conferma
 export function newBanner(me, required = 1, onArea = false) {
   const st = conferme.state(me);
   if (st.verified || st.paused) return '';
-  const left = st.daysLeft === 1 ? 'Ti resta 1 giorno' : `Ti restano ${st.daysLeft} giorni`;
-  return `<p class="newbar" id="nuovo-banner"><strong>Il tuo account è nuovo.</strong> Le schede degli iscritti e i gruppi si aprono quando ${chiConferma(required)} di conoscerti. ${left}, poi l’account va in pausa.${onArea ? '' : ' <a href="/area#mi-conosci">Come farti confermare</a>'}</p>`;
+  const left = st.daysLeft === 1 ? 'Resta 1 giorno' : `Restano ${st.daysLeft} giorni`;
+  return `<p class="newbar" id="nuovo-banner"><strong>Account in stato «nuovo».</strong> Le schede degli iscritti e i gruppi diventano accessibili quando ${chiConferma(required)} la tua appartenenza al Galilei. ${left} prima della sospensione temporanea.${onArea ? '' : ' <a href="/area#mi-conosci">Modalità di conferma</a>'}</p>`;
 }
 
 const REQ_STATE = {aperta: 'In attesa di risposta', confermata: 'Confermata', rifiutata: 'Chiusa', segnalata: 'Chiusa'};
 const RUOLO_LABEL = {ex: 'Ex studente', studente: 'Studente'};
-const whoLine = r => `${RUOLO_LABEL[r.ruolo] || ''} · ${r.ruolo === 'studente' ? 'ha iniziato nel' : 'diploma'} ${esc(r.anno)} · sezione ${esc(r.sezione)}`;
+const whoLine = r => `${RUOLO_LABEL[r.ruolo] || ''} · ${r.ruolo === 'studente' ? 'anno di inizio' : 'diploma'} ${esc(r.anno)} · sezione ${esc(r.sezione)}`;
 
 function linkSection(link, open = true) {
-  return `<section class="part" id="link-personale"><header><h2>Il tuo link personale</h2><p>Mandalo dal telefono a chi ti conosce ed è già iscritto. Lo può aprire solo un iscritto verificato, dopo aver fatto l’accesso.</p></header><div><div class="box"><p style="margin:0">Chi lo apre vede il tuo nome, l’anno e la sezione, e può confermare che vi conoscete.</p><code class="tg-url" id="my-link" tabindex="0">${esc(link)}</code><div class="link-acts"><button type="button" class="b" id="link-share" hidden>Condividi il link</button><button type="button" class="b ghost" id="link-copy">Copia il link</button></div><p class="st" id="st-link" role="status"></p>${open ? '' : ''}</div></div></section>`;
+  return `<section class="part" id="link-personale"><header><h2>Il tuo link personale</h2><p>Invia questo link a un iscritto verificato che ti conosce. Il link funziona solo per iscritti verificati che hanno effettuato l’accesso.</p></header><div><div class="box"><p style="margin:0">Chi apre il link vede solo nome, anno e sezione.</p><code class="tg-url" id="my-link" tabindex="0">${esc(link)}</code><div class="link-acts"><button type="button" class="b" id="link-share" hidden>Condividi il link</button><button type="button" class="b ghost" id="link-copy">Copia il link</button></div><p class="st" id="st-link" role="status"></p>${open ? '' : ''}</div></div></section>`;
 }
 const LINK_JS = `{const code=document.getElementById('my-link'),sh=document.getElementById('link-share'),cp=document.getElementById('link-copy'),st=document.getElementById('st-link');
 if(code){const url=code.textContent.trim();
-if(navigator.share){sh.hidden=false;sh.onclick=async()=>{try{await navigator.share({title:'Alumni Galilei',text:'Mi confermi su Alumni Galilei? Apri il link dopo aver fatto l’accesso.',url})}catch{}}}
-cp.onclick=async()=>{try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(url);st.textContent='Link copiato.'}else throw 0}catch{try{const rg=document.createRange();rg.selectNodeContents(code);const s=getSelection();s.removeAllRanges();s.addRange(rg)}catch{}st.textContent='Link selezionato: copialo dal telefono.'}}}}`;
+if(navigator.share){sh.hidden=false;sh.onclick=async()=>{try{await navigator.share({title:'Alumni Galilei',text:'Conferma la mia iscrizione ad Alumni Galilei · Potenza aprendo il link dopo l’accesso.',url})}catch{}}}
+cp.onclick=async()=>{try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(url);st.textContent='Link copiato.'}else throw 0}catch{try{const rg=document.createRange();rg.selectNodeContents(code);const s=getSelection();s.removeAllRanges();s.addRange(rg)}catch{}st.textContent='Link selezionato: copialo dal dispositivo.'}}}}`;
 
 // «nuovo»: the verified adults to ask «Mi conosci?», the requests sent, the personal link. No card, no contact.
 function newMain(me, {people = [], sent = [], link = '', required = 1}) {
@@ -1171,62 +1209,83 @@ function newMain(me, {people = [], sent = [], link = '', required = 1}) {
   const sections = [...new Set(people.map(p => p.sezione).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
   const filters = people.length ? `<div class="filters" id="ask-flt"><div class="flt-row ask-row"><div><label for="a-q">Cerca un nome</label><input id="a-q" type="search" autocomplete="off"></div><div><label for="a-anno">Anno di diploma</label><select id="a-anno"><option value="">Tutti</option>${years.map(y => `<option value="${esc(y)}">${esc(y)}</option>`).join('')}</select></div><div><label for="a-sez">Sezione</label><select id="a-sez"><option value="">Tutte</option>${sections.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></div></div><p class="flt-count" id="a-count" aria-live="polite">${people.length === 1 ? '1 iscritto' : `${people.length} iscritti`}</p></div>` : '';
   const rows = people.length ? `<ul class="rows ask-list" id="ask-list">${people.map(p => `<li data-anno="${esc(p.anno)}" data-sez="${esc(p.sezione)}" data-q="${esc(String(p.nome).toLowerCase())}"><div><strong>${esc(p.nome)}</strong><span>Diploma ${esc(p.anno)} · sezione ${esc(p.sezione)}</span></div>${p.chiesto ? `<span class="badge">${p.chiesto === 'aperta' ? 'Richiesta inviata' : 'Già chiesto'}</span>` : `<button type="button" class="b ghost sm" data-ask="${esc(p.id)}" data-nome="${esc(p.nome)}">Mi conosci?</button>`}</li>`).join('')}</ul><p class="empty" id="a-empty" hidden>Nessun iscritto corrisponde ai filtri.</p>`
-    : '<p class="empty">Per ora non ci sono iscritti che possono confermarti da qui. Usa il tuo link personale, qui sotto.</p>';
+    : '<p class="empty">Al momento nessun iscritto verificato è disponibile in questa sezione. Utilizza il link personale riportato qui sotto.</p>';
   const sentList = sent.length ? `<div class="box" id="le-tue-richieste" style="margin-top:18px"><h3 style="margin:0">Le tue richieste</h3><ul class="rows">${sent.map(r => `<li><div><strong>${esc(r.nome)}</strong><span>${REQ_STATE[r.state]} · ${esc(shortDay(r.created))}</span></div></li>`).join('')}</ul></div>` : '';
   return `${newBanner(me, required, true)}
-<section class="part first" id="mi-conosci"><header><h2>Mi conosci?</h2><p>Gli iscritti verificati che possono confermarti: solo nome, anno di diploma e sezione. Chiedi solo a chi ti conosce davvero. Puoi avere fino a ${conferme.OPEN_REQUESTS} richieste aperte${open ? ` (ora ${open})` : ''}.</p></header><div><div class="box">${filters}${rows}<p class="st" id="st-ask" role="status"></p></div>${sentList}</div></section>
+<section class="part first" id="mi-conosci"><header><h2>Mi conosci?</h2><p>Iscritti verificati a cui chiedere la conferma; di ciascuno sono visibili solo nome, anno di diploma e sezione. Invia richieste solo a persone che ti conoscono direttamente. Limite di ${conferme.OPEN_REQUESTS} richieste aperte${open ? ` (${open} attive)` : ''}.</p></header><div><div class="box">${filters}${rows}<p class="st" id="st-ask" role="status"></p></div>${sentList}</div></section>
 ${linkSection(link)}
-<section class="part" id="nessuno"><header><h2>Non conosci nessun iscritto?</h2><p>Scrivi a info@alumnigalileipz.org indicando anno e sezione: chi gestisce la rete valuta il caso.</p></header><div><div class="box"><p style="margin:0">Senza conferma, il ${esc(dayFmt(st.pauseAt))} l’account va in pausa e il ${esc(dayFmt(st.deleteAt))} si cancella con tutti i dati.</p><a class="b ghost" style="margin-top:16px" href="mailto:info@alumnigalileipz.org?subject=${encodeURIComponent('Conferma della mia iscrizione')}">Scrivici</a></div></div></section>`;
+<section class="part" id="nessuno"><header><h2>Non conosci altri iscritti?</h2><p>Scrivi a info@alumnigalileipz.org indicando anno e sezione: i responsabili della rete esamineranno la richiesta.</p></header><div><div class="box"><p style="margin:0">In assenza di conferma, l’account viene sospeso il ${esc(dayFmt(st.pauseAt))} e cancellato integralmente il ${esc(dayFmt(st.deleteAt))}.</p><a class="b ghost" style="margin-top:16px" href="mailto:info@alumnigalileipz.org?subject=${encodeURIComponent('Conferma della mia iscrizione')}">Scrivi a info@</a></div></div></section>`;
 }
 const ASK_JS = `{const list=document.getElementById('ask-list');if(list){const q=document.getElementById('a-q'),fa=document.getElementById('a-anno'),fs=document.getElementById('a-sez'),cnt=document.getElementById('a-count'),emp=document.getElementById('a-empty'),st=document.getElementById('st-ask');
 const apply=()=>{const qv=q.value.trim().toLowerCase(),av=fa.value,sv=fs.value;let n=0;for(const li of list.children){const ok=(!av||li.dataset.anno===av)&&(!sv||li.dataset.sez===sv)&&(!qv||li.dataset.q.includes(qv));li.hidden=!ok;if(ok)n++}cnt.textContent=n===1?'1 iscritto':n+' iscritti';emp.hidden=n>0};
 q.addEventListener('input',apply);fa.addEventListener('change',apply);fs.addEventListener('change',apply);
 list.addEventListener('click',async e=>{const b=e.target.closest('[data-ask]');if(!b)return;b.disabled=true;b.setAttribute('aria-busy','true');st.textContent='';
-try{await post('/api/area/mi-conosci',{id:b.dataset.ask});const badge=document.createElement('span');badge.className='badge';badge.textContent='Richiesta inviata';b.replaceWith(badge);st.textContent='Richiesta inviata a '+b.dataset.nome+'. La trova nella sua area riservata.'}
-catch(x){b.disabled=false;st.textContent=x.message==='limite'?'Hai già ${conferme.OPEN_REQUESTS} richieste aperte: aspetta una risposta prima di chiederne altre.':x.message==='gia-chiesto'?'Hai già chiesto a questa persona.':x.message==='pausa'?'Il tuo account è in pausa: usa il tuo link personale.':x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Richiesta non inviata. Riprova tra un minuto.'}b.removeAttribute('aria-busy')})}}`;
+try{await post('/api/area/mi-conosci',{id:b.dataset.ask});const badge=document.createElement('span');badge.className='badge';badge.textContent='Richiesta inviata';b.replaceWith(badge);st.textContent='Richiesta inviata a '+b.dataset.nome+'. È visibile nella sua area riservata.'}
+catch(x){b.disabled=false;st.textContent=x.message==='limite'?'Limite di ${conferme.OPEN_REQUESTS} richieste aperte raggiunto: attendi una risposta prima di inviarne altre.':x.message==='gia-chiesto'?'Richiesta già inviata a questa persona.':x.message==='pausa'?'Account sospeso: utilizza il tuo link personale di conferma.':x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Invio non riuscito. Riprova tra un minuto.'}b.removeAttribute('aria-busy')})}}`;
 
-// Day 14 without a confirmation: only this page, the personal link and «Scrivici».
+// Day 14 without a confirmation: only this page, the personal link and «Scrivi a info@».
 function pausedMain(me, link) {
   const st = conferme.state(me);
-  return `<section class="hello"><div><h1>Account in pausa</h1><p>Sono passati 14 giorni senza una conferma, quindi il tuo account è in pausa e vedi solo questa pagina. Se un iscritto verificato che ti conosce apre il tuo link personale e conferma, l’account si riattiva subito.</p><p>Senza conferma, il ${esc(dayFmt(st.deleteAt))} l’account e i tuoi dati si cancellano.</p></div></section>
+  return `<section class="hello"><div><h1>Account sospeso</h1><p>Sono trascorsi 14 giorni senza conferma: l’account è sospeso ed è accessibile solo questa pagina. L’account viene riattivato appena un iscritto verificato conferma la tua appartenenza tramite il link personale.</p><p>In assenza di conferma, l’account e i relativi dati vengono cancellati integralmente il ${esc(dayFmt(st.deleteAt))}.</p></div></section>
 ${linkSection(link)}
-<section class="part" id="nessuno"><header><h2>Non conosci nessun iscritto?</h2><p>Scrivi a info@alumnigalileipz.org indicando anno e sezione: chi gestisce la rete valuta il caso.</p></header><div><div class="box"><a class="b" href="mailto:info@alumnigalileipz.org?subject=${encodeURIComponent('Conferma della mia iscrizione')}">Scrivici</a></div></div></section>`;
+<section class="part" id="nessuno"><header><h2>Non conosci altri iscritti?</h2><p>Scrivi a info@alumnigalileipz.org indicando anno e sezione: i responsabili della rete esamineranno la richiesta.</p></header><div><div class="box"><a class="b" href="mailto:info@alumnigalileipz.org?subject=${encodeURIComponent('Conferma della mia iscrizione')}">Scrivi a info@</a></div></div></section>`;
 }
 
 // «Da confermare»: who asked this verified member «Mi conosci?».
 function inboxSection(rows) {
   if (!rows.length) return '';
-  return `<section class="part" id="da-confermare"><header><h2>Da confermare <span class="count-dot" aria-label="${rows.length} in attesa">${rows.length}</span></h2><p>Conferma solo se conosci la persona e sai che ha frequentato il Galilei. Chi chiede non sa chi ha risposto «Non lo conosco».</p></header><div>${rows.map(r => `<article class="box conf-card" data-conf="${esc(r.id)}"><p style="margin:0"><strong>${esc(r.nome)}</strong><br>${whoLine(r)}<br><span class="hint">Richiesta del ${esc(shortDay(r.created))}</span></p><div class="conf-acts"><button type="button" class="b" data-azione="conosco">Lo conosco</button><button type="button" class="b ghost sm" data-azione="non-conosco">Non lo conosco</button><button type="button" class="b ghost sm" data-azione="segnala">Segnala</button></div><p class="st" role="status"></p></article>`).join('')}</div></section>`;
+  return `<section class="part" id="da-confermare"><header><h2>Da confermare <span class="count-dot" aria-label="${rows.length} in attesa">${rows.length}</span></h2><p>Conferma esclusivamente se conosci personalmente la persona e sei certo che abbia frequentato il Liceo Galilei. L’esito «Non lo conosco» non viene comunicato al richiedente.</p></header><div>${rows.map(r => `<article class="box conf-card" data-conf="${esc(r.id)}"><p style="margin:0"><strong>${esc(r.nome)}</strong><br>${whoLine(r)}<br><span class="hint">Richiesta del ${esc(shortDay(r.created))}</span></p><div class="conf-acts"><button type="button" class="b" data-azione="conosco">Lo conosco</button><button type="button" class="b ghost sm" data-azione="non-conosco">Non lo conosco</button><button type="button" class="b ghost sm" data-azione="segnala">Segnala</button></div><p class="st" role="status"></p></article>`).join('')}</div></section>`;
 }
+// «Invita chi conosci»: a personal invite link; whoever signs up through it gets this member's confirmation.
+function inviteSection(me, {launch = true, launchEnd = 0} = {}) {
+  const rule = launch
+    ? `Fino al ${esc(dayFmt(launchEnd))} il tuo invito è sufficiente a confermare l’iscrizione.`
+    : 'Il tuo invito vale come prima conferma; è necessaria una seconda conferma da un iscritto verificato da almeno 30 giorni.';
+  return `<section class="part" id="invita"><header><h2>Invita chi conosci</h2><p>Per chi si iscrive con il tuo link d’invito, l’invito vale come prima conferma. ${rule}</p></header><div><div class="box"><p style="margin:0">${isStudent(me) ? 'Gli studenti possono invitare esclusivamente altri studenti. ' : ''}Invita solo persone che conosci direttamente e di cui ti è nota la frequenza del Liceo Galilei. Ogni link è monouso, valido per 30 giorni e rientra nel limite di ${conferme.MONTH_CAP} conferme mensili.</p><button type="button" class="b" id="inv-new" style="margin-top:16px">Crea un link d’invito</button><div id="inv-out" hidden><code class="tg-url" id="inv-url" tabindex="0"></code><div class="link-acts"><button type="button" class="b" id="inv-share" hidden>Condividi il link</button><button type="button" class="b ghost" id="inv-copy">Copia il link</button></div></div><p class="st" id="st-inv" role="status"></p></div></div></section>`;
+}
+export const INVITE_ERRORS = {
+  'troppi-inviti': `Limite di ${conferme.OPEN_INVITES} inviti non utilizzati raggiunto: attendi che vengano utilizzati o che scadano.`,
+  sospeso: 'La facoltà di invitare o confermare altri iscritti è attualmente sospesa.',
+  anzianita: 'La creazione di inviti è abilitata trascorsi 30 giorni dalla verifica dell’account.',
+  'non-verificato': 'Funzione riservata agli iscritti verificati.',
+  mancante: 'Questo account non è abilitato alla creazione di inviti.',
+};
+const INVITE_JS = `{const nb=document.getElementById('inv-new');if(nb){const out=document.getElementById('inv-out'),code=document.getElementById('inv-url'),sh=document.getElementById('inv-share'),cp=document.getElementById('inv-copy'),st=document.getElementById('st-inv'),ERR=${jsJson(INVITE_ERRORS)};
+nb.onclick=async()=>{nb.disabled=true;nb.setAttribute('aria-busy','true');st.textContent='';
+try{const r=await post('/api/area/invito',{});code.textContent=r.link;out.hidden=false;nb.textContent='Crea un altro link';st.textContent='Link creato: invialo a una sola persona.';if(navigator.share)sh.hidden=false}
+catch(x){st.textContent=ERR[x.message]||(x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Impossibile creare il link. Riprova tra un minuto.')}nb.disabled=false;nb.removeAttribute('aria-busy')};
+sh.onclick=async()=>{try{await navigator.share({title:'Alumni Galilei',text:'Invito a iscriversi ad Alumni Galilei · Potenza.',url:code.textContent.trim()})}catch{}};
+cp.onclick=async()=>{const url=code.textContent.trim();try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(url);st.textContent='Link copiato.'}else throw 0}catch{try{const rg=document.createRange();rg.selectNodeContents(code);const s=getSelection();s.removeAllRanges();s.addRange(rg)}catch{}st.textContent='Link selezionato: copialo dal dispositivo.'}}}}`;
+
 export const CONFIRM_ERRORS = {
-  'limite-mese': `Hai già confermato ${conferme.MONTH_CAP} persone questo mese: potrai farlo di nuovo dal mese prossimo.`,
-  sospeso: 'Per ora non puoi confermare altre persone.',
-  anzianita: 'Potrai confermare altre persone 30 giorni dopo la tua verifica.',
-  'solo-studenti': 'Gli studenti possono confermare solo altri studenti.',
-  ciclo: 'Questa persona ha confermato te: non puoi confermarla a tua volta.',
-  gia: 'Hai già confermato questa persona.',
-  'gia-verificato': 'Questa persona è già confermata.',
-  'se-stesso': 'Questo è il tuo link: mandalo a chi ti conosce.',
-  'non-verificato': 'Solo gli iscritti verificati possono confermare.',
-  mancante: 'Questa richiesta non è più aperta.',
+  'limite-mese': `Limite mensile di ${conferme.MONTH_CAP} conferme raggiunto: sarà nuovamente disponibile dal mese successivo.`,
+  sospeso: 'La facoltà di confermare altri iscritti è attualmente sospesa.',
+  anzianita: 'La facoltà di confermare altri iscritti è abilitata trascorsi 30 giorni dalla verifica dell’account.',
+  'solo-studenti': 'Gli studenti possono confermare esclusivamente altri studenti.',
+  ciclo: 'Non è consentito confermare un iscritto che ha già confermato il tuo account.',
+  gia: 'Hai già confermato questo iscritto.',
+  'gia-verificato': 'Questo iscritto risulta già confermato.',
+  'se-stesso': 'Questo è il tuo link personale: trasmettilo a un iscritto verificato che ti conosce.',
+  'non-verificato': 'Funzione riservata agli iscritti verificati.',
+  mancante: 'Questa richiesta non è più attiva.',
 };
 const CONF_JS = `document.querySelectorAll('[data-conf] [data-azione],[data-link-conf] [data-azione]').forEach(b=>b.onclick=async()=>{
 const card=b.closest('[data-conf],[data-link-conf]'),st=card.querySelector('.st'),a=b.dataset.azione,ERR=${jsJson(CONFIRM_ERRORS)};
-if(a==='segnala'&&!confirm('Mandare una segnalazione a chi gestisce la rete? La persona non saprà chi l’ha segnalata.'))return;
+if(a==='segnala'&&!confirm('Inviare la segnalazione ai responsabili della rete? L’identità di chi segnala resta riservata.'))return;
 card.querySelectorAll('button').forEach(x=>x.disabled=true);st.textContent='';
 try{const r=await post('/api/area/conferma',{...(card.dataset.conf?{richiesta:card.dataset.conf}:{link:card.dataset.linkConf}),azione:a});
-st.textContent=a==='conosco'?(r.verified?'Confermato: ora è un iscritto verificato.':'Conferma registrata.'):a==='segnala'?'Segnalazione inviata.':'Risposta registrata.';card.querySelector('.conf-acts').hidden=true}
-catch(x){card.querySelectorAll('button').forEach(y=>y.disabled=false);st.textContent=ERR[x.message]||(x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Risposta non inviata. Riprova.')}});`;
+st.textContent=a==='conosco'?(r.verified?'Confermato: l’account è ora verificato.':'Conferma registrata.'):a==='segnala'?'Segnalazione inviata ai responsabili della rete.':'Risposta registrata.';card.querySelector('.conf-acts').hidden=true}
+catch(x){card.querySelectorAll('button').forEach(y=>y.disabled=false);st.textContent=ERR[x.message]||(x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Invio non riuscito. Riprova.')}});`;
 
-function areaPage(me, cards, env, {inbox = [], people = [], sent = [], link = '', required = 1} = {}) {
+function areaPage(me, cards, env, {inbox = [], people = [], sent = [], link = '', required = 1, invite = null} = {}) {
   const wa = env.WHATSAPP_URL || '', hasTg = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
   const adult = isAdult(me), v = me.v, student = isStudent(me), verified = isVerified(me), showTg = adult && hasTg;
-  const hello = text => `<section class="hello"><div><h1>Ciao ${esc(first(v.nome))}</h1>${text}</div><svg class="net" id="net-you" viewBox="0 0 360 170" aria-hidden="true">${STARS.you}</svg></section>`;
+  const hello = text => `<section class="hello"><div><h1>Area riservata</h1>${text}</div><svg class="net" id="net-you" viewBox="0 0 360 170" aria-hidden="true">${STARS.you}</svg></section>`;
   if (!verified) {
     const paused = conferme.state(me).paused;
     const main = paused ? pausedMain(me, link)
-      : `${hello(`<p>Il tuo account è nuovo. Le schede degli iscritti e i gruppi della rete si aprono quando ${chiConferma(required)} di conoscerti: chiedilo qui sotto con «Mi conosci?», oppure manda il tuo link personale.</p>`)}${newMain(me, {people, sent, link, required})}`;
-    return shell(paused ? 'Account in pausa' : 'Area riservata', {nav: accountNav(me, 'area'), seg: paused ? '' : areaSections(me, env, true), main}, {wide: true, home: '/area', nets: paused ? '' : YOUJS, script: LINK_JS + (paused ? '' : ASK_JS), search: paused ? null : {items: areaSearchItems(me, env), adult: false}});
+      : `${hello(`<p>Per completare l’iscrizione chiedi la conferma con «Mi conosci?» oppure invia il tuo link personale a chi ti conosce.</p>`)}${newMain(me, {people, sent, link, required})}`;
+    return shell(paused ? 'Account sospeso' : 'Area riservata', {nav: accountNav(me, 'area'), seg: paused ? '' : areaSections(me, env, true), main}, {wide: true, home: '/area', nets: paused ? '' : YOUJS, script: LINK_JS + (paused ? '' : ASK_JS), search: paused ? null : {items: areaSearchItems(me, env), adult: false}});
   }
   const years = [...new Set(cards.filter(({c}) => c.r !== 'st' && c.a).map(({c}) => String(c.a)))].sort((a, b) => Number(b) - Number(a));
   const sections = [...new Set(cards.map(({c}) => c.s).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
@@ -1238,7 +1297,7 @@ function areaPage(me, cards, env, {inbox = [], people = [], sent = [], link = ''
     <div><label for="f-cit">Città</label><select id="f-cit"><option value="">Tutte</option>${cities.map(ci => `<option value="${esc(ci)}">${esc(ci)}</option>`).join('')}</select></div>
   </div><div class="flt-tag" id="f-tag" hidden><span class="help-caption" id="f-tag-kind">Può aiutare</span><button type="button" class="help-chip" id="f-tag-clear"><span id="f-tag-text"></span><span class="chip-x" aria-hidden="true">×</span></button></div><div class="flt-foot"><p class="flt-count" id="f-count" aria-live="polite">${cards.length === 1 ? '1 scheda visibile' : `${cards.length} schede visibili`}</p><button type="button" class="b ghost sm" id="f-reset" hidden>Azzera filtri</button></div></div>` : '';
 
-  const dirHeading = student ? '<h2>Schede degli ex studenti</h2><p class="hint student-note">Scrivi come faresti con un professore: niente foto, indirizzo o altri dati personali. Se qualcosa ti mette a disagio, usa «Segnala» o la pagina <a href="/segnalazioni">Segnalazioni</a>.</p>' : '<h2>Directory iscritti</h2>';
+  const dirHeading = student ? '<h2>Schede degli ex studenti</h2><p class="hint student-note">Nei contatti con gli ex studenti è richiesto un tono corretto. Non inviare fotografie, indirizzi o dati personali non necessari. In caso di comportamenti scorretti utilizza «Segnala» o la pagina <a href="/segnalazioni">Segnalazioni</a>.</p>' : '<h2>Directory iscritti</h2>';
   const canReport = !me.demo;  // demo accounts never reach the people who run the network
   const figs = !(adult || student) ? '' : cards.length ? `<section id="directory">${dirHeading}${filterBar}<ul class="grid" id="dir-grid">${cards.map(({id, c}) => {
     const isMe = id === me.id;
@@ -1247,31 +1306,32 @@ function areaPage(me, cards, env, {inbox = [], people = [], sent = [], link = ''
     const acts = `${isMe ? '<a class="self-cue" href="/area/profilo">La tua scheda · Modifica</a>' : ''}${cts.map(contactButton).join('')}`;
     const report = !isMe && canReport ? `<div class="card-foot"><button type="button" class="seg-btn" data-segnala="${esc(id)}" data-nome="${esc(c.n)}" aria-haspopup="dialog" aria-label="Segnala ${esc(c.n)}">${FLAG_ICO}<span>Segnala</span></button></div>` : '';
     return `<li class="fig${isMe ? ' fig-me' : ''}" id="scheda-${esc(encodeURIComponent(id))}"${isMe ? ' data-self="/area/profilo"' : ''} data-anno="${c.r === 'st' ? '' : esc(c.a || '')}" data-sez="${esc(c.s || '')}" data-cit="${esc((c.cit || '').toLowerCase())}" data-q="${esc(cardSearchText(c))}"><div class="who">${FIG}<div><h2>${esc(c.n)}</h2></div></div>${details}${cardHelp(c)}${cardInterests(c)}${acts ? `<div class="act">${acts}</div>` : ''}${report}</li>`;
-  }).join('')}</ul><p class="empty" id="f-empty" hidden>Nessuna scheda corrisponde ai filtri scelti. <button type="button" class="link-btn" id="f-empty-reset">Azzera i filtri</button></p>${canReport && cards.some(({id}) => id !== me.id) ? REPORT_DIALOG : ''}</section>`
-    : `<section id="directory">${dirHeading}<p class="empty">${student ? 'Per ora nessun ex studente mostra la propria scheda agli studenti.' : 'Nessuno ha ancora reso visibile la propria scheda. Puoi attivare la tua da <a href="/area/profilo">Profilo</a>.'}</p></section>`;
+  }).join('')}</ul><p class="empty" id="f-empty" hidden>Nessuna scheda corrisponde ai filtri selezionati. <button type="button" class="link-btn" id="f-empty-reset">Azzera i filtri</button></p>${canReport && cards.some(({id}) => id !== me.id) ? REPORT_DIALOG : ''}</section>`
+    : `<section id="directory">${dirHeading}<p class="empty">${student ? 'Al momento nessun ex studente ha reso visibile la propria scheda agli studenti.' : 'Al momento nessuna scheda risulta visibile. Puoi attivare la tua dalla pagina <a href="/area/profilo">Profilo</a>.'}</p></section>`;
 
   // WhatsApp asks the admins to approve each new member: they match the name with the site's list.
-  const waAsk = 'Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: la richiesta la approva un amministratore.';
+  const waAsk = 'Su WhatsApp la richiesta di accesso va inviata con lo stesso nome usato in fase di iscrizione ed è approvata da un amministratore.';
   const commText = adult
     ? (wa && showTg
-      ? `La community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18. ${waAsk} Per Telegram chiedi qui il tuo invito personale. Non serve mostrare recapiti sulla scheda.`
+      ? `La community WhatsApp è aperta dai 14 anni; il gruppo Telegram è riservato ai maggiorenni (dai 18 anni). ${waAsk} Per Telegram puoi generare qui il tuo invito personale. Non è necessario mostrare recapiti sulla scheda.`
       : wa
-        ? `La community WhatsApp è aperta dai 14 anni. ${waAsk} Non serve mostrare recapiti sulla scheda.`
-        : `Il gruppo Telegram è aperto dai 18 anni: chiedi qui il tuo invito personale. Non serve mostrare recapiti sulla scheda.`)
-    : `La community WhatsApp è aperta dai 14 anni. ${waAsk} Nel gruppo gli altri vedono il tuo nome e il tuo numero di telefono: prima di entrare leggi il <a href="/regole">regolamento</a>.`;
+        ? `La community WhatsApp è aperta dai 14 anni. ${waAsk} Non è necessario mostrare recapiti sulla scheda.`
+        : `Il gruppo Telegram è riservato ai maggiorenni (dai 18 anni): puoi generare qui il tuo invito personale. Non è necessario mostrare recapiti sulla scheda.`)
+    : `La community WhatsApp è aperta dai 14 anni. ${waAsk} Nel gruppo gli altri partecipanti visualizzano il nome e il numero di telefono: consulta il <a href="/regole">regolamento</a> prima di accedere.`;
   const commBody = adult
-    ? `<div class="comm-acts" id="comm-acts">${wa ? `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">${WA_ICO}<span>Chiedi di entrare su WhatsApp</span></a>` : ''}${showTg ? `<button type="button" class="b comm-tg" id="tg-btn">${TG_ICO}<span>Ottieni il tuo invito Telegram</span></button>` : ''}</div>${showTg ? `<div class="tg-out" id="tg-out" aria-live="polite" hidden><div class="tg-acts"><a class="b" id="tg-link" href="https://t.me/" rel="noopener noreferrer" target="_blank">${TG_ICO}<span>Apri Telegram</span></a><button type="button" class="b ghost" id="tg-copy">Copia</button></div><code class="tg-url" id="tg-url" tabindex="0"></code><p class="st" id="st-tg-copy" role="status"></p><p class="hint">Il link vale 24 ore e per una sola persona: non inoltrarlo.</p></div><p class="st" id="st-tg" role="status"></p>` : ''}`
+    ? `<div class="comm-acts" id="comm-acts">${wa ? `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">${WA_ICO}<span>Chiedi di entrare su WhatsApp</span></a>` : ''}${showTg ? `<button type="button" class="b comm-tg" id="tg-btn">${TG_ICO}<span>Ottieni il tuo invito Telegram</span></button>` : ''}</div>${showTg ? `<div class="tg-out" id="tg-out" aria-live="polite" hidden><div class="tg-acts"><a class="b" id="tg-link" href="https://t.me/" rel="noopener noreferrer" target="_blank">${TG_ICO}<span>Apri Telegram</span></a><button type="button" class="b ghost" id="tg-copy">Copia</button></div><code class="tg-url" id="tg-url" tabindex="0"></code><p class="st" id="st-tg-copy" role="status"></p><p class="hint">Il link è personale, monouso e valido per 24 ore: non inoltrarlo.</p></div><p class="st" id="st-tg" role="status"></p>` : ''}`
     : `<a class="b comm-wa" href="${esc(wa)}" rel="noopener noreferrer" target="_blank">${WA_ICO}<span>Chiedi di entrare su WhatsApp</span></a>`;
-  const commSection = (wa || showTg) ? `<section class="part" id="community"><header><h2>Community</h2><p>Lo spazio condiviso della rete.</p></header><div><div class="box"><p>${commText}</p>${commBody}</div></div></section>` : '';
+  const commSection = (wa || showTg) ? `<section class="part" id="community"><header><h2>Community</h2><p>Spazi di comunicazione della rete.</p></header><div><div class="box"><p>${commText}</p>${commBody}</div></div></section>` : '';
 
   const agentSection = `<section class="part" id="agente"><header><h2>${AGENT_TITLE}</h2><p>${AGENT_INTRO}</p></header><div>${agentCard({extra: canUseAssistant(me) ? '<a href="/area/impostazioni#assistenti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13.5a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.6 1.6M14 10.5a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.6-1.6"/></svg><span>Assistenti collegati</span></a>' : ''})}</div></section>`;
-  const collabora = adult ? `<section class="part" id="collabora"><header><h2>Collabora</h2><p>La rete sta formando il gruppo che la guiderà. Puoi candidarti, o indicare in che altro modo ti piacerebbe dare una mano.</p></header><div><form class="box" id="col"><label for="c-come" style="margin-top:0">Come vorresti contribuire</label><textarea id="c-come" maxlength="1500" rows="3"></textarea><label class="check" style="margin-top:12px"><input type="checkbox" id="c-board"><span>Mi candido per partecipare al gruppo che guiderà l’associazione</span></label><button class="b" style="margin-top:18px">Invia</button><p class="st" id="st-col" role="status"></p></form></div></section>` : '';
+  const collabora = adult ? `<section class="part" id="collabora"><header><h2>Collabora</h2><p>La rete sta definendo il gruppo di coordinamento. Puoi candidarti oppure indicare in quale ambito desideri collaborare.</p></header><div><form class="box" id="col"><label for="c-come" style="margin-top:0">Modalità di collaborazione</label><textarea id="c-come" maxlength="1500" rows="3"></textarea><label class="check" style="margin-top:12px"><input type="checkbox" id="c-board"><span>Mi candido per il gruppo di coordinamento dell’associazione</span></label><button class="b" style="margin-top:18px">Invia</button><p class="st" id="st-col" role="status"></p></form></div></section>` : '';
 
   const intro = student
-    ? `<p>Qui trovi le schede degli ex studenti che hanno scelto di mostrarle anche agli studenti, con i recapiti che hanno scelto. Tu non hai una scheda: gli altri iscritti non vedono il tuo nome.</p>`
-    : `<p>Scopri gli ex studenti che hanno scelto di condividere la propria scheda e scrivi direttamente a chi ha reso disponibile un recapito.${!me.visibile ? ' La tua scheda è nascosta: puoi gestirla da <a href="/area/profilo">Profilo</a>.' : ''}</p>`;
+    ? `<p>Schede degli ex studenti che hanno scelto di renderle visibili anche agli studenti, con i recapiti che hanno deciso di mostrare. Gli studenti non dispongono di una scheda e il loro nome non è visibile agli altri iscritti.</p>`
+    : `<p>Consulta le schede degli ex studenti che hanno scelto di rendersi visibili e contatta direttamente chi ha condiviso un recapito.${!me.visibile ? ' La tua scheda è attualmente nascosta: puoi gestirla dal <a href="/area/profilo">Profilo</a>.' : ''}</p>`;
+  const invita = invite && !me.demo ? inviteSection(me, invite) : '';
   const main = `${HATCH}${hello(intro)}
-${inboxSection(inbox)}${figs}${commSection}${collabora}${agentSection}`;
+${inboxSection(inbox)}${figs}${invita}${commSection}${collabora}${agentSection}`;
 
   const adultScript = `
 const norm=s=>String(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[’‘]/g,"'").toLowerCase().trim();
@@ -1316,7 +1376,7 @@ if(grid){
     if(!b)return;pick={kind,key,label:b.textContent};apply();document.getElementById('directory').scrollIntoView({block:'start'})};
   fromHash();addEventListener('hashchange',fromHash);
 }
-const colF=document.getElementById('col');if(colF)colF.onsubmit=async e=>{e.preventDefault();const st=document.getElementById('st-col');try{await post('/api/area/collabora',{board:document.getElementById('c-board').checked,come:document.getElementById('c-come').value});e.target.querySelectorAll('input,textarea,button').forEach(x=>x.disabled=true);st.textContent='Grazie. Chi gestisce la rete ti scriverà a breve.'}catch(x){st.textContent='Non è partita. Riprova tra un minuto.'}};`;
+const colF=document.getElementById('col');if(colF)colF.onsubmit=async e=>{e.preventDefault();const st=document.getElementById('st-col');try{await post('/api/area/collabora',{board:document.getElementById('c-board').checked,come:document.getElementById('c-come').value});e.target.querySelectorAll('input,textarea,button').forEach(x=>x.disabled=true);st.textContent='Candidatura inviata. I responsabili della rete ti ricontatteranno.'}catch(x){st.textContent='Invio non riuscito. Riprova tra un minuto.'}};`;
   const tgScript = `
 const tgBtn=document.getElementById('tg-btn');
 if(tgBtn){
@@ -1342,22 +1402,22 @@ if(tgBtn){
       tgLink.href=r.link;if(tgUrl)tgUrl.textContent=r.link;tgBtn.hidden=true;if(acts&&!acts.querySelector('a'))acts.hidden=true;tgOut.hidden=false;
     }catch(x){
       tgBtn.disabled=false;tgBtn.removeAttribute('aria-busy');
-      stTg.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':x.message==='limite'?'Servizio momentaneamente occupato: riprova più tardi.':x.message==='telegram'?'L’invito Telegram non è disponibile al momento. Riprova più tardi o scrivici.':'Non è stato possibile creare l’invito. Riprova tra un minuto.';
+      stTg.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':x.message==='limite'?'Servizio momentaneamente occupato: riprova più tardi.':x.message==='telegram'?'L’invito Telegram non è attualmente disponibile. Riprova più tardi o scrivi a info@alumnigalileipz.org.':'Impossibile generare l’invito. Riprova tra un minuto.';
     }
   };
 }`;
 
-  return shell('Area riservata', {nav: accountNav(me, 'area'), seg: areaSections(me, env, true), main}, {wide: true, home: '/area', agent: true, nets: YOUJS, script: adultScript + (showTg ? tgScript : '') + (me.demo ? '' : REPORT_JS) + (inbox.length ? CONF_JS : ''), search: {items: areaSearchItems(me, env), adult: true}});
+  return shell('Area riservata', {nav: accountNav(me, 'area'), seg: areaSections(me, env, true), main}, {wide: true, home: '/area', agent: true, nets: YOUJS, script: adultScript + (showTg ? tgScript : '') + (me.demo ? '' : REPORT_JS) + (inbox.length ? CONF_JS : '') + (invita ? INVITE_JS : ''), search: {items: areaSearchItems(me, env), adult: true}});
 }
 
 // ---- «In cosa puoi dare una mano»: one editor for Profilo and the homepage sign-up ----
 // The fields both forms ask, with the same words. The homepage copy is static HTML, kept equal by a test.
 export const PROFILE_FIELDS = [
-  {k: 'settore', id: 'set', label: 'Di cosa ti occupi', max: 120, ph: 'Es. Ingegneria aerospaziale, medicina, ricerca, design'},
-  {k: 'citta', id: 'cit', label: 'Città o area attuale', max: 60, ph: 'Es. Roma, Milano, Londra', hint: 'Solo città o zona, mai l’indirizzo esatto.'},
-  {k: 'universita', id: 'uni', label: 'Università che frequenti o hai frequentato', max: 100, ph: 'Es. Sapienza Università di Roma, Politecnico di Torino'},
+  {k: 'settore', id: 'set', label: 'Attività o settore', max: 120, ph: 'Es. Ingegneria aerospaziale, medicina, ricerca, design'},
+  {k: 'citta', id: 'cit', label: 'Città o area attuale', max: 60, ph: 'Es. Roma, Milano, Londra', hint: 'Indica solo città o zona, mai l’indirizzo esatto.'},
+  {k: 'universita', id: 'uni', label: 'Università frequentata o in corso', max: 100, ph: 'Es. Sapienza Università di Roma, Politecnico di Torino'},
 ];
-export const HELP_LABEL = 'In cosa puoi dare una mano';
+export const HELP_LABEL = 'Ambiti di supporto';
 export const TAG_ERRORS = {
   aiuto_tag: 'Nei tag usa solo argomenti, senza link, email, numeri di telefono o HTML.',
   aiuto_tag_lungo: `Usa al massimo ${store.MAX_HELP_TAG_LEN} caratteri per tag.`,
@@ -1474,43 +1534,51 @@ export function tagModule() {
   return `(()=>{${TAG_PICKER_JS}\nconst html={aiuto:${jsJson(tagEditorHtml('f'))},interessi:${jsJson(tagEditorHtml('fi', 'interessi'))}};\nwindow.agTags={errors:${jsJson(TAG_ERRORS)},mount(slot,field='aiuto'){slot.innerHTML=html[field];return agTagPicker(field==='interessi'?'fi':'f',[],null,field)}};})();\n`;
 }
 
+// Who sees the card now: the other ex students, the students too only with the separate tick, or nobody.
+const AUDIENCE = {
+  ex: 'Visibile agli altri ex studenti verificati.',
+  studenti: 'Visibile agli altri ex studenti verificati e agli studenti verificati.',
+  nascosta: 'Nascosta: non è visibile agli altri iscritti.',
+};
+export const audienceLine = me => !me.visibile ? AUDIENCE.nascosta : me.mostraStudenti ? AUDIENCE.studenti : AUDIENCE.ex;
+
 function profiloPage(me, env, cards = [], deps = {}, required = 1) {
   const adult = isAdult(me), v = me.v, verified = isVerified(me);
   const idLine = v.ruolo === 'studente'
-    ? `Studente · ha iniziato nel ${esc(v.anno || '')} · sezione ${esc(v.sezione || '')}${adult ? ' · 18+' : ''}`
+    ? `Studente · anno di inizio ${esc(v.anno || '')} · sezione ${esc(v.sezione || '')}${adult ? ' · 18+' : ''}`
     : `Diploma ${esc(v.anno || '')} · sezione ${esc(v.sezione || '')}${adult ? '' : ' · minorenne'}`;
   if (!hasCard(me)) {  // current students (and minors): no card, nothing shown to other members
     const year = new Date().getFullYear();
-    const diploma = isStudent(me) && adult && verified ? `<div class="box" style="max-width:640px;margin-top:18px" id="diploma"><h3 style="margin:0">Hai preso il diploma?</h3><p>Diventi ex studente e puoi creare la tua scheda, se vuoi, da mostrare agli altri iscritti.</p><form class="diploma-form" id="dip-form"><div><label for="dip-anno">Anno del diploma</label><select id="dip-anno">${[year, year - 1].map(y => `<option value="${y}">${y}</option>`).join('')}</select></div><button class="b" type="submit">Sono ex studente</button></form><p class="st" id="st-dip" role="status"></p></div>` : '';
+    const diploma = isStudent(me) && adult && verified ? `<div class="box" style="max-width:640px;margin-top:18px" id="diploma"><h3 style="margin:0">Conseguimento del diploma</h3><p>Passando al ruolo di ex studente è possibile creare la propria scheda e gestirne la visibilità.</p><form class="diploma-form" id="dip-form"><div><label for="dip-anno">Anno del diploma</label><select id="dip-anno">${[year, year - 1].map(y => `<option value="${y}">${y}</option>`).join('')}</select></div><button class="b" type="submit">Aggiorna a ex studente</button></form><p class="st" id="st-dip" role="status"></p></div>` : '';
     const note = isStudent(me)
-      ? '<p>Gli studenti non hanno una scheda: gli altri iscritti non vedono il tuo nome né i tuoi dati. Tu vedi le schede degli ex studenti che le mostrano agli studenti.</p>'
-      : '<p>Fino ai 18 anni non hai una scheda e nessun recapito è visibile agli altri.</p>';
-    const later = adult ? '' : '<p style="margin:0">Quando compi 18 anni, dalle <a href="/area/impostazioni">Impostazioni</a> puoi chiedere l’accesso al gruppo Telegram.</p>';
+      ? '<p>Gli studenti non dispongono di una scheda: il nominativo e i dati personali non sono visibili agli altri iscritti. Nell’area riservata sono consultabili le schede degli ex studenti rese visibili agli studenti.</p>'
+      : '<p>Fino al compimento dei 18 anni non è prevista una scheda personale e nessun recapito è visibile agli altri iscritti.</p>';
+    const later = adult ? '' : '<p style="margin:0">Al compimento dei 18 anni è possibile richiedere dalle <a href="/area/impostazioni">Impostazioni</a> l’abilitazione al gruppo Telegram e agli assistenti AI.</p>';
     return shell('Profilo', {nav: accountNav(me, 'profilo'), seg: areaSections(me, env), main: `${newBanner(me, required)}<a class="crumb" href="/area">← Torna all’area</a><h1 id="profilo">Profilo</h1><div class="box" style="max-width:640px"><div class="id-bar">${FIG.replace('class="medal"', 'class="medal" style="width:48px;height:48px"')}<div><h3>${esc(v.nome)}</h3><p style="margin:0">${idLine}</p></div></div>${note}${later}</div>${diploma}${HATCH}`},
-      {wide: true, home: '/area', script: diploma ? `document.getElementById('dip-form').onsubmit=async e=>{e.preventDefault();const st=document.getElementById('st-dip'),b=e.submitter||e.target.querySelector('button');b.disabled=true;try{await post('/api/area/diploma',{anno:Number(document.getElementById('dip-anno').value)});location.href='/area/profilo?diplomato=1#scheda'}catch(x){b.disabled=false;st.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Non è andata. Riprova.'}};` : '', search: {items: areaSearchItems(me, env), adult: false}});
+      {wide: true, home: '/area', script: diploma ? `document.getElementById('dip-form').onsubmit=async e=>{e.preventDefault();const st=document.getElementById('st-dip'),b=e.submitter||e.target.querySelector('button');b.disabled=true;try{await post('/api/area/diploma',{anno:Number(document.getElementById('dip-anno').value)});location.href='/area/profilo?diplomato=1#scheda'}catch(x){b.disabled=false;st.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Operazione non riuscita. Riprova.'}};` : '', search: {items: areaSearchItems(me, env), adult: false}});
   }
   const initialContacts = initialContactRows(me);
   const help = store.resolveMemberHelp(v);
   const identity = detailsList(cardIdentityRows({a: v.anno, s: v.sezione, r: v.ruolo === 'studente' ? 'st' : ''}));
-  const fresh = deps.diplomato ? '<p class="newbar">Ora sei un ex studente. Se vuoi, crea qui la tua scheda: resta nascosta finché non scegli di mostrarla.</p>' : '';
+  const fresh = deps.diplomato ? '<p class="newbar">Il profilo è stato aggiornato al ruolo di ex studente. La scheda resta nascosta finché non ne attivi la visibilità.</p>' : '';
   const main = `${HATCH}${newBanner(me, required)}${fresh}<a class="crumb" href="/area">← Torna all’area</a><h1>Profilo</h1>
-<section class="part first" id="scheda"><header><h2>La tua scheda</h2><p>Decidi cosa condividere con gli altri ex studenti e, se vuoi, con gli studenti.${verified ? '' : ' Finché il tuo account è nuovo, la scheda non la vede nessuno.'}</p></header><div><form class="box" id="prof" novalidate autocomplete="off">
+<section class="part first" id="scheda"><header><h2>La tua scheda</h2>${verified ? `<p class="scheda-chi" id="scheda-chi" aria-live="polite">${esc(audienceLine(me))}</p>` : '<p class="scheda-chi" id="scheda-chi">La scheda non è visibile agli altri membri prima della conferma dell’iscrizione.</p>'}</header><div><form class="box" id="prof" novalidate autocomplete="off">
 <div class="id-bar">${FIG.replace('class="medal"', 'class="medal" style="width:48px;height:48px"')}<div><h3>${esc(v.nome)}</h3>${identity}</div></div>
 ${PROFILE_FIELDS.map(f => `<label for="p-${f.id}">${f.label} <span class="optional">(facoltativo)</span></label>
 <input id="p-${f.id}" maxlength="${f.max}" value="${esc(v[f.k] || '')}" placeholder="${esc(f.ph)}">${f.hint ? `\n<p class="hint">${f.hint}</p>` : ''}`).join('\n')}
-${tagEditorHtml('p', 'aiuto', help.note ? `<div class="legacy-help" id="p-legacy-help"><strong class="help-caption">Nota precedente</strong><p>${esc(help.note)}</p><p class="hint">Resta sulla scheda finché non aggiungi un tag o rimuovi la nota.</p><button class="b ghost sm" type="button" id="p-legacy-remove">Rimuovi nota</button></div>\n` : '')}
+${tagEditorHtml('p', 'aiuto', help.note ? `<div class="legacy-help" id="p-legacy-help"><strong class="help-caption">Nota precedente</strong><p>${esc(help.note)}</p><p class="hint">Resta sulla scheda finché non viene aggiunto un tag o rimossa la nota.</p><button class="b ghost sm" type="button" id="p-legacy-remove">Rimuovi nota</button></div>\n` : '')}
 ${tagEditorHtml('pi', 'interessi')}
 <div id="recapiti" style="margin-top:20px;padding-top:16px;border-top:1px solid var(--r)">
 <h3 style="margin-bottom:4px">Recapiti sulla tua scheda</h3>
-<p class="hint" style="margin-top:0">Facoltativi. Togli la spunta a un recapito per tenerlo privato.</p>
+<p class="hint" style="margin-top:0">Facoltativi. Disattiva l’opzione di visibilità per mantenere privato un recapito.</p>
 <div class="ct-list" id="ct-list"></div>
 <button type="button" class="b ghost sm" id="ct-add">+ Aggiungi recapito</button>
-<p class="hint ct-add-note" id="ct-limit" hidden>Hai raggiunto il limite di ${MAX_CONTACTS} righe. Puoi cambiare tipo o rimuovere quelle che non usi.</p>
+<p class="hint ct-add-note" id="ct-limit" hidden>Limite di ${MAX_CONTACTS} righe raggiunto. Modifica o rimuovi le righe non utilizzate.</p>
 </div>
 <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--r)">
 <label class="check"><input type="checkbox" id="p-vis"${me.visibile ? ' checked' : ''}><span>Mostra la mia scheda agli altri ex studenti nell’area riservata</span></label>
-<label class="check" style="margin-top:10px"><input type="checkbox" id="p-stud"${me.mostraStudenti && me.visibile ? ' checked' : ''}${me.visibile ? '' : ' disabled'} aria-describedby="p-stud-hint"><span>Mostra la mia scheda anche agli studenti</span></label>
-<p class="hint" id="p-stud-hint" style="margin-top:4px">Gli studenti verificati, anche di 14 anni, vedono la scheda e i recapiti che mostri e possono scriverti. Rispondi con la correttezza che avrebbe un professore e resta sui canali della scheda. Non contattare per primo in privato un minorenne e non incontrarlo da solo. Puoi togliere la spunta quando vuoi.</p>
+<div class="ct-vis-wrap" style="margin-top:10px"><label class="check"><input type="checkbox" id="p-stud"${me.mostraStudenti && me.visibile ? ' checked' : ''}${me.visibile ? '' : ' disabled'} aria-describedby="p-stud-hint"><span>Mostra la mia scheda anche agli studenti</span></label>${tipHtml('tip-p-stud', 'Perché questa scelta', STUDENTS_TIP, 'scheda')}</div>
+<p class="hint" id="p-stud-hint" style="margin-top:4px">Con gli studenti si usano un tono formale e solo i canali indicati sulla scheda. Non è consentito scrivere per primi in privato a un minorenne né fissare incontri individuali.</p>
 ${deps.profileAiField ? deps.profileAiField(me) : ''}
 </div>
 <button class="b" type="submit" style="margin-top:18px">Salva profilo</button>
@@ -1519,6 +1587,9 @@ ${deps.profileAiField ? deps.profileAiField(me) : ''}
 
   const script = `const COUNTRIES=${jsJson(COUNTRIES)};
 ${TAG_PICKER_JS}
+${TIP_JS}
+agTips();
+const CTIPS=${jsJson(CONTACT_TIPS)};
 const legacyNote=document.getElementById('p-legacy-help');
 let tagsEdited=false,interestsEdited=false;
 const editTags=()=>{tagsEdited=true;if(legacyNote)legacyNote.hidden=true};
@@ -1565,6 +1636,9 @@ function makeRow(item){
     if(custom){valueCol.append(inp);inp.removeAttribute('aria-label')}else{valWrap.append(inp);inp.setAttribute('aria-label','Valore recapito')}
     inp.type=t==='email'?'email':t==='tel'?'tel':t==='li'?'url':'text';
     inp.placeholder=custom?'https://… oppure @utente':PLACE[t]||'';
+    visTxt.textContent=t==='tel'?'Mostra il numero sulla scheda':'Mostra sulla scheda';
+    if(!visTouched)visChk.checked=t!=='tel';
+    tipTxt.textContent=CTIPS[t]||CTIPS.custom;tipBtn.setAttribute('aria-label','Perché questo recapito: '+(sel.selectedOptions[0]?sel.selectedOptions[0].textContent:''));
     closePop();
   };
   dialBtn.addEventListener('click',e=>{
@@ -1610,13 +1684,20 @@ function makeRow(item){
   const visChk=document.createElement('input');visChk.type='checkbox';visChk.checked=item.vis!==false;
   const visTxt=document.createElement('span');visTxt.textContent='Mostra sulla scheda';
   visLbl.append(visChk,visTxt);
+  // A phone number never shows until its own tick is on; a new row follows its type until the tick is touched.
+  let visTouched=Boolean(item.v);visChk.addEventListener('change',()=>{visTouched=true});
+  const visWrap=document.createElement('span');visWrap.className='ct-vis-wrap';
+  const tipId='tip-ct-'+contactRowId;
+  visWrap.innerHTML='<span class="tip"><button type="button" class="tip-btn" aria-describedby="'+tipId+'" aria-expanded="false"><span aria-hidden="true">i</span></button><span class="tip-pop" id="'+tipId+'" role="tooltip" hidden><span class="tip-txt"></span> <a href="/privacy#scheda">Perché lo chiediamo</a></span></span>';
+  visWrap.prepend(visLbl);
+  const tipBtn=visWrap.querySelector('.tip-btn'),tipTxt=visWrap.querySelector('.tip-txt');
   const rem=document.createElement('button');rem.type='button';rem.className='b ghost sm';rem.textContent='Rimuovi';
   rem.addEventListener('click',()=>{const next=row.nextElementSibling;row.remove();updateAdd();(next?.querySelector('select')||addBtn).focus()});
-  bot.append(visLbl,rem);
+  bot.append(visWrap,rem);
   row.append(top,bot);
   row._read=()=>({t:sel.value,v:inp.value.trim(),...(sel.value==='custom'?{l:labelInp.value.trim()}:{}),dial:dialBtn.dataset.dial||'+39',vis:visChk.checked});
   syncType();
-  list.append(row);updateAdd();
+  list.append(row);updateAdd();agTips(row);
   return labelInp;
 }
 
@@ -1632,9 +1713,10 @@ document.getElementById('prof').onsubmit=async e=>{
   try{
     await post('/api/area/profilo',{settore:document.getElementById('p-set').value,citta:document.getElementById('p-cit').value,universita:document.getElementById('p-uni').value,...(tagsEdited?{aiutoTags:picker.tags}:{}),...(interestsEdited?{interessi:interests.tags}:{}),contatti,visibile:document.getElementById('p-vis').checked,studenti:document.getElementById('p-vis').checked&&document.getElementById('p-stud').checked,...(document.getElementById('p-ai')?{trovabileAI:document.getElementById('p-ai').checked}:{})});
     st.textContent='Salvato.';
+    const chi=document.getElementById('scheda-chi');if(chi&&${verified ? 'true' : 'false'}){const v=document.getElementById('p-vis').checked,s2=v&&document.getElementById('p-stud').checked;chi.textContent=v?(s2?${jsJson(AUDIENCE.studenti)}:${jsJson(AUDIENCE.ex)}):${jsJson(AUDIENCE.nascosta)}}
   }catch(x){
     const msg={linkedin:'Il link LinkedIn deve iniziare con https://www.linkedin.com/in/',email:'Inserisci un indirizzo email valido.',tel:'Numero di telefono non valido: controlla prefisso e cifre.',tg:'Lo username Telegram deve avere 5–32 caratteri (lettere, cifre o _).',contatto:'Uno dei recapiti non è valido: controlla tipo e formato.',custom:'Per il recapito personalizzato inserisci un nome breve e un link HTTPS o uno username.',contatti_troppi:'Puoi salvare fino a ${MAX_CONTACTS} recapiti.',...${jsJson(TAG_ERRORS)},troppe:'Troppi tentativi: riprova tra un minuto.'};
-    st.textContent=msg[x.message]||'Non salvato. Riprova.';
+    st.textContent=msg[x.message]||'Salvataggio non riuscito. Riprova.';
   }finally{b.disabled=false;b.removeAttribute('aria-busy')}
 };`;
 
@@ -1655,31 +1737,31 @@ function impostazioniPage(me, curSid, env, sessions = [], cards = [], assistants
   const hasPw = Boolean(me.pw);
   const canRemoveKey = (me.keys?.length || 0) > 1 || hasPw || hasGoogle;
 
-  const reauthUi = !hasPw ? `<div class="reauth-box" id="reauth-box"><p style="margin:0;color:var(--i)"><strong>Conferma la tua identità prima di aggiungere una password</strong></p><p class="hint">Per sicurezza chiediamo una nuova autenticazione prima di modificare le credenziali.</p><div class="reauth-acts">${hasPasskey ? '<button type="button" class="b ghost sm" id="ra-pk" data-ra-pk>Conferma con chiave d’accesso</button>' : ''}${hasGoogle ? '<div id="ra-g" class="gbtn" style="margin-top:0"></div>' : ''}</div><p class="st" id="st-ra" role="status"></p></div>` : '';
+  const reauthUi = !hasPw ? `<div class="reauth-box" id="reauth-box"><p style="margin:0;color:var(--i)"><strong>Conferma la tua identità prima di aggiungere una password</strong></p><p class="hint">Per motivi di sicurezza è richiesta una verifica recente dell’identità prima di modificare le credenziali.</p><div class="reauth-acts">${hasPasskey ? '<button type="button" class="b ghost sm" id="ra-pk" data-ra-pk>Conferma con la passkey</button>' : ''}${hasGoogle ? '<div id="ra-g" class="gbtn" style="margin-top:0"></div>' : ''}</div><p class="st" id="st-ra" role="status"></p></div>` : '';
 
-  const pwSection = `<section class="part first" id="password"><header><h2>Accesso e password</h2><p>${hasPasskey || hasGoogle ? 'La password è facoltativa se entri con la chiave d’accesso o con Google.' : 'Usa almeno 10 caratteri.'}</p><p class="hint">Se cambi dispositivo o dimentichi la password, dalla pagina <a href="/accedi">Accedi</a> puoi chiederci un nuovo link.</p></header><div><div class="box"${hasPasskey ? '' : ' id="passkey"'}>${reauthUi}<form id="npw">
+  const pwSection = `<section class="part first" id="password"><header><h2>Accesso e password</h2><p>${hasPasskey || hasGoogle ? 'La password è facoltativa in caso di accesso tramite passkey (chiave di accesso) o Google.' : 'Lunghezza minima: 10 caratteri.'}</p><p class="hint">In caso di cambio dispositivo o smarrimento della password è possibile richiedere un nuovo link di accesso dalla pagina <a href="/accedi">Accedi</a>.</p></header><div><div class="box"${hasPasskey ? '' : ' id="passkey"'}>${reauthUi}<form id="npw">
 ${hasPw ? '<label for="cpw">Password attuale</label><input id="cpw" type="password" autocomplete="current-password" required>' : ''}
-<label for="n1">${hasPw ? 'Nuova password' : 'Password, se la vuoi'} (almeno 10 caratteri)</label>
+<label for="n1">${hasPw ? 'Nuova password' : 'Imposta password (facoltativa)'} (almeno 10 caratteri)</label>
 <input id="n1" type="password" autocomplete="new-password" minlength="10" required>
 <label for="n2">Ripeti la nuova password</label>
 <input id="n2" type="password" autocomplete="new-password" minlength="10" required>
 <button class="b" style="margin-top:16px">${hasPw ? 'Aggiorna la password' : 'Aggiungi password'}</button>
 <p class="st" id="st-pw" role="status"></p></form></div>
-${hasPasskey ? `<div class="box" id="passkey"><h3>Chiavi d’accesso</h3><p class="hint" style="margin-top:0">Hai ${me.keys.length === 1 ? 'una chiave registrata' : `${me.keys.length} chiavi registrate`} su questo account.</p><ul class="rows">${me.keys.map((k, idx) => `<li><div><strong>Chiave ${idx + 1}</strong><span>Aggiunta: ${esc(formatWhen(k.at))}</span></div>${canRemoveKey ? `<button type="button" class="b ghost sm" data-del-key="${esc(k.id)}">Rimuovi</button>` : ''}</li>`).join('')}</ul><p class="st" id="st-key" role="status"></p></div>` : ''}
+${hasPasskey ? `<div class="box" id="passkey"><h3>Passkey</h3><p class="hint" style="margin-top:0">${me.keys.length === 1 ? '1 passkey registrata' : `${me.keys.length} passkey registrate`} su questo account.</p><ul class="rows">${me.keys.map((k, idx) => `<li><div><strong>Passkey ${idx + 1}</strong><span>Aggiunta: ${esc(formatWhen(k.at))}</span></div>${canRemoveKey ? `<button type="button" class="b ghost sm" data-del-key="${esc(k.id)}">Rimuovi</button>` : ''}</li>`).join('')}</ul><p class="st" id="st-key" role="status"></p></div>` : ''}
 </div></section>`;
 
-  const sessSection = `<section class="part" id="sessioni"><header><h2>Sessioni attive</h2><p>I dispositivi su cui sei entrato negli ultimi 30 giorni. Puoi chiudere le altre sessioni in qualsiasi momento.</p></header><div><div class="box">${sessions.length ? `<ul class="rows" id="ses-list">${sessions.map(s => `<li><div><strong>${esc(s.label || 'Browser')}${s.sid === curSid ? '<span class="badge">Questa sessione</span>' : ''}</strong><span>Accesso: ${esc(formatWhen(s.at))}</span></div>${s.sid && s.sid !== curSid ? `<button type="button" class="b ghost sm" data-rev-ses="${esc(s.sid)}">Chiudi</button>` : ''}</li>`).join('')}</ul>` : '<p style="margin:0">Questa sessione è attiva.</p>'}${otherSessions.length ? '<p style="margin:16px 0 0"><button type="button" class="b ghost sm" id="rev-all">Chiudi tutte le altre sessioni</button></p>' : ''}<p class="st" id="st-ses" role="status"></p></div></div></section>`;
+  const sessSection = `<section class="part" id="sessioni"><header><h2>Sessioni attive</h2><p>Dispositivi autenticati negli ultimi 30 giorni. Le altre sessioni possono essere chiuse in qualsiasi momento.</p></header><div><div class="box">${sessions.length ? `<ul class="rows" id="ses-list">${sessions.map(s => `<li><div><strong>${esc(s.label || 'Browser')}${s.sid === curSid ? '<span class="badge">Questa sessione</span>' : ''}</strong><span>Accesso: ${esc(formatWhen(s.at))}</span></div>${s.sid && s.sid !== curSid ? `<button type="button" class="b ghost sm" data-rev-ses="${esc(s.sid)}">Chiudi</button>` : ''}</li>`).join('')}</ul>` : '<p style="margin:0">Questa sessione è attiva.</p>'}${otherSessions.length ? '<p style="margin:16px 0 0"><button type="button" class="b ghost sm" id="rev-all">Chiudi tutte le altre sessioni</button></p>' : ''}<p class="st" id="st-ses" role="status"></p></div></div></section>`;
 
-  const adultSection = !adult ? `<section class="part" id="maggiore-eta"><header><h2>Passaggio alla maggiore età</h2><p>Il gruppo ${TG_TAG} si apre dai 18 anni.</p></header><div><div class="box"><p>Hai compiuto 18 anni? Chiedi l’attivazione: dopo il controllo puoi ricevere l’invito al gruppo ${TG_TAG}.${isStudent(me) ? '' : ' Nel Profilo scegli poi se mostrare la tua scheda.'}</p><button type="button" class="b" id="ask-adult">Ho compiuto 18 anni: chiedi l’attivazione</button><p class="st" id="st-adult" role="status"></p></div></div></section>` : '';
+  const adultSection = !adult ? `<section class="part" id="maggiore-eta"><header><h2>Passaggio alla maggiore età</h2><p>Il gruppo ${TG_TAG} e il connettore per assistenti AI sono riservati ai maggiorenni (dai 18 anni).</p></header><div><div class="box"><p>Al compimento del 18° anno puoi richiedere l’abilitazione: dopo la verifica saranno disponibili l’invito al gruppo ${TG_TAG} e il connettore per assistenti AI.${isStudent(me) ? '' : ' Dal Profilo potrai gestire la visibilità della tua scheda.'}</p><button type="button" class="b" id="ask-adult">Richiedi abilitazione maggiorenni (18+)</button><p class="st" id="st-adult" role="status"></p></div></div></section>` : '';
 
-  const exitSection = `<section class="part" id="esci-sessione"><header><h2>Uscita</h2><p>Chiudi solo la sessione attiva su questo dispositivo.</p></header><div><div class="box"><h3>Chiudi la sessione</h3><p>Potrai rientrare in qualsiasi momento da Accedi.</p><form method="post" action="/esci"><button class="b ghost">Esci da questo dispositivo</button></form></div></div></section>
-<section class="part danger-zone" id="zona-pericolosa"><header><h2 class="danger-h">${WARN_ICO}<span>Cancellazione dell’account</span></h2><p>Questa azione è definitiva e cancella subito il tuo account sul sito.</p></header><div><div class="box danger"><h3>Esci dalla rete</h3><p>Questa azione cancella subito i tuoi dati sul server dell’area riservata. Entro 30 giorni vieni tolto anche dai gruppi e le tue email vengono cancellate dalla casella dell’associazione.</p>
-<details class="help" id="leave-box" style="margin-top:8px"><summary>Voglio uscire dalla rete e cancellare i miei dati</summary>
-<div class="reauth-box" style="margin-top:10px"><p style="margin:0;color:var(--i)"><strong>Conferma prima la tua identità</strong></p><p class="hint">Per sicurezza chiediamo una nuova autenticazione prima di cancellare l’account.</p>
+  const exitSection = `<section class="part" id="esci-sessione"><header><h2>Uscita</h2><p>Chiude esclusivamente la sessione attiva su questo dispositivo.</p></header><div><div class="box"><h3>Chiudi la sessione</h3><p>È possibile accedere nuovamente in qualsiasi momento dalla pagina Accedi.</p><form method="post" action="/esci"><button class="b ghost">Esci da questo dispositivo</button></form></div></div></section>
+<section class="part danger-zone" id="zona-pericolosa"><header><h2 class="danger-h">${WARN_ICO}<span>Cancellazione dell’account</span></h2><p>Operazione definitiva con effetto immediato sul sito.</p></header><div><div class="box danger"><h3>Esci dalla rete</h3><p>L’operazione cancella immediatamente l’account e i dati presenti sul server dell’area riservata. La rimozione dai gruppi e dalla casella email dell’associazione avviene entro 30 giorni.</p>
+<details class="help" id="leave-box" style="margin-top:8px"><summary>Procedura di uscita e cancellazione dei dati</summary>
+<div class="reauth-box" style="margin-top:10px"><p style="margin:0;color:var(--i)"><strong>Conferma dell’identità</strong></p><p class="hint">Per motivi di sicurezza è richiesta una verifica recente dell’identità prima della cancellazione definitiva.</p>
 ${hasPw ? '<label for="leave-pw">Password attuale</label><input id="leave-pw" type="password" autocomplete="current-password">' : ''}
-${hasPasskey || hasGoogle ? `<div class="reauth-acts">${hasPasskey ? '<button type="button" class="b ghost sm" data-ra-pk>Conferma con chiave d’accesso</button>' : ''}${hasGoogle ? '<div id="leave-ra-g" class="gbtn" style="margin-top:0"></div>' : ''}</div>` : ''}
+${hasPasskey || hasGoogle ? `<div class="reauth-acts">${hasPasskey ? '<button type="button" class="b ghost sm" data-ra-pk>Conferma con la passkey</button>' : ''}${hasGoogle ? '<div id="leave-ra-g" class="gbtn" style="margin-top:0"></div>' : ''}</div>` : ''}
 <p class="st" id="st-leave-ra" role="status"></p></div>
-<label class="check"><input type="checkbox" id="leave-ok"><span>Confermo di voler lasciare Alumni Galilei · Potenza e cancellare subito il mio account sul sito.</span></label>
+<label class="check"><input type="checkbox" id="leave-ok"><span>Confermo di voler lasciare Alumni Galilei · Potenza e cancellare definitivamente l’account sul sito.</span></label>
 <button type="button" class="b danger" id="leave-go" style="margin-top:12px" disabled>Conferma: esci dalla rete</button>
 <p class="st" id="st-leave" role="status"></p></details></div></div></section>`;
 
@@ -1687,20 +1769,20 @@ ${hasPasskey || hasGoogle ? `<div class="reauth-acts">${hasPasskey ? '<button ty
 const sayRa=t=>{say('st-ra',t);say('st-leave-ra',t)};
 document.querySelectorAll('[data-ra-pk]').forEach(btn=>btn.onclick=async()=>{sayRa('');if(!window.PublicKeyCredential){sayRa(${jsJson(NOKEY)});return}btn.setAttribute('aria-busy','true');
 try{const o=await post('/api/area/riautentica-sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
-await post('/api/area/riautentica',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature)});sayRa('Identità confermata per 5 minuti.')}catch(x){sayRa('Conferma non riuscita. Riprova.')}btn.removeAttribute('aria-busy')});
-${hasGoogle ? `window.onGoogleLibraryLoad=()=>{const els=['ra-g','leave-ra-g'].map(id=>document.getElementById(id)).filter(Boolean);if(!els.length)return;google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});sayRa('Identità confermata per 5 minuti.')}catch(x){sayRa('Account Google non corrispondente. Usa l’email con cui sei iscritto.')}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline';els.forEach(el=>google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'large',text:'signin_with',shape:'rectangular',locale:'it'}))};` : ''}
+await post('/api/area/riautentica',{c:o.c,id:b64u(a.rawId),cd:b64u(r.clientDataJSON),ad:b64u(r.authenticatorData),sig:b64u(r.signature)});sayRa('Identità confermata per 5 minuti.')}catch(x){sayRa('Verifica non riuscita. Riprova.')}btn.removeAttribute('aria-busy')});
+${hasGoogle ? `window.onGoogleLibraryLoad=()=>{const els=['ra-g','leave-ra-g'].map(id=>document.getElementById(id)).filter(Boolean);if(!els.length)return;google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});sayRa('Identità confermata per 5 minuti.')}catch(x){sayRa('Account Google non corrispondente. Utilizza l’indirizzo email di iscrizione.')}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline';els.forEach(el=>google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'large',text:'signin_with',shape:'rectangular',locale:'it'}))};` : ''}
 document.getElementById('npw').onsubmit=async e=>{e.preventDefault();say('st-pw','');const p1=document.getElementById('n1').value,p2=document.getElementById('n2').value,cp=document.getElementById('cpw');
-if(p1.length<10){say('st-pw','Almeno 10 caratteri.');return}if(p1!==p2){say('st-pw','Le due password non coincidono.');return}
-try{await post('/api/area/password',{pw:p1,...(cp?{currentPw:cp.value}:{})});say('st-pw','Password salvata.');e.target.reset()}catch(x){say('st-pw',x.message==='riautentica'?'Conferma prima la tua identità (password attuale, chiave d’accesso o Google).':x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Non salvata. Riprova.')}};
-document.querySelectorAll('[data-rev-ses]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await post('/api/area/sessioni/revoca',{sid:b.dataset.revSes});b.closest('li').remove();say('st-ses','Sessione chiusa.')}catch(x){b.disabled=false;say('st-ses','Non riuscita. Riprova.')}});
+if(p1.length<10){say('st-pw','La password deve contenere almeno 10 caratteri.');return}if(p1!==p2){say('st-pw','Le password inserite non coincidono.');return}
+try{await post('/api/area/password',{pw:p1,...(cp?{currentPw:cp.value}:{})});say('st-pw','Password salvata.');e.target.reset()}catch(x){say('st-pw',x.message==='riautentica'?'Conferma prima la tua identità (password attuale, passkey o Google).':x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Salvataggio non riuscito. Riprova.')}};
+document.querySelectorAll('[data-rev-ses]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await post('/api/area/sessioni/revoca',{sid:b.dataset.revSes});b.closest('li').remove();say('st-ses','Sessione chiusa.')}catch(x){b.disabled=false;say('st-ses','Operazione non riuscita. Riprova.')}});
 const revAll=document.getElementById('rev-all');
-if(revAll){revAll.onclick=async()=>{revAll.disabled=true;try{await post('/api/area/sessioni/revoca',{altre:true});document.querySelectorAll('[data-rev-ses]').forEach(b=>b.closest('li').remove());revAll.remove();say('st-ses','Tutte le altre sessioni sono state chiuse.')}catch(x){revAll.disabled=false;say('st-ses','Non riuscita. Riprova.')}}}
-document.querySelectorAll('[data-del-key]').forEach(b=>b.onclick=async()=>{if(!confirm('Rimuovere questa chiave d’accesso?'))return;b.disabled=true;try{await post('/api/area/chiave/rimuovi',{id:b.dataset.delKey});b.closest('li').remove();say('st-key','Chiave rimossa.')}catch(x){b.disabled=false;say('st-key',x.message==='riautentica'?'Conferma prima la tua identità o inserisci la password attuale.':x.message==='ultima'?'Non puoi rimuovere l’unico metodo di accesso attivo.':'Non riuscita. Riprova.')}});
+if(revAll){revAll.onclick=async()=>{revAll.disabled=true;try{await post('/api/area/sessioni/revoca',{altre:true});document.querySelectorAll('[data-rev-ses]').forEach(b=>b.closest('li').remove());revAll.remove();say('st-ses','Tutte le altre sessioni sono state chiuse.')}catch(x){revAll.disabled=false;say('st-ses','Operazione non riuscita. Riprova.')}}}
+document.querySelectorAll('[data-del-key]').forEach(b=>b.onclick=async()=>{if(!confirm('Rimuovere questa passkey?'))return;b.disabled=true;try{await post('/api/area/chiave/rimuovi',{id:b.dataset.delKey});b.closest('li').remove();say('st-key','Passkey rimossa.')}catch(x){b.disabled=false;say('st-key',x.message==='riautentica'?'Conferma prima la tua identità o inserisci la password attuale.':x.message==='ultima'?'Non è possibile rimuovere l’unico metodo di accesso attivo.':'Operazione non riuscita. Riprova.')}});
 const askA=document.getElementById('ask-adult');
-if(askA){askA.onclick=async()=>{askA.setAttribute('aria-busy','true');try{await post('/api/area/maggiorenne',{});askA.disabled=true;say('st-adult','Richiesta inviata: riceverai un’email quando sarà confermata.')}catch(x){say('st-adult','Non è partita. Riprova tra un minuto.')}askA.removeAttribute('aria-busy')}}
+if(askA){askA.onclick=async()=>{askA.setAttribute('aria-busy','true');try{await post('/api/area/maggiorenne',{});askA.disabled=true;say('st-adult','Richiesta inviata: riceverai un’email a verifica completata.')}catch(x){say('st-adult','Invio non riuscito. Riprova tra un minuto.')}askA.removeAttribute('aria-busy')}}
 const lok=document.getElementById('leave-ok'),lgo=document.getElementById('leave-go'),lpw=document.getElementById('leave-pw');
 lok.addEventListener('change',()=>{lgo.disabled=!lok.checked});
-lgo.onclick=async()=>{if(!lok.checked)return;say('st-leave','');lgo.setAttribute('aria-busy','true');try{await post('/api/area/cancella',lpw&&lpw.value?{currentPw:lpw.value}:{});location.href='/'}catch(x){lgo.removeAttribute('aria-busy');say('st-leave',x.message==='riautentica'?'Conferma prima la tua identità (password attuale, chiave d’accesso o Google).':x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Non è andata. Scrivici a info@alumnigalileipz.org.')}};`;
+lgo.onclick=async()=>{if(!lok.checked)return;say('st-leave','');lgo.setAttribute('aria-busy','true');try{await post('/api/area/cancella',lpw&&lpw.value?{currentPw:lpw.value}:{});location.href='/'}catch(x){lgo.removeAttribute('aria-busy');say('st-leave',x.message==='riautentica'?'Conferma prima la tua identità (password attuale, passkey o Google).':x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':'Operazione non riuscita. Scrivi a info@alumnigalileipz.org.')}};`;
 
   return shell('Impostazioni', {nav: accountNav(me, 'impostazioni'), seg: conferme.state(me).paused ? '' : areaSections(me, env), main: `${newBanner(me, required)}<a class="crumb" href="/area">← Torna all’area</a><h1>Impostazioni</h1>${pwSection}${sessSection}${assistants ? assistants.html : ''}${adultSection}${exitSection}`}, {wide: true, home: '/area', script: script + (assistants ? assistants.js : ''), google: hasGoogle, search: {items: areaSearchItems(me, env, cards), adult}});
 }
@@ -1721,7 +1803,7 @@ export async function handle(request, env, ctx, url, deps) {
     if (!(await rateOk(request, env.LIMITER))) return tooMany({referrer: 'no-referrer'});
     const t = url.searchParams.get('t') || '', id = await store.peekInvite(env, t);
     const m = id && await store.getMember(env, id);
-    if (!m) return shell('Link scaduto', {main: '<h1>Link scaduto</h1><p>Questo link non è più valido. Scrivi a <a href="mailto:info@alumnigalileipz.org">info@alumnigalileipz.org</a> e te ne mandiamo un altro.</p>'}, {door: true, referrer: 'no-referrer'});
+    if (!m) return shell('Link scaduto', {main: '<h1>Link scaduto</h1><p>Questo link non è più valido. Scrivi a <a href="mailto:info@alumnigalileipz.org">info@alumnigalileipz.org</a> per richiederne uno nuovo.</p>'}, {door: true, referrer: 'no-referrer'});
     return activatePage(m.v.nome, t);
   }
   if (p === '/accedi') {
@@ -1733,7 +1815,7 @@ export async function handle(request, env, ctx, url, deps) {
   if (p === '/esci') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
     if (request.method !== 'POST') {
-      return shell('Esci', {main: '<h1>Vuoi uscire?</h1><p>Conferma con il pulsante qui sotto per chiudere la sessione su questo dispositivo.</p><form method="post" action="/esci"><button class="b wide">Esci da questo dispositivo</button></form>'}, {door: true, status: 405, headers: {Allow: 'POST'}});
+      return shell('Esci', {main: '<h1>Chiudi la sessione</h1><p>Conferma con il pulsante sottostante per chiudere la sessione su questo dispositivo.</p><form method="post" action="/esci"><button class="b wide">Esci da questo dispositivo</button></form>'}, {door: true, status: 405, headers: {Allow: 'POST'}});
     }
     if (!originOk(request, env)) {
       return shell('Richiesta non valida', {main: '<h1>Richiesta non valida</h1><p>Riprova usando il pulsante Esci nell’area riservata.</p>'}, {door: true, status: 403});
@@ -1768,20 +1850,20 @@ export async function handle(request, env, ctx, url, deps) {
     if (!info) return redirect(`/accedi?next=${encodeURIComponent(p)}`, {}, {referrer: 'no-referrer'});
     const me = info.me, back = '<p style="text-align:center"><a href="/area">Torna all’area riservata</a></p>';
     const door = (title, text, status = 200) => shell(title, {main: `<h1>${esc(title)}</h1><div class="box"><p style="margin:0">${text}</p></div>${back}`}, {door: true, status, referrer: 'no-referrer'});
-    const gone = () => door('Link non valido', 'Questo link non è valido, oppure la persona è già confermata o non è più iscritta.', 404);
+    const gone = () => door('Link non valido', 'Questo link non è valido, oppure l’iscrizione risulta già confermata o non più attiva.', 404);
     const target = await conferme.byLink(env, tok);
     if (!target) return gone();
-    if (target.id === me.id) return door('Il tuo link', 'Questo è il tuo link personale: mandalo a chi ti conosce ed è già iscritto.');
-    if (!isVerified(me)) return door('Solo iscritti verificati', 'Può confermare solo un iscritto verificato. Quando anche il tuo account sarà confermato, potrai aprire di nuovo questo link.', 403);
+    if (target.id === me.id) return door('Il tuo link', 'Questo è il tuo link personale: trasmettilo a un iscritto verificato che ti conosce.');
+    if (!isVerified(me)) return door('Solo iscritti verificati', 'La conferma è riservata agli iscritti verificati. Potrai utilizzare questo link una volta confermato il tuo account.', 403);
     const [c, t, r] = await Promise.all([
       env.DB.prepare('SELECT id, ruolo, verified, verified_at, demo, confirm_banned_until, fakes_confirmed FROM members WHERE id = ?').bind(me.id).first(),
       env.DB.prepare('SELECT id, ruolo, verified, demo FROM members WHERE id = ?').bind(target.id).first(),
       conferme.rules(env)]);
     const why = await conferme.blocker(env, c, t, r);
     if (why === 'mancante') return gone();
-    const acts = why ? `<p class="st">${esc(CONFIRM_ERRORS[why] || 'Per ora non puoi confermare questa persona.')}</p>`
-      : `<p style="margin:16px 0 0;color:var(--i)">Conosco personalmente questa persona e so che ha frequentato il Galilei.</p><div class="conf-acts"><button type="button" class="b" data-azione="conosco">Lo conosco</button><button type="button" class="b ghost sm" data-azione="non-conosco">Non lo conosco</button><button type="button" class="b ghost sm" data-azione="segnala">Segnala</button></div><p class="st" role="status"></p>`;
-    return shell('Conferma un iscritto', {main: `<h1>Conferma un iscritto</h1><div class="box" data-link-conf="${esc(tok)}"><p style="margin:0"><strong>${esc(target.nome)}</strong><br>${whoLine(target)}</p>${acts}</div><p class="hint" style="text-align:center">Chi ti ha mandato il link non saprà se hai risposto «Non lo conosco».</p>${back}`},
+    const acts = why ? `<p class="st">${esc(CONFIRM_ERRORS[why] || 'Al momento non è possibile confermare questo iscritto.')}</p>`
+      : `<p style="margin:16px 0 0;color:var(--i)">Confermo di conoscere personalmente questa persona e che ha frequentato il Liceo Galilei.</p><div class="conf-acts"><button type="button" class="b" data-azione="conosco">Lo conosco</button><button type="button" class="b ghost sm" data-azione="non-conosco">Non lo conosco</button><button type="button" class="b ghost sm" data-azione="segnala">Segnala</button></div><p class="st" role="status"></p>`;
+    return shell('Conferma un iscritto', {main: `<h1>Conferma un iscritto</h1><div class="box" data-link-conf="${esc(tok)}"><p style="margin:0"><strong>${esc(target.nome)}</strong><br>${whoLine(target)}</p>${acts}</div><p class="hint" style="text-align:center">L’esito «Non lo conosco» non viene comunicato a chi ha inviato il link.</p>${back}`},
       {door: true, referrer: 'no-referrer', script: why ? '' : CONF_JS});
   }
   if (p === '/area') {
@@ -1795,7 +1877,7 @@ export async function handle(request, env, ctx, url, deps) {
       return areaPage(me, [], pageEnv(env, me, wa), {people, sent, link, required});
     }
     const [cards, inbox] = await Promise.all([listVisibleCards(env, me), conferme.inbox(env, me.id)]);
-    return areaPage(me, cards, pageEnv(env, me, wa), {inbox});
+    return areaPage(me, cards, pageEnv(env, me, wa), {inbox, invite: {launch: conferme.inLaunch(env), launchEnd: conferme.launchEnd(env)}});
   }
   if (p === '/area/profilo') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
@@ -2270,6 +2352,12 @@ export async function handle(request, env, ctx, url, deps) {
     return json({ok: true});
   }
 
+  // «Invita chi conosci»: any verified member (students too: their invites are for students only).
+  if (p === '/api/area/invito') {
+    const res = await conferme.createInvite(env, me, origin);
+    return res.ok ? json({ok: true, link: res.link, expires: res.expires, soloStudenti: res.soloStudenti}) : json({ok: false, error: res.error}, res.status);
+  }
+
   // The card: adult ex students only (a «nuovo» one may fill it in; nobody sees it until they are verified).
   if (p === '/api/area/profilo' && !hasCard(me)) return json({ok: false, error: 'accesso'}, 403);
   if (p !== '/api/area/profilo' && (!isAdult(me) || !isVerified(me))) return json({ok: false, error: 'accesso'}, 403);  // the rest: verified adults
@@ -2299,8 +2387,10 @@ export async function handle(request, env, ctx, url, deps) {
       if (data.contatti.length > MAX_CONTACTS) return invalid('contatti_troppi');
       contatti = [];
       const existing = memberContacts(me);
-      // Default only new rows to visible; omission must not unhide a saved contact.
-      const visibility = (raw, t, v, l) => raw.vis ?? !existing.some(c => c.t === t && c.v === v && c.l === l && !c.vis);
+      // Default only new rows to visible (a new phone number to hidden); omission must not unhide a saved contact.
+      const visibility = (raw, t, v, l) => raw.vis ?? (contactVisibleByDefault(t)
+        ? !existing.some(c => c.t === t && c.v === v && c.l === l && !c.vis)
+        : existing.some(c => c.t === t && c.v === v && c.l === l && c.vis));
       for (const raw of data.contatti) {
         if (!raw || typeof raw !== 'object') return invalid('contatto');
         const t = raw.t;

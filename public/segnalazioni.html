@@ -12,7 +12,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:400 1.0625rem/1.6 Ge
 main{max-width:68ch;margin:0 auto;padding:28px 20px 72px}
 .top{display:inline-flex;align-items:center;gap:10px;color:inherit;text-decoration:none;font:500 1.375rem/1 Garamond,Georgia,serif;margin-bottom:36px;min-height:44px}.top img{width:36px;height:36px}
 h1{font:500 clamp(2rem,6vw,2.75rem)/1.1 Garamond,Georgia,serif;margin:0 0 18px}h2{font:500 1.6rem/1.2 Garamond,Georgia,serif;margin:40px 0 10px}
-li{margin:6px 0}a{color:var(--petrol);text-underline-offset:3px}code{font:500 .92em/1.4 ui-monospace,Menlo,monospace;background:color-mix(in srgb,var(--rule) 45%,transparent);border-radius:4px;padding:1px 5px;overflow-wrap:anywhere}
+li{margin:6px 0}mark{background:color-mix(in srgb,#E3B54A 40%,transparent);color:inherit;padding:0 .08em;border-radius:2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}[id]{scroll-margin-top:16px}li:target{outline:2px solid color-mix(in srgb,var(--petrol) 50%,transparent);outline-offset:4px;border-radius:2px}a{color:var(--petrol);text-underline-offset:3px}code{font:500 .92em/1.4 ui-monospace,Menlo,monospace;background:color-mix(in srgb,var(--rule) 45%,transparent);border-radius:4px;padding:1px 5px;overflow-wrap:anywhere}
 .report{display:grid;gap:6px;margin-top:8px;font:500 .95rem/1.4 system-ui,sans-serif}.report label{margin-top:10px;font-weight:600}.report label span{font-weight:500;color:var(--quiet)}
 .report input,.report textarea{font:500 1rem/1.45 system-ui,sans-serif;color:var(--ink);background:var(--field);border:1px solid var(--quiet);border-radius:6px;padding:9px 10px;min-height:44px;box-sizing:border-box;width:100%}
 .report button{justify-self:start;margin-top:14px;min-height:46px;padding:0 18px;border:0;border-radius:6px;background:var(--act);color:var(--on-act);font:600 1rem system-ui,sans-serif;cursor:pointer}
@@ -39,20 +39,20 @@ const a=window.navigation&&navigation.activation,legal=u=>['privacy','cookie','r
 t.finished.finally(()=>{delete d.dataset.vtBack;delete d.dataset.vtSwap;names().forEach(n=>n.style.viewTransitionName='');done()})})})()</script></head><body><main>
 <a class="top" href="/"><img src="mark.svg" alt=""><span>Alumni Galilei · Potenza</span></a>
 <h1>Segnalazioni</h1>
-<p>Se ricevi messaggi indesiderati, vedi violare le regole o hai bisogno di aiuto per un problema nella rete, scrivi alla rete con il modulo qui sotto, anche senza dire chi sei, oppure a <a href="mailto:info@alumnigalileipz.org">info@alumnigalileipz.org</a>. Non pubblicare nei gruppi i dati della persona coinvolta.</p>
-<p>Ogni segnalazione la legge chi gestisce la rete e la tratta con discrezione: non la vede nessun altro. Di norma la risposta arriva entro 7 giorni, se hai lasciato un contatto. Chi gestisce la rete può rimuovere contenuti, profili falsi e persone dai gruppi; se la segnalazione riguarda un minorenne o un possibile reato, ne informa, quando serve, i genitori, la scuola o le autorità. Si conserva solo quello che serve, per 12 mesi dalla chiusura.</p>
-<p>Se sei in pericolo non aspettare una risposta: chiama il <a href="tel:112">112</a>. Se sei minorenne e vuoi parlare con qualcuno, puoi chiamare il <a href="tel:114">114</a> Emergenza Infanzia o il Telefono Azzurro al <a href="tel:19696">19696</a>, attivi giorno e notte.</p>
+<p>In caso di messaggi indesiderati, violazioni del regolamento o situazioni che richiedano intervento, è possibile inviare una segnalazione, anche anonima, con il modulo qui sotto oppure scrivendo a <a href="mailto:info@alumnigalileipz.org">info@alumnigalileipz.org</a>. È vietato pubblicare nei gruppi i dati della persona segnalata.</p>
+<p>La segnalazione è visibile solo ai responsabili della rete. L'identità di chi segnala resta riservata. Se è indicato un recapito, il riscontro arriva di norma entro 7 giorni. I responsabili della rete possono rimuovere contenuti, eliminare profili falsi ed escludere utenti dai gruppi; nei casi che coinvolgano minorenni o possibili reati vengono informati, ove necessario, i genitori, la scuola o le autorità competenti. I dati della segnalazione sono conservati per 12 mesi dalla chiusura.</p>
+<p>In situazioni di pericolo immediato non attendere risposta: chiama il <a href="tel:112">112</a>. I minorenni che hanno bisogno di ascolto o di aiuto immediato possono contattare il <a href="tel:114">114</a> Emergenza Infanzia o il Telefono Azzurro al <a href="tel:19696">19696</a>, attivi 24 ore su 24.</p>
 <form class="report" id="report" novalidate>
 <h2>Invia una segnalazione</h2>
-<label for="r-msg">Cosa è successo</label>
+<label for="r-msg">Descrizione dell’accaduto</label>
 <textarea id="r-msg" rows="6" maxlength="4000" required aria-describedby="r-err"></textarea>
-<label for="r-nome">Il tuo nome <span>(facoltativo)</span></label>
+<label for="r-nome">Nome e cognome <span>(facoltativo)</span></label>
 <input id="r-nome" maxlength="120" autocomplete="name">
-<label for="r-mail">Email per risponderti <span>(facoltativa: senza, la segnalazione è anonima)</span></label>
+<label for="r-mail">Email di contatto <span>(facoltativa; senza indirizzo la segnalazione resta anonima)</span></label>
 <input id="r-mail" type="email" maxlength="200" autocomplete="email">
 <div class="trap" aria-hidden="true"><label for="r-sito">Sito web</label><input id="r-sito" tabindex="-1" autocomplete="off"></div>
 <p class="err" id="r-err" role="alert"></p>
-<button type="submit">Invia la segnalazione</button>
+<button type="submit">Invia segnalazione</button>
 <p class="status" id="r-status" role="status" tabindex="-1" hidden></p>
 </form>
 <script>
@@ -60,17 +60,17 @@ const f = document.getElementById('report'), err = document.getElementById('r-er
 f.addEventListener('submit', async e => {
   e.preventDefault(); err.textContent = '';
   const messaggio = f['r-msg'].value.trim(), contatto = f['r-mail'].value.trim();
-  if (messaggio.length < 10) { err.textContent = 'Scrivi almeno qualche parola su cosa è successo.'; f['r-msg'].focus(); return; }
-  if (contatto && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contatto)) { err.textContent = 'L’email non sembra valida: correggila o lasciala vuota.'; f['r-mail'].focus(); return; }
+  if (messaggio.length < 10) { err.textContent = 'Descrivi l’accaduto in almeno 10 caratteri.'; f['r-msg'].focus(); return; }
+  if (contatto && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contatto)) { err.textContent = 'L’indirizzo email non è valido: correggilo o lascia il campo vuoto.'; f['r-mail'].focus(); return; }
   btn.disabled = true; btn.textContent = 'Invio in corso…';
   try {
     const r = await fetch('/api/segnalazione', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({messaggio, contatto, nome: f['r-nome'].value.trim(), sito_web: f['r-sito'].value})});
     if (!r.ok) throw new Error(r.status);
     f.querySelectorAll('label,textarea,input,button,.err').forEach(n => n.hidden = true);
-    st.textContent = contatto ? 'Grazie. L’abbiamo ricevuta e ti rispondiamo entro 7 giorni.' : 'Grazie. L’abbiamo ricevuta.';
+    st.textContent = contatto ? 'Segnalazione ricevuta. Il riscontro viene inviato entro 7 giorni.' : 'Segnalazione ricevuta.';
   } catch (x) {
-    btn.disabled = false; btn.textContent = 'Invia la segnalazione';
-    st.textContent = x.message === '429' ? 'Troppi invii in poco tempo. Riprova tra un minuto.' : 'Non è partita. Controlla la connessione e riprova, oppure scrivi a info@alumnigalileipz.org.';
+    btn.disabled = false; btn.textContent = 'Invia segnalazione';
+    st.textContent = x.message === '429' ? 'Troppi invii in breve tempo. Riprova tra un minuto.' : 'Invio non riuscito. Verifica la connessione e riprova, oppure scrivi a info@alumnigalileipz.org.';
   }
   st.hidden = false; st.focus();
 });

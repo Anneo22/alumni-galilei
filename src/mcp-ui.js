@@ -98,7 +98,7 @@ function profilo(d){
   const base=origin(d.link_profilo);
   const p={nome:d.nome,settore:d.settore,citta:d.citta,universita:d.universita,tag:d.tag,interessi:d.interessi,link:d.link_scheda||d.link_profilo};
   const ident=d.diploma?[['Diploma',d.diploma],['Sezione',d.sezione]]:d.ruolo==='studente'?[['Ruolo','Studente'],['Sezione',d.sezione]]:[];
-  const state=(d.scheda_visibile?'Scheda visibile agli altri ex studenti':'Scheda nascosta')+' · '+(d.trovabile_assistenti&&d.scheda_visibile?'trovabile dagli assistenti':'non trovabile dagli assistenti');
+  const state=d.ruolo==='studente'?'Gli studenti non dispongono di una scheda':(d.scheda_visibile?(d.visibile_studenti?'Scheda visibile agli altri ex studenti e agli studenti':'Scheda visibile agli altri ex studenti'):'Scheda nascosta')+' · '+(d.trovabile_assistenti&&d.scheda_visibile?'trovabile dagli assistenti':'non trovabile dagli assistenti');
   if(d.salvato&&d.salvato.length)root.append(el('p','nota','Profilo salvato.'));
   const ul=el('ul','grid');ul.append(card(p,{base,me:true,identity:ident,edit:d.link_profilo,state}));const s=el('div','scroll');s.append(ul);root.append(s);
   foot(d.link_community,'Community');

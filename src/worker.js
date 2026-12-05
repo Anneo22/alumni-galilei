@@ -132,7 +132,7 @@ export function profileRows(v) {
       ? (v.ruolo === 'studente' ? 'maggiorenne (dichiarato): verificare 18+ per Telegram' : 'maggiorenne')
       : 'almeno 14 anni, minorenne (dichiarato): community WhatsApp dopo la conferma; niente Telegram'],
     ['Aggiornamenti', v.aggiornamenti ? 'sì' : 'no'],
-    v.settore ? ['Di cosa si occupa', v.settore] : null,
+    v.settore ? ['Attività o settore', v.settore] : null,
     v.citta ? ['Città o area', v.citta] : null,
     v.universita ? ['Università', v.universita] : null,
     v.aiutoTags?.length ? ['Può aiutare su', v.aiutoTags.join(' · ')] : null,
@@ -215,18 +215,25 @@ export async function telegramInvite(env, v, fetcher = fetch, ttl = 30 * DAY) {
 }
 
 // The welcome, sent from info@ at sign-up: the access link, then how to get confirmed. Groups open only once verified.
-export function welcome(v, {invito = '', link: personale = '', required = 1} = {}) {
+export function welcome(v, {invito = '', link: personale = '', required = 1, invitato = ''} = {}) {
   const chi = required > 1 ? 'due iscritti verificati confermano' : 'un iscritto verificato conferma';
-  return {to: v.email, subject: 'La tua iscrizione ad Alumni Galilei',
-    body: `Ciao ${first(v.nome)},\n\nla tua iscrizione ad Alumni Galilei · Potenza è attiva.` +
-      (invito ? `\n\nPer entrare nell’area riservata apri questo link: ${invito}\nIl link vale una volta sola, per 30 giorni: ti chiede di creare una chiave d’accesso (impronta, viso o codice del telefono) oppure una password. In seguito si entra da ${SITE}/accedi` : '') +
-      `\n\nPer ora il tuo account è «nuovo»: le schede degli iscritti e i gruppi della rete si aprono quando ${chi} di conoscerti. Puoi chiederlo dall’area riservata, con «Mi conosci?» accanto al nome di chi conosci${personale ? `, oppure mandando questo link personale a chi ti conosce ed è già iscritto: ${personale}` : '.'}` +
-      `\n\nSenza conferma, dopo 14 giorni l’account va in pausa e dopo 60 giorni si cancella con tutti i dati.\n\nPer uscire dalla rete o cancellare i tuoi dati rispondi a questa email.${FIRMA}`};
+  const access = invito ? `\n\nPer accedere all’area riservata utilizza questo link: ${invito}\nIl link è monouso e valido per 30 giorni: consente di configurare una passkey (chiave di accesso: impronta, riconoscimento del volto o codice del dispositivo) oppure una password. Per gli accessi successivi è disponibile la pagina ${SITE}/accedi` : '';
+  // Signed up through a personal invite: the inviter's confirmation is already recorded ('verificato' or 'parziale').
+  if (invitato === 'verificato') {
+    return {to: v.email, subject: 'Iscrizione ad Alumni Galilei · Potenza',
+      body: `Gentile ${v.nome},\n\nla tua iscrizione ad Alumni Galilei · Potenza è attiva e confermata tramite l’invito ricevuto.` + access +
+        `\n\nNell’area riservata sono disponibili le schede e gli inviti ai gruppi corrispondenti alla tua età.\n\nPer lasciare la rete o richiedere la cancellazione dei dati rispondi a questa email.${FIRMA}`};
+  }
+  const lead = invitato === 'parziale' ? `\n\nLa conferma dell’iscritto che ti ha invitato è registrata. È necessaria una seconda conferma: le schede e i gruppi diventano accessibili quando ${chi} la tua appartenenza al Galilei.` : `\n\nL’account è attivo in stato «nuovo»: le schede e i gruppi diventano accessibili quando ${chi} la tua appartenenza al Galilei.`;
+  return {to: v.email, subject: 'Iscrizione ad Alumni Galilei · Potenza',
+    body: `Gentile ${v.nome},\n\nla tua iscrizione ad Alumni Galilei · Potenza è stata registrata.` + access +
+      `${lead} Puoi richiedere la conferma dall’area riservata tramite «Mi conosci?»${personale ? `, oppure inviando questo link personale a un iscritto verificato che ti conosce: ${personale}` : '.'}` +
+      `\n\nIn assenza di conferma, l’account viene sospeso dopo 14 giorni e cancellato integralmente dopo 60 giorni.\n\nPer lasciare la rete o richiedere la cancellazione dei dati rispondi a questa email.${FIRMA}`};
 }
 // To a verified member someone asked «Mi conosci?»: the same notice the witnesses used to get, without the person's name.
-export const askNotice = (to, base = SITE) => ({to, subject: 'Una conferma nell’area riservata',
-  text: `Un nuovo iscritto ad Alumni Galilei ti chiede di confermare che vi conoscete. Apri ${base}/area#da-confermare per rispondere. Conferma solo se conosci la persona e sai che ha frequentato il Galilei.${FIRMA}`});
-export const reachOut = v => ({to: v.email, subject: 'Collaborare con Alumni Galilei', body: `Ciao ${first(v.nome)},\n\ngrazie per esserti fatto avanti.${FIRMA}`});
+export const askNotice = (to, base = SITE) => ({to, subject: 'Richiesta di conferma nell’area riservata',
+  text: `Un nuovo iscritto ad Alumni Galilei ha richiesto la tua conferma di appartenenza. Accedi a ${base}/area#da-confermare per rispondere. Conferma esclusivamente se conosci personalmente la persona e sei certo che abbia frequentato il Liceo Galilei.${FIRMA}`});
+export const reachOut = v => ({to: v.email, subject: 'Collaborazione con Alumni Galilei · Potenza', body: `Gentile ${v.nome},\n\ngrazie per la disponibilità manifestata.${FIRMA}`});
 
 // Gmail opens a new message already written, in the association account; mailto is the fallback for any other app.
 export const gmail = (m, account) => `https://mail.google.com/mail/?authuser=${encodeURIComponent(account)}&view=cm&fs=1&to=${encodeURIComponent(m.to)}&su=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
@@ -271,7 +278,7 @@ export const mails = {
   iscritto: (v, at) => {
     const title = `Nuova iscrizione: ${v.nome}`, lead = `${RUOLO[v.ruolo]} · ${annoLabel(v)} ${v.anno} · sezione ${v.sezione}`;
     const rows = profileRows(v), dash = `${SITE}/fondatori#tile-richieste`;
-    const foot = `Arrivata il ${when(at)}. Resta «nuovo», senza schede né gruppi, finché un iscritto verificato non conferma di conoscerlo; senza conferma va in pausa dopo 14 giorni e si cancella dopo 60. Dalla Dashboard: «Verifica» a mano o «Profilo falso: rimuovi».`;
+    const foot = `Arrivata il ${when(at)}. Resta «nuovo», senza schede né gruppi, finché un iscritto verificato non ne conferma l’appartenenza; senza conferma viene sospeso dopo 14 giorni e cancellato dopo 60. Dalla Dashboard: «Verifica» manuale o «Profilo falso: rimuovi».`;
     return {subject: `Iscrizione: ${v.nome} · ${RUOLO[v.ruolo]} ${v.anno} ${v.sezione}`, replyTo: v.email,
       text: `${title}\n${lead}\n\n${rows.map(([k, x]) => `${k}: ${x}`).join('\n')}\n\nDashboard: ${dash}\n\n${foot}`,
       html: letter({title, preview: `${lead}. Iscritto come nuovo, da confermare.`, lead, rows, buttons: [{href: dash, label: 'Apri la dashboard'}], foot})};
@@ -303,18 +310,18 @@ export const mails = {
   segnala: (r, at) => {
     const reason = store.REPORT_REASONS[r.motivo] || r.motivo, title = `${r.reporter} segnala ${r.target}`;
     const rows = [['Chi segnala', r.reporter], ['Scheda segnalata', r.target], ['Motivo', reason]];
-    const foot = `Arrivata il ${when(at)} dalla directory. Leggetela in due e archiviatela dalla Dashboard fondatori quando è gestita: chi è segnalato non sa chi l’ha segnalato.`;
+    const foot = `Arrivata il ${when(at)} dalla directory. Esaminatela congiuntamente e archiviatela dalla Dashboard fondatori a gestione conclusa: l’identità di chi segnala resta riservata.`;
     return {subject: `Segnalazione dalla directory: ${r.target}`, replyTo: r.reporterEmail,
       text: `${title}\n${rows.map(([k, x]) => `${k}: ${x}`).join('\n')}${r.nota ? `\n\nNota: ${r.nota}` : ''}\n\nDashboard: ${SITE}/fondatori#tile-segnalazioni\n\n${foot}`,
       html: letter({title, preview: `${reason}.`, lead: reason, rows, text: r.nota || '', buttons: [{href: `${SITE}/fondatori#tile-segnalazioni`, label: 'Apri la dashboard'}], foot})};
   },
   segnalazione: (v, at, env) => {
     const title = v.nome ? `Segnalazione di ${v.nome}` : 'Nuova segnalazione', lead = v.contatto || 'Anonima: nessun contatto';
-    const foot = `Arrivata il ${when(at)}. Leggetela in due e trattatela con discrezione: prima risposta entro 7 giorni. Procedura in registro-trattamenti.md.`;
+    const foot = `Arrivata il ${when(at)}. Esaminatela congiuntamente con riservatezza: prima risposta entro 7 giorni. Procedura in registro-trattamenti.md.`;
     return {subject: `Segnalazione${v.nome ? ': ' + v.nome : ''}`, replyTo: v.contatto,
       text: `${title}\n${lead}\n\n${v.messaggio}\n\n${foot}`,
       html: letter({title, preview: v.messaggio.slice(0, 90), lead, text: v.messaggio,
-        buttons: v.contatto ? [{href: gmail({to: v.contatto, subject: 'La tua segnalazione', body: `Grazie per averci scritto.${FIRMA}`}, env.TO), label: 'Rispondi'}] : [], foot})};
+        buttons: v.contatto ? [{href: gmail({to: v.contatto, subject: 'Riscontro alla segnalazione · Alumni Galilei', body: `Gentile utente,\n\nconfermiamo la ricezione della segnalazione.${FIRMA}`}, env.TO), label: 'Rispondi'}] : [], foot})};
   },
 };
 
@@ -369,7 +376,7 @@ main{width:100%;max-width:30rem;background:var(--c);border:1px solid var(--r);bo
 <body><main><img src="/mark.svg" alt=""><h1>${esc(title)}</h1><p>${text}</p>${extra || '<a class="b" href="/">Vai al sito</a>'}</main></body></html>`,
     {status, headers: h});
 }
-const tooManyPage = () => page('Troppi tentativi', 'Hai fatto troppe richieste: riprova tra un minuto.', '', 429);
+const tooManyPage = () => page('Troppi tentativi', 'Sono state effettuate troppe richieste: riprova tra un minuto.', '', 429);
 
 export async function rateOk(request, limiter) {
   if (!limiter) return true;
@@ -402,12 +409,15 @@ async function infoQueue(env, ctx, msg) {
 }
 
 // A new member, «nuovo»: account, one-use access link, personal confirmation link, welcome and the founders' notice.
+// With a personal invite token (invitoToken) the inviter's confirmation is recorded at once (src/conferme.js).
 // Returns '' when the email already belongs to a member (nothing changes, and the answer to the form is the same).
-export async function join(env, ctx, v, {at = new Date().toISOString(), origin = SITE, notify = true} = {}) {
+export async function join(env, ctx, v, {at = new Date().toISOString(), origin = SITE, notify = true, invitoToken = ''} = {}) {
   const id = await area.createMember(env, v, {nuovo: true});
   if (!id) return '';
+  const used = invitoToken ? await conferme.useInvite(env, invitoToken, id) : null;
+  const invitato = used?.ok ? (used.verified ? 'verificato' : 'parziale') : '';
   const [invito, personale, r] = await Promise.all([area.invite(env, id, origin), conferme.personalLink(env, id, origin), conferme.rules(env)]);
-  const m = welcome(v, {invito, link: personale, required: r.required});
+  const m = welcome(v, {invito, link: personale, required: r.required, invitato});
   await infoQueue(env, ctx, {to: m.to, subject: m.subject, text: m.body});
   if (notify) await queue(env, ctx, mails.iscritto(v, at), isProva(v.email));
   return id;
@@ -419,9 +429,19 @@ async function iscrizione(request, env, ctx) {
   const v = validate(data); if (Array.isArray(v)) return json({ok: false, error: 'campi', campi: v}, 400);
   if (env.AREA !== '1') return json({ok: false, error: 'chiuso'}, 503);
   const b = await kvBudget(env, 4); if (!b.ok) return b.error;
-  await join(env, ctx, v, {origin: SITE});
+  // A personal invite link (/?invito=<token>): the answer stays the same whether or not it applied (no account probing).
+  const invitoToken = typeof data.invito === 'string' && /^[0-9a-f]{32}$/.test(data.invito) ? data.invito : '';
+  await join(env, ctx, v, {origin: SITE, invitoToken});
   await b.commit();
   return json({ok: true});
+}
+
+// The sign-up form, opened from a personal invite link, asks who invited and whether the invite is for students only.
+async function invitoInfo(request, env) {
+  const {data, error} = await readJson(request, env); if (error) return error;
+  if (env.AREA !== '1') return json({ok: false, error: 'chiuso'}, 503);
+  const info = await conferme.inviteInfo(env, data?.t);
+  return info ? json({ok: true, nome: info.nome, soloStudenti: info.soloStudenti}) : json({ok: false, error: 'invito'}, 404);
 }
 
 // Requests sent before open joining: each becomes an unverified member, with the clock starting now (cron, once).
@@ -457,7 +477,7 @@ export async function performMemberAction(env, url, {id, a}) {
     const msg = {
       to: updated.v.email,
       subject: 'Accesso maggiorenni attivo · Alumni Galilei',
-      body: `Ciao ${first(updated.v.nome)},\n\nabbiamo confermato la tua maggiore età nell’area riservata.${updated.v.ruolo === 'ex' ? ' Ora puoi consultare le schede degli altri ex studenti e, se vuoi, attivare la tua dal Profilo: resta nascosta finché non scegli di mostrarla.' : ''}${tg ? `\n\nOra puoi entrare nel gruppo Telegram, aperto dai 18 anni: ${tg}` : ''}\n\nRegolamento: ${SITE}/regole${FIRMA}`,
+      body: `Gentile ${updated.v.nome},\n\nla maggiore età è stata confermata nell’area riservata.${updated.v.ruolo === 'ex' ? ' Le schede degli altri ex studenti sono ora consultabili e puoi gestire la visibilità della tua scheda dal Profilo.' : ' Sono ora disponibili il gruppo Telegram e il connettore per assistenti AI.'}${tg ? `\n\nInvito al gruppo Telegram (riservato ai maggiorenni): ${tg}` : ''}\n\nRegolamento: ${SITE}/regole${FIRMA}`,
     };
     return {ok: true, action: a, id, nome: updated.v.nome, email: updated.v.email, message: msg, gmail: gmail(msg, env.TO), mailto: mailto(msg)};
   }
@@ -465,8 +485,8 @@ export async function performMemberAction(env, url, {id, a}) {
   await store.deleteThrottle(env, `aiuto:${id}`);
   const msg = {
     to: m.v.email,
-    subject: 'Il tuo nuovo link per l’area riservata',
-    body: `Ciao ${first(m.v.nome)},\n\necco il nuovo link per entrare: ${inv}\nVale una volta sola, per 30 giorni.${FIRMA}`,
+    subject: 'Nuovo link di accesso all’area riservata',
+    body: `Gentile ${m.v.nome},\n\nil nuovo link di accesso all’area riservata è il seguente: ${inv}\nIl link è monouso e valido per 30 giorni.${FIRMA}`,
   };
   return {ok: true, action: a, id, nome: m.v.nome, email: m.v.email, inviteUrl: inv, message: msg, gmail: gmail(msg, env.TO), mailto: mailto(msg)};
 }
@@ -479,7 +499,7 @@ async function readFormData(request) {
 // The Approva / Rifiuta links in old notices: nothing is decided any more. Requests already waiting became «nuovo» members.
 async function esito(request, env) {
   if (!(await rateOk(request, env.AREA_LIMITER))) return tooManyPage();
-  return page('Iscrizioni dirette', 'Le iscrizioni non aspettano più una decisione: chi si iscrive entra subito come «nuovo» e la conferma arriva da un iscritto che lo conosce. Le richieste in attesa sono diventate iscrizioni «nuove».', '<a class="b" href="/fondatori#tile-richieste">Apri la Dashboard fondatori</a>', 410);
+  return page('Iscrizioni dirette', 'Le iscrizioni non richiedono più approvazione preventiva: ogni iscrizione attiva immediatamente un account «nuovo» in attesa di conferma da parte di iscritti verificati. Le richieste precedenti sono state convertite in account «nuovi».', '<a class="b" href="/fondatori#tile-richieste">Apri la Dashboard fondatori</a>', 410);
 }
 
 // Founders' links for one member (from the approval page or email): new invite, revoke access, or confirm adulthood.
@@ -522,7 +542,7 @@ async function accesso(request, env, url) {
   }
   const res = await performMemberAction(env, url, {id, a});
   if (!res.ok) return page('Nessun accesso', 'Questa persona non ha più accesso all’area riservata.');
-  if (a === 'revoca') return page('Accesso rimosso', `${who}<br><br>Non può più entrare e la sua scheda è sparita dall’area riservata. Rimuovilo anche dai gruppi.`);
+  if (a === 'revoca') return page('Accesso rimosso', `${who}<br><br>L’accesso è stato revocato e la scheda è stata rimossa dall’area riservata. Procedi alla rimozione anche dai gruppi.`);
   if (a === 'maggiorenne') {
     return page('Maggiore età confermata', `${who}<br><br>Ora può ricevere l’invito al gruppo Telegram. Il messaggio di conferma è pronto in Gmail.`, `<a class="b" href="${esc(res.gmail)}" rel="noopener noreferrer">Scrivilo in Gmail</a><br><a class="s" href="${esc(res.mailto)}">Oppure con un’altra app</a>`);
   }
@@ -593,6 +613,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url), p = url.pathname;
     if (p === '/api/iscrizione') return iscrizione(request, env, ctx);
+    if (p === '/api/invito') return invitoInfo(request, env);
     if (p === '/tag-aiuto.js') return tagScript(request);
     if (p === '/api/esito') return esito(request, env);
     if (p === '/api/collabora' && env.AREA !== '1') return collabora(request, env, ctx);  // with the area on, Collabora lives inside it

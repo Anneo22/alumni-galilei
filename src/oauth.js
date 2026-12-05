@@ -9,7 +9,7 @@
 //   POST /oauth/token                                   authorization_code (S256 PKCE) and rotating refresh_token
 //   POST /oauth/revoke                                  RFC 7009
 //
-// Only verified adult members can authorise. Every token is checked against the live member row on every call:
+// Only verified adult members can authorise (ex students, and students from 18). Every token is checked against the live member row on every call:
 // leaving the network, a founder's revocation (both delete the member, cascading grants and tokens) or a
 // disconnect from Impostazioni › Assistenti collegati stops access at once. Codes and tokens are stored hashed.
 // Redirects are limited to the hosted callbacks of Claude, ChatGPT and VS Code, and to loopback addresses
@@ -242,21 +242,22 @@ export async function revokeGrant(env, memberId, grantId) {
   return Boolean(row);
 }
 
-// Who may use the connector: verified adult ex students (current students have no card; «nuovo» members are not verified yet).
-const ELIGIBLE = "(m.adult = 1 AND m.verified = 1 AND m.ruolo = 'ex')";
+// Who may use the connector: verified adults, ex students and students 18+ (Claude's terms require 18+, ChatGPT asks
+// for parental consent under 18: 14–17 stay out). «nuovo» members are not verified yet.
+const ELIGIBLE = "(m.adult = 1 AND m.verified = 1)";
 
 // The live check behind every assistant call: token not expired, grant alive, resource right, member still a verified adult.
 export async function verifyAccess(env, token, resource) {
   if (typeof token !== 'string' || !/^agt_[A-Za-z0-9_-]{40,60}$/.test(token)) return null;
   const row = await env.DB.prepare(
-    `SELECT g.id AS grant_id, g.member_id, g.client_id, g.scope, g.resource, g.label, ${ELIGIBLE} AS ok
+    `SELECT g.id AS grant_id, g.member_id, g.client_id, g.scope, g.resource, g.label, m.ruolo, ${ELIGIBLE} AS ok
      FROM oauth_tokens t
      JOIN oauth_grants g ON g.id = t.grant_id
      JOIN members m ON m.id = g.member_id
      WHERE t.token_hash = ? AND t.kind = 'access' AND t.expires > ? AND g.expires > ?`
   ).bind(await store.sha256Hex(token), now(), now()).first();
   if (!row || row.ok !== 1 || row.resource !== resource) return null;
-  return {grantId: row.grant_id, memberId: row.member_id, clientId: row.client_id, scope: row.scope, label: row.label};
+  return {grantId: row.grant_id, memberId: row.member_id, clientId: row.client_id, scope: row.scope, label: row.label, student: row.ruolo === 'studente'};
 }
 
 async function issueTokens(env, grantId, stmts = []) {
@@ -320,8 +321,8 @@ async function rateOk(request, limiter, prefix) {
 async function checkAuthorizeParams(env, url, p) {
   const client = await getClient(env, p.client_id);
   if (!client) return {fatal: isCimdId(p.client_id)
-    ? 'Non riusciamo a riconoscere questo assistente: i suoi dati non sono leggibili o indicano un indirizzo di ritorno non ammesso. Riprova tra poco dall’assistente.'
-    : 'Questo assistente non è registrato o la registrazione è scaduta. Ricollegalo dall’assistente.'};
+    ? 'Impossibile riconoscere questo assistente: i relativi dati non risultano leggibili o indicano un indirizzo di ritorno non consentito. Riprova tra poco dall’assistente.'
+    : 'Questo assistente non risulta registrato o la registrazione è scaduta. Ripeti il collegamento dall’assistente.'};
   const redirectUri = typeof p.redirect_uri === 'string' && p.redirect_uri ? p.redirect_uri : (client.redirectUris.length === 1 ? client.redirectUris[0] : '');
   const info = redirectInfo(redirectUri);
   if (!info || !client.redirectUris.some(r => redirectMatches(r, redirectUri))) return {fatal: 'L’indirizzo di ritorno dell’assistente non corrisponde a quello registrato.'};
@@ -359,7 +360,7 @@ export function assistantLabel(req) {
 
 async function authorize(request, env, url) {
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, {status: 405, headers: {Allow: 'GET'}});
-  if (!(await rateOk(request, env.AREA_LIMITER, 'auth'))) return errorPage('Troppi tentativi', 'Hai fatto troppe richieste: riprova tra un minuto.', 429);
+  if (!(await rateOk(request, env.AREA_LIMITER, 'auth'))) return errorPage('Troppi tentativi', 'Sono state effettuate troppe richieste: riprova tra un minuto.', 429);
   const params = pick(Object.fromEntries(url.searchParams));
   const checked = await checkAuthorizeParams(env, url, params);
   if (checked.fatal) return errorPage('Collegamento non valido', checked.fatal, 400);
@@ -470,30 +471,32 @@ function errorPage(title, text, status) {
 }
 
 function minorPage(env, url, req) {
-  const back = backUrl(env, url, {redirectUri: req.redirectUri, state: req.state, error: 'access_denied', description: 'Riservato agli ex studenti verificati'});
-  return area.shell('Non disponibile per questo account', {main: `<h1>Non disponibile per questo account</h1><div class="box"><p>Collegare un assistente AI è possibile solo per gli ex studenti con l’account verificato. Puoi continuare a usare l’area riservata come sempre; il regolamento e come ci si iscrive restano sul sito.</p><a class="b wide" href="${esc(back)}" rel="noreferrer">Torna all’assistente</a></div>`},
+  const back = backUrl(env, url, {redirectUri: req.redirectUri, state: req.state, error: 'access_denied', description: 'Riservato agli iscritti maggiorenni verificati'});
+  return area.shell('Non disponibile per questo account', {main: `<h1>Non disponibile per questo account</h1><div class="box"><p>Il collegamento a un assistente AI è riservato agli iscritti con iscrizione confermata e almeno 18 anni (ex studenti e studenti maggiorenni): servizi come Claude e ChatGPT richiedono la maggiore età o il consenso genitoriale. L’area riservata resta utilizzabile dal sito.</p><a class="b wide" href="${esc(back)}" rel="noreferrer">Torna all’assistente</a></div>`},
     {door: true, referrer: 'no-referrer'});
 }
 
 function consentPage(me, req, params) {
   const name = assistantLabel(req);
-  const provider = req.info.loopback ? 'chi gestisce quel programma e il servizio AI che usa' : req.info.provider;
+  const provider = req.info.loopback ? 'il gestore del programma e il fornitore AI utilizzato' : req.info.provider;
   const host = new URL(req.redirectUri).host;
-  const main = `<div class="consent"><h1>Collega ${esc(name)}</h1><p class="as">Hai effettuato l’accesso come <strong>${esc(me.v.nome)}</strong>. Non sei tu? <a href="/esci">Esci</a>.</p>
-<div class="box"><p style="margin:0;color:var(--i)"><strong>${esc(name)}</strong> chiede di usare il tuo account Alumni Galilei. Se consenti, quando glielo chiedi in chat potrà:</p>
-<ul class="can">
-<li><strong>Leggere il tuo profilo</strong><span>Di cosa ti occupi, città, università, i tag su cui puoi dare una mano e i tuoi interessi, più se la tua scheda è visibile e trovabile dagli assistenti.</span></li>
-<li><strong>Modificare il tuo profilo</strong><span>Di cosa ti occupi, città, università, tag e interessi. Recapiti e visibilità della scheda si cambiano solo sul sito.</span></li>
-<li><strong>Cercare tra gli ex studenti</strong><span>Tra chi ha l’iscrizione confermata, la scheda visibile e non ha escluso gli assistenti: nome, tag, interessi, città, settore, università e il link alla scheda sul sito. Al massimo 10 risultati per volta.</span></li>
-<li><strong>Leggere le informazioni pubbliche</strong><span>Il regolamento e come ci si iscrive.</span></li>
+  const main = `<div class="consent"><h1>Collega ${esc(name)}</h1><p class="as">Accesso effettuato come <strong>${esc(me.v.nome)}</strong>. Per usare un altro account: <a href="/esci">Esci</a>.</p>
+<div class="box"><p style="margin:0;color:var(--i)"><strong>${esc(name)}</strong> richiede l’accesso al tuo account Alumni Galilei. Con il tuo consenso, e solo su tua richiesta in chat, potrà:</p>
+<ul class="can">${area.isStudent(me) ? `
+<li><strong>Leggere il tuo profilo</strong><span>Nome, ruolo, anno e sezione. Gli studenti non dispongono di una scheda da compilare.</span></li>
+<li><strong>Cercare tra gli ex studenti</strong><span>Solo tra gli ex studenti verificati che mostrano la scheda anche agli studenti e non hanno escluso gli assistenti AI: nome, tag, interessi, città, settore, università e link alla scheda sul sito. Al massimo 10 risultati per ricerca.</span></li>` : `
+<li><strong>Leggere il tuo profilo</strong><span>Attività o settore, città, università, tag di supporto, interessi e stato di visibilità e ricercabilità della scheda.</span></li>
+<li><strong>Modificare i campi del tuo profilo</strong><span>Compilazione iniziale e aggiornamento di attività o settore, città, università, tag e interessi. Recapiti e visibilità della scheda restano modificabili solo sul sito.</span></li>
+<li><strong>Cercare tra gli ex studenti</strong><span>Tra gli ex studenti verificati con scheda visibile e ricercabile dagli assistenti AI: nome, tag, interessi, città, settore, università e link alla scheda sul sito. Al massimo 10 risultati per ricerca.</span></li>`}
+<li><strong>Leggere le informazioni pubbliche</strong><span>Regolamento della rete e modalità di iscrizione.</span></li>
 </ul>
-<p class="never">Mai email, numeri di telefono o altri recapiti, tuoi o degli altri. Le richieste e le risposte passano da ${esc(provider)}, secondo le impostazioni del tuo account con loro. Puoi scollegare l’assistente quando vuoi da Impostazioni › Assistenti collegati.</p>
+<p class="never">Nessun indirizzo email, numero di telefono o altro recapito viene mai condiviso, né proprio né altrui. Le richieste e le risposte transitano tramite ${esc(provider)}, secondo le condizioni del relativo account. Il collegamento è revocabile in qualsiasi momento da Impostazioni › Assistenti collegati.</p>
 <div class="acts"><button class="b" id="yes" type="button">Consenti</button><button class="b ghost" id="no" type="button">Annulla</button></div>
 <p class="st" id="st" role="status"></p>
-<p class="back">${req.info.loopback ? '<span class="warn">Il ritorno va a un programma sul tuo computer: consenti solo se l’hai avviato tu.</span> ' : ''}Dopo la scelta tornerai a ${esc(host)}. <a href="/assistenti">Come funziona</a> · <a href="/privacy">Privacy</a></p></div></div>`;
+<p class="back">${req.info.loopback ? '<span class="warn">Il reindirizzamento punta a un programma sul tuo computer: concedi il consenso solo se l’hai avviato tu.</span> ' : ''}Dopo la scelta si torna a ${esc(host)}. <a href="/assistenti">Come funziona</a> · <a href="/privacy">Privacy</a></p></div></div>`;
   const script = `const P=${area.jsJson(params)},st=document.getElementById('st');
 const go=async ok=>{document.querySelectorAll('.acts .b').forEach(b=>b.disabled=true);st.textContent='';
-try{const r=await post('/oauth/consenso',{params:P,consenti:ok});location.href=r.redirect}catch(x){document.querySelectorAll('.acts .b').forEach(b=>b.disabled=false);st.textContent=x.message==='accesso'?'La sessione è scaduta: ricarica la pagina e accedi di nuovo.':'Non è andata. Riprova.'}};
+try{const r=await post('/oauth/consenso',{params:P,consenti:ok});location.href=r.redirect}catch(x){document.querySelectorAll('.acts .b').forEach(b=>b.disabled=false);st.textContent=x.message==='accesso'?'La sessione è scaduta: ricarica la pagina ed effettua nuovamente l’accesso.':'Operazione non riuscita. Riprova.'}};
 document.getElementById('yes').onclick=()=>go(true);document.getElementById('no').onclick=()=>go(false);`;
   return area.shell('Collega un assistente', {main}, {door: true, referrer: 'no-referrer', head: PAGE_CSS, script});
 }
@@ -505,9 +508,9 @@ export function assistantsSection(grants) {
   const list = grants.length
     ? `<ul class="rows" id="ai-list">${grants.map(g => `<li><div style="flex:1 1 0;min-width:0"><strong>${esc(g.label)}</strong><span>Collegato il ${esc(day(g.created))} · ultimo uso ${esc(when(g.last_used))}</span></div><button type="button" class="b ghost sm" data-ai-revoke="${esc(g.id)}">Revoca</button></li>`).join('')}</ul>`
     : '<p style="margin:0">Nessun assistente collegato.</p>';
-  return `<section class="part" id="assistenti"><header><h2>Assistenti collegati</h2><p>Gli assistenti AI, come Claude o ChatGPT, che hai collegato al tuo account. Se ne revochi uno, perde subito l’accesso.</p></header><div><div class="box">${list}<p class="st" id="st-ai" role="status"></p><p class="hint">Per collegarne uno: <a href="/assistenti">Usa Alumni Galilei dal tuo assistente AI</a>.</p></div></div></section>`;
+  return `<section class="part" id="assistenti"><header><h2>Assistenti collegati</h2><p>Gli assistenti AI collegati al tuo account (come Claude o ChatGPT). La revoca interrompe immediatamente l’accesso.</p></header><div><div class="box">${list}<p class="st" id="st-ai" role="status"></p><p class="hint">Istruzioni di configurazione: <a href="/assistenti">Usa Alumni Galilei dal tuo assistente AI</a>.</p></div></div></section>`;
 }
-export const ASSISTANTS_JS = `document.querySelectorAll('[data-ai-revoke]').forEach(b=>b.onclick=async()=>{b.disabled=true;const s=document.getElementById('st-ai');try{await post('/api/area/assistenti/revoca',{id:b.dataset.aiRevoke});const li=b.closest('li'),ul=li.parentElement;li.remove();if(!ul.children.length)ul.outerHTML='<p style="margin:0">Nessun assistente collegato.</p>';s.textContent='Assistente scollegato: non ha più accesso.'}catch(x){b.disabled=false;s.textContent='Non riuscito. Riprova.'}});`;
+export const ASSISTANTS_JS = `document.querySelectorAll('[data-ai-revoke]').forEach(b=>b.onclick=async()=>{b.disabled=true;const s=document.getElementById('st-ai');try{await post('/api/area/assistenti/revoca',{id:b.dataset.aiRevoke});const li=b.closest('li'),ul=li.parentElement;li.remove();if(!ul.children.length)ul.outerHTML='<p style="margin:0">Nessun assistente collegato.</p>';s.textContent='Assistente scollegato: l’accesso è stato revocato.'}catch(x){b.disabled=false;s.textContent='Operazione non riuscita. Riprova.'}});`;
 
 async function revokeFromSite(request, env) {
   if (request.method !== 'POST') return area.json({ok: false, error: 'method'}, 405);
@@ -523,7 +526,7 @@ async function revokeFromSite(request, env) {
 // Profilo: may other members' own AI assistants find this card? Saved with the rest of the card.
 export function profileAiField(me) {
   return `<label class="check" style="margin-top:10px"><input type="checkbox" id="p-ai"${me.trovabileAI !== false ? ' checked' : ''}><span>Gli altri iscritti possono trovarmi con il loro assistente AI</span></label>
-<p class="hint">Quando un ex studente cerca nella rete dal suo Claude o ChatGPT, può comparire la tua scheda. <b>I tuoi recapiti non vengono mai condivisi</b> (niente email, telefono o altri contatti): solo quello che c’è sulla scheda. <a href="/assistenti">Come funziona</a></p>`;
+<p class="hint">La scheda può comparire nelle ricerche degli altri iscritti tramite Claude o ChatGPT; per gli studenti, solo se è visibile anche a loro. <b>I recapiti non vengono mai condivisi</b>. <a href="/assistenti">Come funziona</a></p>`;
 }
 // What area.js needs from here, passed in its deps (no import cycle).
 export const areaDeps = {

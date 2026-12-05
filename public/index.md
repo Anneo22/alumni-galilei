@@ -4,7 +4,7 @@
 
 ## La rete del Galilei, di ieri e di oggi
 
-L'associazione nasce per tenere vivi i legami tra Alumni e studenti: mettere in comune relazioni, competenze ed esperienze, dagli anni di scuola a quelli dopo, e farne una rete attiva che aiuti a crescere nel lavoro e nella cultura.
+L'associazione mette in rete ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza per condividere relazioni, competenze ed esperienze nel percorso di studio, professionale e culturale.
 
 ## Chi siamo
 
@@ -16,45 +16,45 @@ Contatti e responsabili: https://alumnigalileipz.org/contatti
 
 ### È il sito ufficiale del liceo?
 
-No. È un'associazione indipendente di Alumni e studenti. Il sito ufficiale della scuola è https://www.liceogalileipz.edu.it/.
+No. Alumni Galilei · Potenza è un'associazione indipendente di ex studenti e studenti. Il sito ufficiale dell'istituto è https://www.liceogalileipz.edu.it/.
 
 ### Chi può iscriversi?
 
-Chi ha studiato al Galilei e chi ci studia adesso, dai 14 anni. Per ora i docenti non sono inclusi.
+Gli ex studenti e gli studenti attuali del Liceo Galilei a partire dai 14 anni. I docenti non sono attualmente inclusi.
 
 ### Come viene confermata l'iscrizione?
 
-Con il modulo sei subito iscritto, con un account «nuovo». Le schede e i gruppi si aprono quando un iscritto verificato che ti conosce conferma che hai frequentato il Galilei (due, quando la rete arriva a 100 iscritti verificati). La conferma si chiede dall'area riservata con «Mi conosci?», oppure mandando a chi ti conosce il tuo link personale.
+L'invio del modulo attiva immediatamente un account «nuovo». Schede e gruppi diventano accessibili dopo la conferma di un iscritto verificato che ti conosce: fino al 5 febbraio 2027 è sufficiente una conferma; successivamente ne sono richieste due, da parte di iscritti verificati da almeno 30 giorni. Puoi chiedere la conferma dall'area riservata con «Mi conosci?» oppure inviando il tuo link personale a chi ti conosce. Chi si iscrive con il link d'invito di un iscritto verificato riceve con l'invito la prima conferma.
 
-Senza conferma, dopo 14 giorni l'account va in pausa e dopo 60 giorni si cancella con tutti i dati. Se non conosci nessun iscritto, scrivi a info@alumnigalileipz.org.
+In assenza di conferma, l'account viene sospeso dopo 14 giorni e cancellato integralmente dopo 60 giorni. Chi non conosce altri iscritti può scrivere a info@alumnigalileipz.org.
 
-### Cosa fate con i miei dati?
+### Come vengono trattati i dati personali?
 
-La rete usa solo i dati che servono per confermare che hai frequentato il Galilei e per scriverti. Scheda e recapiti sono facoltativi e solo per gli ex studenti, che scelgono chi li vede. Non vendiamo né pubblichiamo nulla.
+Alla rete partecipano molti studenti minorenni. Per questo i dati richiesti sono limitati a quanto serve per verificare l'appartenenza al Galilei, e i recapiti sono condivisi solo per scelta personale. La rete serve a mettere in contatto persone che si conoscono o hanno frequentato lo stesso liceo, non a raccogliere dati.
 
-Nei gruppi gli altri vedono il tuo nome e, su WhatsApp, il numero di telefono. Tutti i dettagli sono nell'informativa privacy: https://alumnigalileipz.org/privacy
+Scheda e recapiti sono facoltativi e riservati agli ex studenti, che ne controllano la visibilità. Nei gruppi gli altri partecipanti visualizzano il nome e, su WhatsApp, il numero di telefono. Tutti i dettagli sono nell'informativa privacy: https://alumnigalileipz.org/privacy
 
 ### Come ci si mette in contatto?
 
-Non c'è un elenco pubblico. Nell'area riservata gli ex studenti verificati vedono le schede di chi sceglie di mostrarla e scrivono a chi ha aggiunto un recapito (email, telefono, Telegram o LinkedIn). Gli studenti vedono solo le schede mostrate anche a loro.
+Non esiste alcun elenco pubblico. Nell'area riservata gli ex studenti verificati consultano le schede rese visibili e contattano direttamente chi ha scelto di condividere un recapito (email, LinkedIn, Telegram o telefono). Gli studenti vedono solo le schede degli ex studenti che hanno attivato «Mostra la mia scheda anche agli studenti». Il telefono resta nascosto finché l'ex studente non decide di mostrarlo.
 
-### Posso usare Alumni Galilei dal mio assistente AI?
+### È possibile collegare un assistente AI?
 
-Sì, se sei un ex studente con l'iscrizione confermata. Colleghi il tuo account a Claude o ChatGPT e chiedi in chat chi della rete può aiutarti, o aggiorni il tuo profilo. L'assistente vede solo quello che c'è sulle schede: **mai email, telefoni o altri recapiti**, e mai gli studenti.
+Sì, per gli iscritti verificati con almeno 18 anni (ex studenti e studenti maggiorenni). Collegando l'account a Claude o ChatGPT è possibile cercare nella rete chi può offrire supporto; gli ex studenti possono anche farsi aiutare a compilare il profilo la prima volta e ad aggiornarlo. L'assistente accede esclusivamente ai contenuti della scheda: **nessun indirizzo email, numero di telefono o altro recapito viene mai condiviso**, né alcun dato relativo agli studenti. Per gli studenti maggiorenni la ricerca è limitata alle schede visibili anche agli studenti.
 
-Lo scolleghi quando vuoi dalle Impostazioni. Istruzioni: https://alumnigalileipz.org/assistenti
+Il collegamento è revocabile in qualsiasi momento dalle Impostazioni. Istruzioni complete: https://alumnigalileipz.org/assistenti
 
-### Come esco dalla rete o cancello i miei dati?
+### Come si lascia la rete o si cancellano i dati?
 
-Dall'area riservata, nelle Impostazioni con «Esci dalla rete», oppure scrivendo a info@alumnigalileipz.org. I dati sul sito si cancellano subito; la rimozione dai gruppi e dalla casella avviene entro 30 giorni, salvi eventuali obblighi di legge.
+Dall'area riservata, nelle Impostazioni tramite «Esci dalla rete», oppure scrivendo a info@alumnigalileipz.org. I dati presenti sul sito sono cancellati immediatamente; la rimozione dai gruppi e dalla casella email avviene entro 30 giorni, salvi obblighi di legge.
 
-### Dove si trova il gruppo?
+### Dove si trovano i gruppi della rete?
 
-Gli inviti sono nell'area riservata, dopo la conferma dell'iscrizione: la community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18. Non serve mostrare la scheda né recapiti. Su WhatsApp chiedi di entrare con lo stesso nome dell'iscrizione: la richiesta la approva un amministratore.
+Gli inviti sono disponibili nell'area riservata dopo la conferma dell'iscrizione: la community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18. Non è necessario mostrare la scheda né condividere recapiti. Su WhatsApp la richiesta di accesso va inviata con lo stesso nome usato in fase di iscrizione ed è approvata da un amministratore.
 
 ## Unisciti
 
-Ex studente o studente: bastano pochi dati e un'email. Il modulo è su https://alumnigalileipz.org/#unisciti (serve un browser con JavaScript): nome e cognome, anno del diploma (o anno di inizio, per gli studenti), sezione, email. Gli studenti scelgono anche l'età (14–17 o 18 anni e più) e non hanno una scheda. Gli ex studenti possono compilare una breve scheda facoltativa. Si dichiara di aver letto l'informativa privacy e di accettare il regolamento, poi si preme «Iscriviti»: l'iscrizione è immediata, con un account «nuovo» da far confermare da un iscritto che ti conosce.
+Iscrizione aperta agli ex studenti e agli studenti del Liceo Galilei dai 14 anni. Il modulo è disponibile su https://alumnigalileipz.org/#unisciti (richiede JavaScript abilitato): nome e cognome, anno del diploma (o anno di inizio frequenza, per gli studenti), sezione ed email. Gli studenti indicano inoltre la fascia d'età (14–17 anni oppure 18 anni o più) e non dispongono di una scheda. Gli ex studenti possono compilare una scheda facoltativa. Dopo aver confermato la lettura dell'informativa privacy e l'accettazione del regolamento, il pulsante «Iscriviti» attiva immediatamente un account «nuovo» in attesa di conferma da parte di un iscritto verificato.
 
 ## Altre pagine
 
