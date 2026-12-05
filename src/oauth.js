@@ -242,17 +242,20 @@ export async function revokeGrant(env, memberId, grantId) {
   return Boolean(row);
 }
 
+// Who may use the connector: verified adult ex students (current students have no card; «nuovo» members are not verified yet).
+const ELIGIBLE = "(m.adult = 1 AND m.verified = 1 AND m.ruolo = 'ex')";
+
 // The live check behind every assistant call: token not expired, grant alive, resource right, member still a verified adult.
 export async function verifyAccess(env, token, resource) {
   if (typeof token !== 'string' || !/^agt_[A-Za-z0-9_-]{40,60}$/.test(token)) return null;
   const row = await env.DB.prepare(
-    `SELECT g.id AS grant_id, g.member_id, g.client_id, g.scope, g.resource, g.label, m.adult
+    `SELECT g.id AS grant_id, g.member_id, g.client_id, g.scope, g.resource, g.label, ${ELIGIBLE} AS ok
      FROM oauth_tokens t
      JOIN oauth_grants g ON g.id = t.grant_id
      JOIN members m ON m.id = g.member_id
      WHERE t.token_hash = ? AND t.kind = 'access' AND t.expires > ? AND g.expires > ?`
   ).bind(await store.sha256Hex(token), now(), now()).first();
-  if (!row || row.adult !== 1 || row.resource !== resource) return null;
+  if (!row || row.ok !== 1 || row.resource !== resource) return null;
   return {grantId: row.grant_id, memberId: row.member_id, clientId: row.client_id, scope: row.scope, label: row.label};
 }
 
@@ -364,7 +367,7 @@ async function authorize(request, env, url) {
   const info = await area.sessionInfo(request, env);
   if (!info) return area.redirect(`/accedi?next=${encodeURIComponent(url.pathname + url.search)}`, {}, {referrer: 'no-referrer'});
   const {req} = checked, me = info.me;
-  if (!area.isAdult(me)) return minorPage(env, url, req);
+  if (!area.canUseAssistant(me)) return minorPage(env, url, req);
   return consentPage(me, req, params);
 }
 
@@ -380,7 +383,7 @@ async function decide(request, env, url) {
   if (checked.fatal) return area.json({ok: false, error: 'client'}, 400);
   if (checked.redirectError) return area.json({ok: true, redirect: backUrl(env, url, checked.redirectError)});
   const {req} = checked;
-  if (d.consenti !== true || !area.isAdult(info.me)) {
+  if (d.consenti !== true || !area.canUseAssistant(info.me)) {
     return area.json({ok: true, redirect: backUrl(env, url, {redirectUri: req.redirectUri, state: req.state, error: 'access_denied'})});
   }
   const code = randomToken();
@@ -421,8 +424,8 @@ async function token(request, env, url) {
     if (typeof d.redirect_uri === 'string' && d.redirect_uri !== row.redirect_uri) return oerror('invalid_grant', 'redirect_uri mismatch');
     if (!(await pkceOk(d.code_verifier, row.challenge))) return oerror('invalid_grant', 'PKCE verification failed');
     if (typeof d.resource === 'string' && d.resource && d.resource.replace(/\/$/, '') !== row.resource) return oerror('invalid_target', 'Unknown resource');
-    const member = await env.DB.prepare('SELECT adult FROM members WHERE id = ?').bind(row.member_id).first();
-    if (!member || member.adult !== 1) return oerror('invalid_grant', 'Not eligible');
+    const member = await env.DB.prepare(`SELECT ${ELIGIBLE} AS ok FROM members m WHERE m.id = ?`).bind(row.member_id).first();
+    if (!member || member.ok !== 1) return oerror('invalid_grant', 'Not eligible');
     const req = {client, info: redirectInfo(row.redirect_uri) || {loopback: true, name: ''}};
     const grantId = randomToken(12);
     const res = await issueTokens(env, grantId, [
@@ -439,8 +442,8 @@ async function token(request, env, url) {
       `DELETE FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh' AND expires > ? RETURNING grant_id`
     ).bind(await store.sha256Hex(d.refresh_token), t).first();
     if (!row) return oerror('invalid_grant', 'Invalid or expired refresh token');
-    const g = await env.DB.prepare('SELECT g.client_id, g.expires, m.adult FROM oauth_grants g JOIN members m ON m.id = g.member_id WHERE g.id = ?').bind(row.grant_id).first();
-    if (!g || g.client_id !== client.id || g.expires <= t || g.adult !== 1) return oerror('invalid_grant', 'Grant revoked');
+    const g = await env.DB.prepare(`SELECT g.client_id, g.expires, ${ELIGIBLE} AS ok FROM oauth_grants g JOIN members m ON m.id = g.member_id WHERE g.id = ?`).bind(row.grant_id).first();
+    if (!g || g.client_id !== client.id || g.expires <= t || g.ok !== 1) return oerror('invalid_grant', 'Grant revoked');
     return ojson(await issueTokens(env, row.grant_id, [env.DB.prepare('DELETE FROM oauth_tokens WHERE grant_id = ? AND kind = ?').bind(row.grant_id, 'access')]));
   }
   return oerror('unsupported_grant_type', 'Use authorization_code or refresh_token');
@@ -467,8 +470,8 @@ function errorPage(title, text, status) {
 }
 
 function minorPage(env, url, req) {
-  const back = backUrl(env, url, {redirectUri: req.redirectUri, state: req.state, error: 'access_denied', description: 'Riservato ai soci maggiorenni verificati'});
-  return area.shell('Riservato ai maggiorenni', {main: `<h1>Riservato ai maggiorenni</h1><div class="box"><p>Collegare un assistente AI al tuo account è possibile solo per i soci maggiorenni verificati. Puoi continuare a usare l’area riservata come sempre; il regolamento e come ci si iscrive restano sul sito.</p><a class="b wide" href="${esc(back)}" rel="noreferrer">Torna all’assistente</a></div>`},
+  const back = backUrl(env, url, {redirectUri: req.redirectUri, state: req.state, error: 'access_denied', description: 'Riservato agli ex studenti maggiorenni verificati'});
+  return area.shell('Non disponibile per questo account', {main: `<h1>Non disponibile per questo account</h1><div class="box"><p>Collegare un assistente AI è possibile solo per gli ex studenti maggiorenni con l’account verificato. Puoi continuare a usare l’area riservata come sempre; il regolamento e come ci si iscrive restano sul sito.</p><a class="b wide" href="${esc(back)}" rel="noreferrer">Torna all’assistente</a></div>`},
     {door: true, referrer: 'no-referrer'});
 }
 
@@ -481,7 +484,7 @@ function consentPage(me, req, params) {
 <ul class="can">
 <li><strong>Leggere il tuo profilo</strong><span>Di cosa ti occupi, città, università, i tag su cui puoi dare una mano e i tuoi interessi, più se la tua scheda è visibile e trovabile dagli assistenti.</span></li>
 <li><strong>Modificare questi stessi campi</strong><span>Di cosa ti occupi, città, università, tag e interessi. Recapiti e visibilità della scheda si cambiano solo sul sito.</span></li>
-<li><strong>Cercare altri iscritti maggiorenni</strong><span>Tra chi ha la scheda visibile e non ha escluso gli assistenti: nome, tag, interessi, città, settore, università e il link alla scheda sul sito. Al massimo 10 risultati per volta.</span></li>
+<li><strong>Cercare tra gli ex studenti maggiorenni</strong><span>Tra chi ha l’iscrizione confermata, la scheda visibile e non ha escluso gli assistenti: nome, tag, interessi, città, settore, università e il link alla scheda sul sito. Al massimo 10 risultati per volta.</span></li>
 <li><strong>Leggere le informazioni pubbliche</strong><span>Il regolamento e come ci si iscrive.</span></li>
 </ul>
 <p class="never">Mai email, numeri di telefono o altri recapiti, tuoi o degli altri. Le richieste e le risposte passano da ${esc(provider)}, secondo le impostazioni del tuo account con loro. Puoi scollegare l’assistente quando vuoi da Impostazioni › Assistenti collegati.</p>
@@ -520,7 +523,7 @@ async function revokeFromSite(request, env) {
 // Profilo: may other members' own AI assistants find this card? Saved with the rest of the card.
 export function profileAiField(me) {
   return `<label class="check" style="margin-top:10px"><input type="checkbox" id="p-ai"${me.trovabileAI !== false ? ' checked' : ''}><span>Gli altri iscritti possono trovarmi con il loro assistente AI</span></label>
-<p class="hint">Quando un iscritto maggiorenne cerca nella rete dal suo Claude o ChatGPT, può comparire la tua scheda. <b>I tuoi recapiti non vengono mai condivisi</b> (niente email, telefono o altri contatti): solo quello che c’è sulla scheda. <a href="/assistenti">Come funziona</a></p>`;
+<p class="hint">Quando un ex studente maggiorenne cerca nella rete dal suo Claude o ChatGPT, può comparire la tua scheda. <b>I tuoi recapiti non vengono mai condivisi</b> (niente email, telefono o altri contatti): solo quello che c’è sulla scheda. <a href="/assistenti">Come funziona</a></p>`;
 }
 // What area.js needs from here, passed in its deps (no import cycle).
 export const areaDeps = {

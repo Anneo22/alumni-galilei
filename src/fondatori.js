@@ -5,7 +5,7 @@
 
 import {INFO_ADDR, MAIL_DAILY_CAP, MAIL_MONTHLY_CAP} from './mail-out.js';
 import * as store from './store.js';
-import * as peer from './peer.js';
+import * as conferme from './conferme.js';
 import {STARS} from './area.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -26,7 +26,7 @@ export const WA_RECENT_DAYS = 30;
 export function recentJoiners(members, now = Date.now()) {
   const since = now - WA_RECENT_DAYS * 24 * 3600 * 1000;
   return members
-    .filter(m => m && m.v && m.v.fondatore !== true && Date.parse(m.dal || '') >= since)
+    .filter(m => m && m.v && m.v.fondatore !== true && m.verificato !== false && Date.parse(m.dal || '') >= since)
     .sort((a, b) => Date.parse(b.dal) - Date.parse(a.dal))
     .map(m => ({id: m.id, nome: m.v.nome, ruolo: m.v.ruolo, anno: m.v.anno, sezione: m.v.sezione, dal: m.dal}));
 }
@@ -118,7 +118,7 @@ export function annotateSecrets(list, now = new Date()) {
 }
 
 export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalileipz.org/api/telegram/webhook', wa = null} = {}) {
-  const [pending, members, outbox, magThrottles, aiutoThrottles, activeTgLinks, secretsRaw, mailSentToday, mailSentMonth, peerStatus, demo, reports] = await Promise.all([
+  const [pending, members, outbox, magThrottles, aiutoThrottles, activeTgLinks, secretsRaw, mailSentToday, mailSentMonth, regola, demo, reports] = await Promise.all([
     store.listPending(env),
     store.listMembers(env),  // real members only; the reviewers' demo rows are just counted (demo)
     store.countOutbox(env),
@@ -128,11 +128,10 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
     store.getConfigJson(env, 'cfg:segreti'),
     store.getMailCount(env),
     store.getMailMonthCount(env),
-    peer.summaries(env),
+    conferme.overview(env),
     store.countDemoMembers(env),
     store.listOpenReports(env),  // «Segnala» from the directory, open ones only
   ]);
-  for (const p of pending) p.witnesses = peerStatus.get(p.id) || [];
   const byId = new Map(members.map(m => [m.id, m]));
 
   const pendingAdult = magThrottles.map(th => {
@@ -180,6 +179,7 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
   const secrets = annotateSecrets(secretsRaw);
   return {
     pending,
+    regola,
     pendingAdult,
     pendingRecovery,
     members,
@@ -213,16 +213,18 @@ function requestDetails(v) {
   return parts.join(' · ');
 }
 
-export function page({pending, pendingAdult, pendingRecovery, members, outbox, mailSentToday = 0, mailDailyCap = MAIL_DAILY_CAP, mailSentMonth = 0, mailMonthlyCap = MAIL_MONTHLY_CAP, telegram, whatsapp, secrets, demo = 0, reports = []}, me, env, {WA_TAG = 'WhatsApp', TG_TAG = 'Telegram', freshReauth = false, reauthLeft = freshReauth ? 300000 : 0} = {}) {
+export function page({pending = [], regola = {verified: 0, required: 1, counts: new Map()}, pendingAdult, pendingRecovery, members, outbox, mailSentToday = 0, mailDailyCap = MAIL_DAILY_CAP, mailSentMonth = 0, mailMonthlyCap = MAIL_MONTHLY_CAP, telegram, whatsapp, secrets, demo = 0, reports = []}, me, env, {WA_TAG = 'WhatsApp', TG_TAG = 'Telegram', freshReauth = false, reauthLeft = freshReauth ? 300000 : 0} = {}) {
   const ex = members.filter(m => m.v.ruolo === 'ex'), st = members.filter(m => m.v.ruolo === 'studente');
   const attivi = members.filter(m => (m.keys && m.keys.length) || m.pw).length, visibili = members.filter(m => m.visibile).length;
   const overdueSecrets = secrets.filter(s => s.overdue).length;
   const tgNeedsWebhook = !telegram.webhookConnected;
-  const totalRequests = pending.length + pendingAdult.length;
+  const nuovi = members.filter(m => m.verificato === false).sort((a, b) => (a.nuovoDal || 0) - (b.nuovoDal || 0));
+  const counts = regola.counts || new Map();
+  const totalRequests = nuovi.length + pendingAdult.length;
 
   // 8. «Da fare» strip at the top (read first by founders and agents)
   const todoStrip = `<section class="todo-strip" id="da-fare" aria-label="Da fare">` +
-    `<a class="todo-item${pending.length ? ' hot' : ''}" id="todo-richieste" href="#tile-richieste" data-count="${pending.length}"><b id="todo-n-richieste">${pending.length}</b><span>Richieste in attesa</span></a>` +
+    `<a class="todo-item${nuovi.length ? ' hot' : ''}" id="todo-richieste" href="#tile-richieste" data-count="${nuovi.length}"><b id="todo-n-richieste">${nuovi.length}</b><span>Nuovi da confermare</span></a>` +
     `<a class="todo-item${pendingAdult.length ? ' hot' : ''}" id="todo-maggiorenni" href="#tile-richieste" data-count="${pendingAdult.length}"><b id="todo-n-maggiorenni">${pendingAdult.length}</b><span>Richieste 18+ in attesa</span></a>` +
     `<a class="todo-item${reports.length ? ' hot' : ''}" id="todo-segnalazioni" href="#tile-segnalazioni" data-count="${reports.length}"><b id="todo-n-segnalazioni">${reports.length}</b><span>Segnalazioni aperte</span></a>` +
     `<a class="todo-item${outbox ? ' hot' : ''}" id="todo-outbox" href="#tile-posta" data-count="${outbox}"><b id="todo-n-outbox">${outbox}</b><span>Email non consegnate</span></a>` +
@@ -237,11 +239,11 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
   const hasPw = Boolean(me.pw);
   // Google first (its own button, rendered on load), then the passkey; the password sits behind «Usa la password»
   // unless it is the only way. Once confirmed the bar collapses to one line until the 5 minutes run out.
-  const raUse = 'Serve per approvare i 18+, rimuovere un accesso e modificare Telegram, WhatsApp e segreti; vale 5 minuti.';
+  const raUse = 'Serve per verificare un iscritto, approvare i 18+, rimuovere un accesso o un profilo falso e modificare Telegram, WhatsApp e segreti; vale 5 minuti.';
   const raHow = hasGoogle ? `Accedi con Google per confermare che sei tu. ${raUse}`
     : hasPw ? `Scrivi la tua password per confermare che sei tu. ${raUse}`
     : hasPasskey ? `Usa la chiave d’accesso per confermare che sei tu. ${raUse}` : `Per confermare serve Google, una chiave d’accesso o una password. ${raUse}`;
-  const raOk = 'Identità confermata: per qualche minuto puoi approvare i 18+, rimuovere un accesso e modificare Telegram, WhatsApp e segreti.';
+  const raOk = 'Identità confermata: per qualche minuto puoi verificare iscritti, approvare i 18+, rimuovere un accesso o un profilo falso e modificare Telegram, WhatsApp e segreti.';
   const pwHidden = hasGoogle;
   const reauthPanel = `<section class="ra-bar${freshReauth ? ' confirmed' : ''}" id="founder-reauth" aria-label="Conferma identità" data-left="${Math.max(0, Math.round(reauthLeft))}">` +
     `<div class="ra-info"><strong>Conferma la tua identità</strong><p class="st" id="st-reauth" role="status" data-how="${esc(raHow)}">${esc(freshReauth ? raOk : raHow)}</p></div>` +
@@ -252,23 +254,20 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
     (hasPw ? `<form id="founder-ra-pw-form" class="ra-pw-form"${pwHidden ? ' hidden' : ''}><label class="sr-only" for="founder-ra-pw">Password attuale</label><input id="founder-ra-pw" type="password" autocomplete="current-password" placeholder="Password attuale" required><button type="submit" class="b" id="founder-ra-pw-btn" aria-label="Conferma identità con password">Conferma</button></form>` : '') +
     `</div></section>`;
 
-  // 2. Requests inline (sign-ups + 18+ + recovery)
-  const reqRows = pending.length
-    ? `<ul class="rows" id="req-list">${pending.map(p => {
-        const decl = isAdultV(p.v) ? 'maggiorenne (18+)' : 'minorenne (14–17 anni)';
-        return `<li class="r r-col" id="req-row-${esc(p.id)}">` +
-          `<div class="r-main"><strong>${esc(p.v.nome)}</strong><span>${RUOLO[p.v.ruolo]} · ${esc(p.v.anno)} ${esc(p.v.sezione)} · ${esc(p.v.email)}${p.at ? ` · ${esc(when(p.at))}` : ''}</span>` +
-          `<span class="decl">Dichiarazione nella richiesta: <b>${esc(decl)}</b> (informativa, non precompilata)</span>` +
-          `<span class="meta-extra">${esc(requestDetails(p.v))}</span>${peer.founderStatus(p, esc)}</div>` +
-          `<fieldset class="age-pick"><legend>Età verificata dal fondatore</legend>` +
-          `<label class="rad"><input type="radio" name="eta-${esc(p.id)}" id="req-eta-adulto-${esc(p.id)}" value="adulto"><span>Maggiorenne verificato (18+)</span></label>` +
-          `<label class="rad"><input type="radio" name="eta-${esc(p.id)}" id="req-eta-minore-${esc(p.id)}" value="minore"><span>Minorenne (14–17 anni)</span></label></fieldset>` +
-          `<div class="acts">` +
-          `<button type="button" class="b" id="req-approve-${esc(p.id)}" data-req-act="ok" data-req-id="${esc(p.id)}" aria-label="Approva richiesta di ${esc(p.v.nome)}">Approva</button>` +
-          `<button type="button" class="b ghost" id="req-refuse-${esc(p.id)}" data-req-act="no" data-req-id="${esc(p.id)}" aria-label="Rifiuta richiesta di ${esc(p.v.nome)}">Rifiuta</button>` +
-          `</div><p class="st" id="st-req-${esc(p.id)}" role="status"></p><div class="draft-out" id="draft-req-${esc(p.id)}" hidden></div></li>`;
-      }).join('')}</ul>`
-    : '<p class="q">Nessuna richiesta d’iscrizione in attesa. Quando ne arriva una la trovi qui e nella casella dell’associazione.</p>';
+  // 2. New members (open joining): unverified, with their confirmations; «Verifica» by hand or «Profilo falso: rimuovi».
+  const fakeBtn = (m, scope) => `<button type="button" class="b ghost" id="${scope}-falso-${esc(m.id)}" data-falso-ask="${esc(m.id)}" data-scope="${scope}" aria-label="Profilo falso: rimuovi ${esc(m.v ? m.v.nome : m.nome)}">Profilo falso: rimuovi</button><span class="rev-confirm" id="${scope}-falso-confirm-${esc(m.id)}" hidden><button type="button" class="b danger sm" data-falso="${esc(m.id)}" data-scope="${scope}" aria-label="Conferma: profilo falso, rimuovi ${esc(m.v ? m.v.nome : m.nome)}">Conferma rimozione</button><button type="button" class="b ghost sm" data-falso-cancel="${esc(m.id)}" data-scope="${scope}">Annulla</button></span>`;
+  const nuovoLine = m => {
+    const left = Math.ceil(((m.nuovoDal || 0) + 14 * 86400 - Date.now() / 1000) / 86400);
+    return left > 0 ? `${left === 1 ? '1 giorno' : `${left} giorni`} alla pausa` : 'in pausa';
+  };
+  const reqRows = nuovi.length
+    ? `<ul class="rows" id="req-list">${nuovi.map(m => `<li class="r r-col" id="req-row-${esc(m.id)}">` +
+        `<div class="r-main"><strong>${esc(m.v.nome)}</strong><span>${RUOLO[m.v.ruolo]} · ${esc(m.v.anno)} ${esc(m.v.sezione)} · ${esc(m.v.email)} · ${isAdult(m) ? '18+' : '14–17'} · iscritto il ${esc(when(m.dal))}</span>` +
+        `<span class="meta-extra">Conferme: ${counts.get(m.id) || 0} di ${regola.required} · ${esc(nuovoLine(m))}</span></div>` +
+        `<div class="acts"><button type="button" class="b" id="req-verifica-${esc(m.id)}" data-verifica="${esc(m.id)}" data-scope="req" aria-label="Verifica ${esc(m.v.nome)}">Verifica</button>${fakeBtn(m, 'req')}</div>` +
+        `<p class="st" id="st-req-${esc(m.id)}" role="status"></p></li>`).join('')}</ul>`
+    : '<p class="q">Nessun nuovo iscritto da confermare.</p>';
+  const legacy = pending.length ? `<p class="q" id="pending-legacy">${pending.length === 1 ? 'Una richiesta inviata prima delle iscrizioni dirette diventa' : `${pending.length} richieste inviate prima delle iscrizioni dirette diventano`} «nuove» al prossimo passaggio automatico (entro 15 minuti).</p>` : '';
 
   const adultReqBlock = `<div class="subsec" id="richieste-18"><h3>Richieste 18+</h3>${pendingAdult.length
     ? `<ul class="rows" id="mag-list">${pendingAdult.map(r => `<li class="r r-col" id="mag-row-${esc(r.id)}"><div class="r-main"><strong>${esc(r.nome)}</strong><span>${RUOLO[r.ruolo]} · ${esc(r.anno)} ${esc(r.sezione)} · ${esc(r.email)}${r.at ? ` · ${esc(when(r.at))}` : ''}</span></div><div class="acts"><button type="button" class="b" id="mag-confirm-${esc(r.id)}" data-member-act="maggiorenne" data-member-id="${esc(r.id)}" data-scope="mag" aria-label="Conferma maggiore età per ${esc(r.nome)}">Conferma 18+</button></div><p class="st" id="st-mag-${esc(r.id)}" role="status"></p><div class="draft-out" id="draft-mag-${esc(r.id)}" hidden></div></li>`).join('')}</ul>`
@@ -282,22 +281,26 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
   const memberRows = members.map(m => {
     const adult = isAdult(m);
     const active = Boolean((m.keys && m.keys.length) || m.pw);
-    const qText = [m.v.nome, m.v.email, RUOLO[m.v.ruolo], adult ? '18+ maggiorenne' : 'minorenne', m.v.anno, m.v.sezione, m.v.citta, m.v.settore, m.v.universita, active ? 'accesso attivo' : 'accesso non attivato', m.visibile ? 'scheda visibile' : 'scheda nascosta', m.v.fondatore ? 'fondatore' : '', m.tgJoined ? 'telegram' : ''].filter(Boolean).join(' ');
+    const nuovo = m.verificato === false;
+    const qText = [m.v.nome, m.v.email, RUOLO[m.v.ruolo], adult ? '18+ maggiorenne' : 'minorenne', nuovo ? 'nuovo da confermare' : 'verificato', m.v.anno, m.v.sezione, m.v.citta, m.v.settore, m.v.universita, active ? 'accesso attivo' : 'accesso non attivato', m.visibile ? 'scheda visibile' : 'scheda nascosta', m.mostraStudenti ? 'visibile agli studenti' : '', m.v.fondatore ? 'fondatore' : '', m.tgJoined ? 'telegram' : ''].filter(Boolean).join(' ');
     const sub = [
+      nuovo ? `nuovo (${counts.get(m.id) || 0} di ${regola.required} conferme)` : 'verificato',
       RUOLO[m.v.ruolo],
       adult ? '18+' : 'minorenne',
       [m.v.anno, m.v.sezione].filter(Boolean).join(' '),
       m.v.email,
       active ? 'accesso attivo' : 'accesso non attivato',
-      m.visibile ? 'scheda visibile' : 'scheda nascosta',
+      m.v.ruolo === 'studente' ? 'senza scheda' : m.visibile ? (m.mostraStudenti ? 'scheda visibile, anche agli studenti' : 'scheda visibile') : 'scheda nascosta',
+      m.sospesoFino > Date.now() / 1000 ? 'non può confermare' : '',
       m.tgJoined ? 'nel gruppo Telegram' : '',
     ].filter(Boolean).join(' · ');
     const acts = [
-      adult ? `<button type="button" class="b ghost" data-witness-toggle="${esc(m.id)}" aria-pressed="${Boolean(m.testimone)}" aria-label="Testimone: ${esc(m.v.nome)}">Testimone: ${m.testimone ? 'sì' : 'no'}</button>` : '',
+      nuovo ? `<button type="button" class="b ghost" id="member-verifica-${esc(m.id)}" data-verifica="${esc(m.id)}" data-scope="member" aria-label="Verifica ${esc(m.v.nome)}">Verifica</button>` : '',
       !adult ? `<button type="button" class="b ghost" id="member-maggiorenne-${esc(m.id)}" data-member-act="maggiorenne" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Conferma maggiore età per ${esc(m.v.nome)}">Conferma 18+</button>` : '',
       `<button type="button" class="b ghost" id="member-mail-${esc(m.id)}" data-member-mail="${esc(m.id)}" data-member-name="${esc(m.v.nome)}" data-member-email="${esc(m.v.email)}" aria-label="Scrivi da info@ a ${esc(m.v.nome)}">Scrivi da info@</button>`,
       `<button type="button" class="b ghost" id="member-nuovo-${esc(m.id)}" data-member-act="nuovo" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Crea nuovo link d’accesso per ${esc(m.v.nome)}">Nuovo link</button>`,
       adult && m.tgJoined ? `<button type="button" class="b ghost" id="member-tg-reset-${esc(m.id)}" data-tg-reset="${esc(m.id)}" aria-label="Consenti nuovo invito Telegram per ${esc(m.v.nome)}">Reset invito Telegram</button>` : '',
+      m.id !== me.id ? fakeBtn(m, 'member') : '',
       m.id !== me.id ? `<button type="button" class="b ghost" id="member-revoca-${esc(m.id)}" data-revoca-ask="${esc(m.id)}" aria-label="Rimuovi l’accesso a ${esc(m.v.nome)}">Rimuovi l’accesso</button><span class="rev-confirm" id="rev-confirm-${esc(m.id)}" hidden><button type="button" class="b danger sm" id="member-revoca-ok-${esc(m.id)}" data-member-act="revoca" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Conferma rimozione accesso per ${esc(m.v.nome)}">Conferma rimozione</button><button type="button" class="b ghost sm" id="member-revoca-cancel-${esc(m.id)}" data-revoca-cancel="${esc(m.id)}" aria-label="Annulla rimozione per ${esc(m.v.nome)}">Annulla</button></span>` : '',
     ].filter(Boolean).join('');
     return `<li class="r r-col" id="member-row-${esc(m.id)}" data-q="${esc(qText)}"><div class="r-main"><strong>${esc(m.v.nome)}${m.v.fondatore ? ' <em>fondatore</em>' : ''}</strong><span>${esc(sub)}</span></div><div class="acts">${acts}</div><p class="st" id="st-member-${esc(m.id)}" role="status"></p><div class="draft-out" id="mail-member-${esc(m.id)}" hidden></div><div class="draft-out" id="draft-member-${esc(m.id)}" hidden></div></li>`;
@@ -309,7 +312,7 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
     ? `<ul class="rows" id="rep-list">${reports.map(r => `<li class="r r-col" id="rep-row-${esc(r.id)}"><div class="r-main"><strong>${esc(r.target)}${r.targetId ? '' : esc(gone)}</strong>` +
         `<span>${esc(store.REPORT_REASONS[r.motivo] || r.motivo)} · segnalata da ${esc(r.reporter)}${r.reporterId ? '' : esc(gone)} · ${esc(when(r.at))}</span>` +
         `${r.nota ? `<span class="rep-nota">Nota: ${esc(r.nota)}</span>` : ''}</div>` +
-        `<div class="acts"><button type="button" class="b ghost" id="rep-archive-${esc(r.id)}" data-rep-archive="${esc(r.id)}" aria-label="Archivia la segnalazione su ${esc(r.target)}">Archivia</button></div><p class="st" id="st-rep-${esc(r.id)}" role="status"></p></li>`).join('')}</ul>`
+        `<div class="acts"><button type="button" class="b ghost" id="rep-archive-${esc(r.id)}" data-rep-archive="${esc(r.id)}" aria-label="Archivia la segnalazione su ${esc(r.target)}">Archivia</button>${r.targetId && r.targetId !== me.id ? fakeBtn({id: r.targetId, nome: r.target}, `rep-${r.id}`) : ''}</div><p class="st" id="st-rep-${esc(r.id)}" role="status"></p></li>`).join('')}</ul>`
     : '';
   const repEmpty = `<p class="q" id="rep-empty"${reports.length ? ' hidden' : ''}>Nessuna segnalazione aperta.</p>`;
   const repSummary = `<p id="rep-summary">${reports.length === 0 ? 'Nessuna segnalazione aperta dalla directory.' : reports.length === 1 ? 'Una segnalazione aperta dalla directory.' : `${reports.length} segnalazioni aperte dalla directory.`}</p>`;
@@ -372,13 +375,10 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
     `<p class="st" id="st-segreti" role="status"></p></form>`;
 
   const tiles = [
-    tile('richieste', 'Richieste da decidere', totalRequests,
-      pending.length
-        ? `<p>${pending.length === 1 ? 'Una richiesta d’iscrizione aspetta' : `${pending.length} richieste d’iscrizione aspettano`} la verifica${pending[0].at ? ` (la più vecchia è del ${esc(when(pending[0].at))})` : ''}.${pendingAdult.length ? ` ${pendingAdult.length === 1 ? 'Una richiesta 18+ in attesa.' : `${pendingAdult.length} richieste 18+ in attesa.`}` : ''}</p>`
-        : pendingAdult.length
-          ? `<p>Nessuna richiesta d’iscrizione. ${pendingAdult.length === 1 ? 'Una richiesta 18+ aspetta' : `${pendingAdult.length} richieste 18+ aspettano`} conferma.</p>`
-          : '<p>Nessuna richiesta in attesa.</p>',
-      `${reqRows}<p class="q">Prima di approvare controllate che abbia frequentato il Galilei e scegliete esplicitamente l’età verificata. Senza decisione una richiesta si cancella da sola dopo 60 giorni.</p>${adultReqBlock}${recReqBlock}`,
+    tile('richieste', 'Nuovi iscritti', totalRequests,
+      `<p>${nuovi.length === 0 ? 'Nessun nuovo iscritto da confermare.' : nuovi.length === 1 ? 'Un nuovo iscritto aspetta una conferma.' : `${nuovi.length} nuovi iscritti aspettano una conferma.`}${pendingAdult.length ? ` ${pendingAdult.length === 1 ? 'Una richiesta 18+ in attesa.' : `${pendingAdult.length} richieste 18+ in attesa.`}` : ''}</p>` +
+        `<p class="q" id="regola">${regola.verified} iscritti verificati: ${regola.required === 1 ? `basta una conferma (fino a ${conferme.THRESHOLD} verificati)` : `servono due conferme, da iscritti verificati da almeno 30 giorni`}. Massimo ${conferme.MONTH_CAP} conferme al mese a testa.</p>`,
+      `${reqRows}${legacy}<p class="q">Si iscrivono da soli e restano «nuovi» finché un iscritto verificato non li conferma. Senza conferma vanno in pausa dopo 14 giorni e si cancellano dopo 60. «Verifica» serve solo per i casi particolari; «Profilo falso: rimuovi» cancella l’account, riporta a «nuovo» chi era stato confermato solo da quel profilo e toglie per 6 mesi il diritto di conferma a chi l’aveva confermato.</p>${adultReqBlock}${recReqBlock}`,
       totalRequests ? ' hot' : ''),
     tile('segnalazioni', 'Segnalazioni', reports.length, repSummary, repDetail, reports.length ? ' hot' : ''),
     tile('iscritti', 'Iscritti', members.length,
@@ -394,8 +394,8 @@ export function page({pending, pendingAdult, pendingRecovery, members, outbox, m
       `${outbox ? `<p>${outbox} email non ancora consegnate alla casella: il server riprova ogni 15 minuti per 7 giorni.</p>` : '<p>Tutte le email del sito sono arrivate alla casella.</p>'}<p class="q" style="margin-top:6px!important">Email da info@: <strong id="posta-mail-info">${fmtN(mailSentToday)} / ${fmtN(mailDailyCap)} oggi</strong> <small class="mail-month" id="posta-mail-month">(${fmtN(mailSentMonth)} / ${fmtN(mailMonthlyCap)} nel mese)</small>.</p>`,
       `<p class="q">Le email automatiche del sito (richieste, Collabora, segnalazioni, passaggi ai 18 anni, accessi dimenticati) vanno solo alla casella dell’associazione. Le email inviate dalla dashboard partono da <code>${INFO_ADDR}</code> (massimo ${fmtN(mailDailyCap)} al giorno UTC e ${fmtN(mailMonthlyCap)} nel mese); Gmail resta sempre disponibile come alternativa.</p>`, outbox ? ' hot' : ''),
     tile('promemoria', 'Come si fa', '',
-      '<p>Approvare, rimandare un link d’accesso, rimuovere qualcuno: i passaggi in breve.</p>',
-      `<ol class="steps"><li><b>Approvare.</b> Apri «Richieste da decidere», scegli l’età verificata e premi «Approva»: controlla il benvenuto pronto e invialo da info@ (oppure da Gmail).</li><li><b>Link d’accesso perso.</b> Da «Iscritti» premi «Nuovo link» e poi «Invia per email» accanto al link (oppure copialo o usa Gmail).</li><li><b>Rimuovere qualcuno.</b> Da «Iscritti» premi «Rimuovi l’accesso» (richiede conferma identità); poi rimuovilo a mano da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni e regolamento.</b> Quelle dal modulo arrivano in casella, quelle da «Segnala» anche nel riquadro «Segnalazioni»: leggetele in due, prima risposta entro 7 giorni. <a href="/regole">Regolamento</a>.</li></ol>`),
+      '<p>Nuovi iscritti, link d’accesso, rimuovere qualcuno: i passaggi in breve.</p>',
+      `<ol class="steps"><li><b>Nuovi iscritti.</b> Entrano da soli e li conferma chi li conosce. Da «Nuovi iscritti» potete premere «Verifica» per un caso particolare, o «Profilo falso: rimuovi» (richiede conferma identità).</li><li><b>Link d’accesso perso.</b> Da «Iscritti» premi «Nuovo link» e poi «Invia per email» accanto al link (oppure copialo o usa Gmail).</li><li><b>Rimuovere qualcuno.</b> Da «Iscritti» premi «Rimuovi l’accesso» (richiede conferma identità); poi rimuovilo a mano da ${WA_TAG} e ${TG_TAG}.</li><li><b>Segnalazioni e regolamento.</b> Quelle dal modulo arrivano in casella, quelle da «Segnala» anche nel riquadro «Segnalazioni»: leggetele in due, prima risposta entro 7 giorni. <a href="/regole">Regolamento</a>.</li></ol>`),
   ];
   return `<div id="dash"><section class="hello"><div><h1>Dashboard fondatori</h1><p>Ciao ${esc(me.v.nome.split(/\s+/)[0])}, ecco il quadro della rete. Trascina un riquadro dalla maniglia per spostarlo (toccala per «Sposta su» e «Sposta giù»), aprilo per gestire tutto da qui.</p></div><svg class="net" id="net-chi" viewBox="0 0 360 170" aria-hidden="true">${STARS.chi}</svg></section>${todoStrip}${reauthPanel}<ul class="tiles" id="tiles">${tiles.join('')}</ul><p class="live" aria-live="polite"></p></div>`;
 }
@@ -760,7 +760,7 @@ const decTodo=(numId,itemId)=>{const b=document.getElementById(numId),it=documen
 const raBar=document.getElementById('founder-reauth'),raSt=document.getElementById('st-reauth'),raCtl=document.getElementById('ra-controls'),raPk=document.getElementById('founder-ra-pk'),raPwForm=document.getElementById('founder-ra-pw-form'),raPwShow=document.getElementById('founder-ra-pw-show');
 const RA_HOW=raSt?raSt.dataset.how:'';let raTimer=0;
 const raOpen=msg=>{if(!raBar)return;clearTimeout(raTimer);raBar.classList.remove('confirmed');if(raCtl)raCtl.hidden=false;say(raSt,msg||RA_HOW)};
-const markReauth=(left=300000)=>{if(!raBar)return;raBar.classList.add('confirmed');if(raCtl)raCtl.hidden=true;const until=new Date(Date.now()+left).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});say(raSt,'Identità confermata fino alle '+until+': puoi approvare i 18+, rimuovere un accesso e modificare Telegram, WhatsApp e segreti.');clearTimeout(raTimer);raTimer=setTimeout(()=>raOpen('La conferma è scaduta. '+RA_HOW),left)};
+const markReauth=(left=300000)=>{if(!raBar)return;raBar.classList.add('confirmed');if(raCtl)raCtl.hidden=true;const until=new Date(Date.now()+left).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});say(raSt,'Identità confermata fino alle '+until+': puoi verificare iscritti, approvare i 18+, rimuovere un accesso o un profilo falso e modificare Telegram, WhatsApp e segreti.');clearTimeout(raTimer);raTimer=setTimeout(()=>raOpen('La conferma è scaduta. '+RA_HOW),left)};
 if(raBar&&raBar.classList.contains('confirmed'))markReauth(Number(raBar.dataset.left)||300000);
 if(raPwShow&&raPwForm){raPwShow.onclick=()=>{raPwForm.hidden=false;raPwShow.hidden=true;raPwShow.setAttribute('aria-expanded','true');document.getElementById('founder-ra-pw').focus()}}
 if(raPk){raPk.onclick=async()=>{say(raSt,'');if(!window.PublicKeyCredential){say(raSt,${jsJson(NOKEY)});return}raPk.setAttribute('aria-busy','true');
@@ -787,32 +787,33 @@ box.addEventListener('click',async e=>{
     repBtn.removeAttribute('aria-busy');
     return;
   }
-  const reqBtn=e.target.closest('[data-req-act]');
-  if(reqBtn){
-    const id=reqBtn.dataset.reqId,a=reqBtn.dataset.reqAct,row=document.getElementById('req-row-'+id),stEl=document.getElementById('st-req-'+id),draftEl=document.getElementById('draft-req-'+id);
-    let eta='';
-    if(a==='ok'){
-      const picked=row&&row.querySelector('input[name="eta-'+id+'"]:checked');
-      if(!picked){say(stEl,'Seleziona prima se la persona è maggiorenne (18+) o minorenne.');return}
-      eta=picked.value;
-    }
-    reqBtn.disabled=true;reqBtn.setAttribute('aria-busy','true');say(stEl,'Invio in corso…');
+  const verBtn=e.target.closest('[data-verifica]');
+  if(verBtn){
+    const id=verBtn.dataset.verifica,scope=verBtn.dataset.scope||'member',stEl=verBtn.closest('li').querySelector('.st');
+    verBtn.disabled=true;verBtn.setAttribute('aria-busy','true');say(stEl,'Verifica in corso…');
     try{
-      const r=await post('/api/fondatori/esito',{id,a,eta});
-      if(row)row.querySelectorAll('button,input').forEach(x=>x.disabled=true);
-      say(stEl,a==='ok'?'Approvata: '+r.nome+' ('+(r.adult?'18+':'minorenne')+'). Controlla e invia il benvenuto da info@ (o da Gmail).':'Rifiutata: '+r.nome+'. La richiesta è stata cancellata; controlla e invia la risposta da info@ (o da Gmail).');
-      showMailEditor(draftEl,{to:r.email,subject:r.message?r.message.subject:'',body:r.message?r.message.body:'',mailToken:r.mailToken,gmailHref:r.gmail,mailtoHref:r.mailto,gmailLabel:a==='ok'?'Apri in Gmail':'Apri risposta in Gmail',idPrefix:'req-'+id});
-      decTodo('todo-n-richieste','todo-richieste');
-      const cnt=document.getElementById('cnt-richieste');if(cnt)cnt.textContent=String(Math.max(0,Number(cnt.textContent||0)-1));
-    }catch(x){
-      reqBtn.disabled=false;
-      if(x.message==='riautentica')promptReauth(stEl);
-      else if(x.message==='gia-deciso')say(stEl,'Questa richiesta è già stata decisa.');
-      else if(x.message==='eta')say(stEl,'Seleziona esplicitamente se la persona è maggiorenne o minorenne.');
-      else if(x.message==='limite')say(stEl,'Limite giornaliero di scritture raggiunto: riprova più tardi.');
-      else say(stEl,'Operazione non riuscita. Riprova.');
-    }
-    reqBtn.removeAttribute('aria-busy');
+      const r=await post('/api/fondatori/verifica',{id});
+      say(stEl,'Verificato: '+r.nome+'. Ora vede le schede e i gruppi adatti alla sua età.');
+      document.querySelectorAll('[data-verifica="'+id+'"]').forEach(b=>b.remove());
+      if(scope==='req'){decTodo('todo-n-richieste','todo-richieste');const cnt=document.getElementById('cnt-richieste');if(cnt)cnt.textContent=String(Math.max(0,Number(cnt.textContent||0)-1))}
+    }catch(x){verBtn.disabled=false;if(x.message==='riautentica')promptReauth(stEl);else if(x.message==='mancante')say(stEl,'Già verificato o non più iscritto.');else say(stEl,'Operazione non riuscita. Riprova.')}
+    verBtn.removeAttribute('aria-busy');
+    return;
+  }
+  const fakeAsk=e.target.closest('[data-falso-ask]');
+  if(fakeAsk){const cf=document.getElementById(fakeAsk.dataset.scope+'-falso-confirm-'+fakeAsk.dataset.falsoAsk);if(cf){cf.hidden=false;fakeAsk.hidden=true}return}
+  const fakeCancel=e.target.closest('[data-falso-cancel]');
+  if(fakeCancel){const id=fakeCancel.dataset.falsoCancel,sc=fakeCancel.dataset.scope,cf=document.getElementById(sc+'-falso-confirm-'+id),ask=document.getElementById(sc+'-falso-'+id);if(cf)cf.hidden=true;if(ask)ask.hidden=false;return}
+  const fakeBtn=e.target.closest('[data-falso]');
+  if(fakeBtn){
+    const id=fakeBtn.dataset.falso,stEl=fakeBtn.closest('li').querySelector('.st');
+    fakeBtn.disabled=true;fakeBtn.setAttribute('aria-busy','true');say(stEl,'Rimozione in corso…');
+    try{
+      const r=await post('/api/fondatori/falso',{id});
+      say(stEl,'Rimosso: '+r.nome+'.'+(r.reverted.length?' Tornano «nuovi»: '+r.reverted.join(', ')+'.':'')+(r.suspended.length?' Non possono confermare per 6 mesi: '+r.suspended.join(', ')+'.':'')+' Toglietelo anche a mano da WhatsApp e Telegram.');
+      for(const sel of ['#req-row-','#member-row-'])document.querySelectorAll(sel+CSS.escape(id)+' button').forEach(b=>b.disabled=true);
+    }catch(x){fakeBtn.disabled=false;if(x.message==='riautentica')promptReauth(stEl);else if(x.message==='mancante')say(stEl,'Non risulta più iscritto.');else say(stEl,'Operazione non riuscita. Riprova.')}
+    fakeBtn.removeAttribute('aria-busy');
     return;
   }
 
@@ -821,16 +822,6 @@ box.addEventListener('click',async e=>{
   if(askRev){const id=askRev.dataset.revocaAsk,cf=document.getElementById('rev-confirm-'+id);if(cf){cf.hidden=false;askRev.hidden=true}return}
   const canRev=e.target.closest('[data-revoca-cancel]');
   if(canRev){const id=canRev.dataset.revocaCancel,cf=document.getElementById('rev-confirm-'+id),ask=document.getElementById('member-revoca-'+id);if(cf)cf.hidden=true;if(ask)ask.hidden=false;return}
-
-  // Per-member witness permission.
-  const witness = e.target.closest('[data-witness-toggle]');
-  if(witness){
-    const id=witness.dataset.witnessToggle,on=witness.getAttribute('aria-pressed')!=='true',stEl=document.getElementById('st-member-'+id);
-    witness.disabled=true;
-    try{await post('/api/fondatori/testimone',{id,on});witness.setAttribute('aria-pressed',String(on));witness.textContent='Testimone: '+(on?'sì':'no');say(stEl,on?'Permesso attivato.':'Permesso disattivato.')}
-    catch(x){if(x.message==='riautentica')promptReauth(stEl);else say(stEl,'Modifica non riuscita. Riprova.')}
-    finally{witness.disabled=false}return;
-  }
 
   // Per-member «Scrivi da info@» composer toggle
   const mailBtn=e.target.closest('[data-member-mail]');

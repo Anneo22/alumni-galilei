@@ -10,8 +10,9 @@ const A = await import(new URL('../src/area.js', import.meta.url).href);
 const F = await import(new URL('../src/fondatori.js', import.meta.url).href);
 const MO = await import(new URL('../src/mail-out.js', import.meta.url).href);
 const S = await import(new URL('../src/store.js', import.meta.url).href);
+const C = await import(new URL('../src/conferme.js', import.meta.url).href);
 const M = await import(new URL('../tools/migrate-kv-to-d1.mjs', import.meta.url).href);
-const {validate, validateSegnalazione, validateCollabora, mails, mime, link, profileRows, welcome, refusal, gmail, mailto} = W;
+const {validate, validateSegnalazione, validateCollabora, mails, mime, link, profileRows, welcome, gmail, mailto} = W;
 import {readdirSync} from 'node:fs';
 const MIGRATIONS = readdirSync(new URL('../migrations/', import.meta.url)).filter(f => f.endsWith('.sql')).sort()
   .map(f => [f, readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8')]);
@@ -36,10 +37,9 @@ await t(() => {
   assert.equal(s.ruolo, 'studente'); assert.equal(s.maggiorenne, false);
 });
 await t(() => {
-  // Students 18+ are not asked activity, city, university or LinkedIn: «Studente» and Potenza are stored.
-  const s18 = validate({...ok, ruolo: 'studente', anno: studentStartYear, maggiorenne: true, settore: 'Quinto anno', citta: 'Londra', universita: 'Poli', linkedin: 'https://www.linkedin.com/in/x/', interessi: ['Musica'], presentabile: true}, now);
-  assert.equal(s18.ruolo, 'studente'); assert.equal(s18.maggiorenne, true); assert.equal(s18.settore, 'Studente'); assert.equal(s18.citta, 'Potenza');
-  assert.equal(s18.universita, undefined); assert.equal(s18.linkedin, undefined); assert.deepEqual(s18.interessi, ['Musica']); assert.equal(s18.presentabile, true);
+  // Students (any age) have no card: the sign-up keeps none of the card fields, even if an old client sends them.
+  const s18 = validate({...ok, ruolo: 'studente', anno: studentStartYear, maggiorenne: true, settore: 'Quinto anno', citta: 'Londra', universita: 'Poli', linkedin: 'https://www.linkedin.com/in/x/', aiutoTags: ['TOLC'], interessi: ['Musica'], presentabile: true}, now);
+  assert.deepEqual(s18, {ruolo: 'studente', maggiorenne: true, nome: 'Mario Rossi', anno: Number(studentStartYear), sezione: 'B', email: 'm@x.it', aggiornamenti: false});
 });
 await t(() => {
   // Ex students are not asked their age: they are adults even if an old client sends maggiorenne: false.
@@ -68,7 +68,7 @@ await t(() => assert.deepEqual(validateCollabora({nome: 'Anna Neri', email: 'A@x
 await t(() => assert.deepEqual(validateCollabora({nome: 'Anna', email: 'x'}), ['nome', 'email']));
 
 // ---- signed links ----
-const env = {SIGN_KEY: 'k'.repeat(64), EMAIL_HMAC_KEY: 'e'.repeat(64), TO: 'alumnigalileipz@gmail.com'};
+const env = {AREA: '1', SIGN_KEY: 'k'.repeat(64), EMAIL_HMAC_KEY: 'e'.repeat(64), TO: 'alumnigalileipz@gmail.com'};
 await t(async () => { const u = await link(env, '/api/esito', {id: 'abc', a: 'ok'}); assert.match(u, /^https:\/\/alumnigalileipz\.org\/api\/esito\?id=abc&a=ok&s=[0-9a-f]{32}$/); });
 await t(async () => { const a = await link(env, '/api/esito', {id: 'abc', a: 'ok'}), b = await link(env, '/api/esito', {id: 'abc', a: 'no'}); assert.notEqual(a.split('s=')[1], b.split('s=')[1]); });
 await t(async () => { const u = await link({...env, SIGN_KEY: 'other'}, '/api/esito', {id: 'abc', a: 'ok'}), v = await link(env, '/api/esito', {id: 'abc', a: 'ok'}); assert.notEqual(u, v); });
@@ -83,26 +83,26 @@ const exMinor = {...validate({...ok, ruolo: 'ex'}, now), maggiorenne: false};
 
 await t(() => assert.equal(mails.presentazione, undefined));
 await t(() => {
-  const m = mails.richiesta(v, sampleTs, 'https://x/OK', 'https://x/NO');
+  // Open joining: the inbox gets a notice, with no Approva / Rifiuta, only the dashboard.
+  const m = mails.iscritto(v, sampleTs);
   assert.match(m.subject, new RegExp(`Iscrizione: Mario Rossi · Ex studente ${diplomaYear} B`));
   assert.equal(m.replyTo, 'm@x.it'); assert.equal(m.to, undefined);
-  assert.match(m.text, /Approva: https:\/\/x\/OK[\s\S]*Rifiuta: https:\/\/x\/NO/);
-  assert.match(m.html, /href="https:\/\/x\/OK"[^>]*>Approva</);
-  assert.match(m.html, /href="https:\/\/x\/NO"[^>]*>Rifiuta</);
+  assert.doesNotMatch(m.text + m.html, /Approva|Rifiuta|api\/esito/);
+  assert.match(m.html, /href="https:\/\/alumnigalileipz\.org\/fondatori#tile-richieste"[^>]*>Apri la dashboard</);
   assert.match(m.html, /mail\/logo\.png/);
   assert.match(m.text, /Roma/);
-  assert.doesNotMatch(m.text, /chiedendogli prima di dare il contatto/i);
+  assert.match(m.text, /«nuovo»[\s\S]*14 giorni[\s\S]*60/);
 });
-await t(() => { const m = mails.richiesta(validate({...ok, nome: 'Mario <b>Rossi</b>'}, now), sampleTs, 'a', 'b'); assert.doesNotMatch(m.html, /<b>Rossi/); });
-await t(() => { const m = welcome(v, {...env, WHATSAPP_URL: 'https://chat.whatsapp.com/X'}); assert.equal(m.to, 'm@x.it'); assert.match(m.body, /WhatsApp: https:\/\/chat\.whatsapp\.com\/X/); assert.match(m.body, /^Ciao Mario,/); });
-await t(() => assert.match(welcome(v, env).body, /appena aprono/));
-await t(() => { const m = welcome(stMinor, {...env, WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_URL: 'https://t.me/x'}); assert.match(m.body, /community WhatsApp[^\n]*https:\/\/chat\.whatsapp\.com\/X/); assert.doesNotMatch(m.body, /t\.me/); assert.match(m.body, /numero di telefono/); assert.match(m.body, /notizie e inviti/); });
-await t(() => { const m = welcome(stAdult, {...env, WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_URL: 'https://t.me/x'}); assert.match(m.body, /Telegram: https:\/\/t\.me\/x/); });
-await t(() => { const m = welcome(exMinor, {...env, WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_URL: 'https://t.me/x'}); assert.doesNotMatch(m.body, /t\.me/); });
-await t(() => { const m = welcome(stMinor, env); assert.doesNotMatch(m.body, /whatsapp|t\.me/i); });
-await t(() => { const u = gmail(refusal(v), 'alumnigalileipz@gmail.com'); assert.match(u, /^https:\/\/mail\.google\.com\/mail\/\?authuser=alumnigalileipz%40gmail\.com&view=cm&fs=1&to=m%40x\.it&su=/); assert.match(decodeURIComponent(u), /cancellato i dati/); });
-await t(() => assert.match(mailto(refusal(v)), /^mailto:m@x\.it\?subject=/));
-await t(() => assert.ok(profileRows(stMinor).some(([, x]) => /community WhatsApp; niente Telegram/.test(x))));
+await t(() => { const m = mails.iscritto(validate({...ok, nome: 'Mario <b>Rossi</b>'}, now), sampleTs); assert.doesNotMatch(m.html, /<b>Rossi/); });
+await t(() => {
+  // The welcome (from info@): access link, personal link, the rule in force, the 14/60 days; never group links.
+  const m = welcome(v, {invito: 'https://alumnigalileipz.org/attiva?t=I', link: 'https://alumnigalileipz.org/conferma/abc', required: 1});
+  assert.equal(m.to, 'm@x.it'); assert.match(m.body, /^Ciao Mario,/);
+  assert.match(m.body, /attiva\?t=I[\s\S]*un iscritto verificato conferma[\s\S]*Mi conosci\?[\s\S]*conferma\/abc[\s\S]*14 giorni[\s\S]*60 giorni/);
+  assert.doesNotMatch(m.body, /whatsapp|t\.me|noi due|fondatori/i);
+  assert.match(welcome(v, {required: 2}).body, /due iscritti verificati confermano/);
+});
+await t(() => assert.ok(profileRows(stMinor).some(([, x]) => /community WhatsApp dopo la conferma; niente Telegram/.test(x))));
 await t(() => assert.ok(!profileRows(stMinor).some(([, x]) => /presentazioni/i.test(x))));
 await t(() => { const m = mails.collabora({nome: 'Anna Neri', email: 'a@x.it', come: 'eventi'}, sampleTs, env); assert.match(m.html, />Scrivi a Anna</); assert.match(m.html, /authuser=alumnigalileipz/); });
 await t(() => { const m = mails.segnalazione({messaggio: 'aiuto aiuto aiuto'}, sampleTs, env); assert.equal(m.replyTo, undefined); assert.match(m.text, /Anonima/); assert.doesNotMatch(m.html, />Rispondi</); });
@@ -128,7 +128,6 @@ await t(async () => {
   assert.equal(await W.telegramInvite({TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-100'}, stMinor, f), '');
   assert.equal(await W.telegramInvite({TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-100'}, exMinor, f), '');
   assert.equal(await W.telegramInvite({}, v, f), '');
-  assert.match(welcome(v, env, '', 'https://t.me/+ABC').body, /Telegram: https:\/\/t\.me\/\+ABC \(link personale/);
 });
 
 // ---- Phone E.164 normalization (default +39, keep IT landline leading 0, direct international override) ----
@@ -169,9 +168,9 @@ await t(() => {
   assert.equal(A.card({v: exMinor, visibile: true}), null);
   assert.equal(A.card({v, visibile: false}), null);
 
-  // Adult student card has r:'st' and NO invented diploma year.
-  const sc = A.card({v: stAdult, maggiorenne: true, visibile: true});
-  assert.equal(sc.r, 'st'); assert.equal(sc.a, undefined); assert.equal(sc.cit, 'Potenza');
+  // Current students have no card at all, even 18+ and «visible»; unverified members neither.
+  assert.equal(A.card({v: stAdult, maggiorenne: true, visibile: true}), null);
+  assert.equal(A.card({v, maggiorenne: true, visibile: true, verificato: false}), null);
 
   // Ex-student card carries diploma year, section, activity, city, and never leaks login email unless chosen.
   const ec = A.card({v: {...v, contatti: [{t: 'tg', v: '@mario_rossi', vis: true}, {t: 'li', v: prof.linkedin, vis: true}]}, maggiorenne: true, visibile: true});
@@ -520,17 +519,31 @@ await t(async () => {
   await seedSession(e, 'SM', minorId);
   await seedSession(e, 'SEM', exMinId);
 
-  // Adult student sees directory and appears without fake Diploma year; can edit Profilo
-  const html18 = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S18'}), e, ctx)).text();
-  assert.match(html18, /Giulia Lorusso/); assert.match(html18, /Chiara Bruno/);
-  assert.match(html18, /<dt>Ruolo<\/dt><dd>Studente<\/dd><\/div><div><dt>Sezione<\/dt><dd>C<\/dd><\/div><div><dt>Professione<\/dt><dd>Studente<\/dd><\/div><div><dt>Città<\/dt><dd>Potenza<\/dd>/);
-  assert.doesNotMatch(html18, new RegExp(`Diploma ${studentStartYear}`));
-  assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {citta: 'Potenza', visibile: true}, cookie: 'S18'}), e, ctx)).status, 200);
+  // Adult student: no card of their own, and sees only the cards adults chose to show to students too
+  let html18 = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S18'}), e, ctx)).text();
+  assert.doesNotMatch(html18, /Giulia Lorusso/); assert.doesNotMatch(html18, /id="scheda-/);
+  assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {citta: 'Potenza', visibile: true}, cookie: 'S18'}), e, ctx)).status, 403);
+  assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {studenti: true}, cookie: 'SA'}), e, ctx)).status, 200);
+  html18 = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'S18'}), e, ctx)).text();
+  assert.match(html18, /Giulia Lorusso/); assert.doesNotMatch(html18, /id="scheda-[^"]+"[^>]*>[\s\S]{0,400}Chiara Bruno/);
+  const htmlA = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SA'}), e, ctx)).text();
+  assert.doesNotMatch(htmlA, /Chiara Bruno/);  // adults never see a student's card: there is none
+  // Hiding the card withdraws the students' opt-in too
+  assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {visibile: false}, cookie: 'SA'}), e, ctx)).status, 200);
+  assert.equal((await S.getMember(e, adultId)).mostraStudenti, false);
+  assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {visibile: true, studenti: true}, cookie: 'SA'}), e, ctx)).status, 200);
+  // «Hai preso il diploma?»: the adult student becomes an ex student and may then create a card
+  assert.equal((await W.default.fetch(req('/api/area/diploma', {body: {anno: 1990}, cookie: 'S18'}), e, ctx)).status, 400);
+  assert.equal((await W.default.fetch(req('/api/area/diploma', {body: {anno: new Date().getFullYear()}, cookie: 'S18'}), e, ctx)).status, 200);
+  assert.equal((await S.getMember(e, st18Id)).v.ruolo, 'ex');
+  assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {citta: 'Bologna', visibile: true}, cookie: 'S18'}), e, ctx)).status, 200);
+  assert.equal((await W.default.fetch(req('/api/area/diploma', {body: {anno: new Date().getFullYear()}, cookie: 'SM'}), e, ctx)).status, 403);
 
-  // Minor student & minor ex-student NEVER see directory cards and get 403 on adult APIs
+  // A minor student sees only the cards shown to students; a minor ex student sees none. Both get 403 on adult APIs
+  assert.match(await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SM'}), e, ctx)).text(), /Giulia Lorusso/);
   for (const ck of ['SM', 'SEM']) {
     const htmlM = await (await W.default.fetch(req('/area', {method: 'GET', cookie: ck}), e, ctx)).text();
-    assert.doesNotMatch(htmlM, /Giulia Lorusso/); assert.doesNotMatch(htmlM, /id="dir-grid"/);
+    if (ck === 'SEM') { assert.doesNotMatch(htmlM, /Giulia Lorusso/); assert.doesNotMatch(htmlM, /id="dir-grid"/); }
     assert.equal((await W.default.fetch(req('/api/area/profilo', {body: {visibile: true}, cookie: ck}), e, ctx)).status, 403);
     assert.equal((await W.default.fetch(req('/api/area/collabora', {body: {come: 'ciao'}, cookie: ck}), e, ctx)).status, 403);
   }
@@ -552,19 +565,11 @@ await t(async () => {
   assert.equal(upgraded.visibile, false);
   assert.equal(await S.getThrottle(e, `mag:${minorId}`), null);
   const htmlAfter = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SM'}), e, ctx)).text();
-  assert.match(htmlAfter, /Giulia Lorusso/);
+  assert.match(htmlAfter, /Giulia Lorusso/);  // now an adult student: Giulia shows her card to students
 
-  // Approval page (/api/esito) requires explicit founder choice (not pre-filled) and fresh reauth for adult approval
-  await S.createPending(e, {id: 'P2', at: sampleTs, v: {...stMinor, nome: 'Elena Bianchi', email: 'elena@x.it'}});
+  // The old approval links (/api/esito) are gone: members join directly now
   const okUrl = new URL(await link(e, '/api/esito', {id: 'P2', a: 'ok'}));
-  const getEsito = await (await W.default.fetch(req(okUrl.pathname + okUrl.search, {method: 'GET', cookie: 'SF'}), e, ctx)).text();
-  assert.match(getEsito, /name="eta" value="adulto"/);
-  assert.match(getEsito, /name="eta" value="minore"/);
-  assert.doesNotMatch(getEsito, /name="eta"[^>]*checked/);
-  const postEsito = await W.default.fetch(new Request(okUrl.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', Origin: 'https://alumnigalileipz.org', Cookie: 'ag_s=SF', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'eta=adulto'}), e, ctx);
-  assert.equal(postEsito.status, 200);
-  const elenaId = await S.getMemberIdByEmail(e, 'elena@x.it');
-  assert.equal(A.isAdult(await S.getMember(e, elenaId)), true);
+  assert.equal((await W.default.fetch(req(okUrl.pathname + okUrl.search, {method: 'GET', cookie: 'SF'}), e, ctx)).status, 410);
 });
 
 // ---- Impostazioni: re-auth before password change/add, session revocation, logout ----
@@ -652,6 +657,7 @@ await t(async () => {
   const a = await A.createMember(e, {...v}), f = await A.createMember(e, {...v, email: 'f@x.it', nome: 'Paolo Verdi', fondatore: true});
   const stId = await A.createMember(e, {...stMinor, email: 's@x.it', nome: 'Giulia Neri'});
   await S.createPending(e, {id: 'P1', at: sampleTs, v: {...v, nome: 'Anna Neri'}});
+  const nuovoId = await A.createMember(e, {...v, email: 'n@x.it', nome: 'Sara Nuova'}, {nuovo: true});
   await seedSession(e, 'SA', a);
   await seedSession(e, 'SF', f);
   const get = c => A.handle(new Request('https://alumnigalileipz.org/fondatori', {headers: {Cookie: 'ag_s=' + c}}), e, {}, new URL('https://alumnigalileipz.org/fondatori'), deps);
@@ -659,8 +665,10 @@ await t(async () => {
   assert.equal((await get('nessuna')).headers.get('Location'), '/accedi?next=%2Ffondatori');
   const html = await (await get('SF')).text();
   assert.match(html, /id="da-fare"/);
-  assert.match(html, /Richieste da decidere/); assert.match(html, /Anna Neri/);
-  assert.match(html, /id="req-approve-P1"/);
+  assert.match(html, /Nuovi iscritti/); assert.match(html, /Sara Nuova/);
+  assert.match(html, new RegExp(`id="req-verifica-${nuovoId}"`)); assert.match(html, new RegExp(`id="req-falso-${nuovoId}"`));
+  assert.match(html, /id="pending-legacy"/); assert.match(html, /Conferme: 0 di 1/);
+  assert.doesNotMatch(html, /req-approve|Testimone/);
   assert.match(html, new RegExp(`id="member-maggiorenne-${stId}"`));
 });
 
@@ -739,7 +747,7 @@ await t(async () => {
   assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {nome: 'No'}}), e, ctx)).status, 400);
   assert.equal(puts(), 0);
   assert.equal((await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx)).status, 200);
-  assert.equal(map.get(today()), '3'); assert.equal(puts(), 1);
+  assert.equal(map.get(today()), '4'); assert.equal(puts(), 1);  // member + access link + welcome + inbox notice
   assert.ok(putKeys.every(k => k.startsWith('quota:')));
   map.set(today(), String(W.kvBudgetMax() - 2)); const before = puts();
   const r = await W.default.fetch(req('/api/iscrizione', {body: ok}), e, ctx);
@@ -852,17 +860,19 @@ await t(async () => {
   assert.equal(rJson.status, 404);
   checkBase(rJson);
 
-  // /api/esito carries no-referrer, strict CSP (hashed scripts on confirm GET, script-src 'none' on POST result), and rel="noopener noreferrer" on Gmail links
+  // /api/esito is gone (410); the personal link page /conferma/<token> carries no-referrer and hashed scripts only
   await seedSession(e, 'S1F', id, {reauthAt: Date.now()});
-  await S.createPending(e, {id: 'P9', at: sampleTs, v});
   const esUrl = new URL(await link(e, '/api/esito', {id: 'P9', a: 'ok'}));
   const rEsGet = await W.default.fetch(req(esUrl.pathname + esUrl.search, {method: 'GET', cookie: 'S1F'}), e, ctx);
-  checkBase(rEsGet, 'no-referrer');
-  await verifyScriptHashes(rEsGet);
-  const rEsPost = await W.default.fetch(new Request(esUrl.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', Origin: 'https://alumnigalileipz.org', Cookie: 'ag_s=S1F', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'eta=adulto'}), e, ctx);
-  checkBase(rEsPost, 'no-referrer');
-  assert.match(rEsPost.headers.get('Content-Security-Policy'), /script-src 'none'/);
-  assert.match(await rEsPost.text(), /mail\.google\.com\/mail\/[^>]*rel="noopener noreferrer"/);
+  assert.equal(rEsGet.status, 410); checkBase(rEsGet, rEsGet.headers.get('Referrer-Policy'));
+  const nuovoSec = await A.createMember(e, {...v, nome: 'Nuova Sicura', email: 'ns@x.it'}, {nuovo: true});
+  const plink = new URL(await C.personalLink(e, nuovoSec, 'https://alumnigalileipz.org'));
+  const rConf = await W.default.fetch(req(plink.pathname, {method: 'GET', cookie: 'S1F'}), e, ctx);
+  assert.equal(rConf.status, 200); checkBase(rConf, 'no-referrer');
+  const confHtml = await rConf.text();
+  assert.match(confHtml, /Nuova Sicura/); assert.match(confHtml, /data-azione="conosco"/);
+  assert.equal((await W.default.fetch(req('/conferma/' + 'f'.repeat(32), {method: 'GET', cookie: 'S1F'}), e, ctx)).status, 404);
+  assert.match((await W.default.fetch(req(plink.pathname, {method: 'GET'}), e, ctx)).headers.get('Location'), /^\/accedi\?next=%2Fconferma%2F/);
 
   // jsJson escapes < to \u003c so inline <script> cannot be closed
   assert.equal(A.jsJson('</script>'), '"\\u003c/script>"');
@@ -896,20 +906,12 @@ await t(async () => {
   assert.equal(rDevOut.status, 303);
   assert.equal(await S.getSessionWithMember(e, 'S1'), null);
 
-  // POST /api/esito and POST /api/accesso require Origin (unless DEV=1) AND founder session
+  // POST /api/esito: gone for everyone (410), whatever the origin or session
   const fId = await A.createMember(e, {...v, nome: 'Paolo Fondatore', email: 'fond@x.it', fondatore: true});
   await seedSession(e, 'SF10', fId, {reauthAt: Date.now()});
-  await S.createPending(e, {id: 'P10', at: sampleTs, v});
   const esLegacy = new URL(await link(e, '/api/esito', {id: 'P10', a: 'ok'}));
-  assert.equal(esLegacy.searchParams.get('exp'), null);
-  assert.equal((await W.default.fetch(req(esLegacy.pathname + esLegacy.search, {method: 'POST', cookie: 'SF10'}), e, ctx)).status, 403);
-  assert.equal((await W.default.fetch(req(esLegacy.pathname + esLegacy.search, {method: 'POST', cookie: 'SF10', headers: {Origin: 'https://evil.example'}}), e, ctx)).status, 403);
-  assert.equal((await W.default.fetch(new Request(esLegacy.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', Origin: 'https://alumnigalileipz.org', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'eta=adulto'}), e, ctx)).status, 401);
-  assert.ok(await S.getPending(e, 'P10'));  // not consumed on rejected origin or missing founder session
-  // Existing /api/esito link without exp works with valid Origin + founder session + fresh reauth + explicit eta
-  const rEsOk = await W.default.fetch(new Request(esLegacy.toString(), {method: 'POST', headers: {'CF-Connecting-IP': '1.2.3.4', Origin: 'https://alumnigalileipz.org', Cookie: 'ag_s=SF10', 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'eta=adulto'}), e, ctx);
-  assert.equal(rEsOk.status, 200);
-  assert.equal(await S.getPending(e, 'P10'), null);
+  for (const h of [{}, {Origin: 'https://evil.example'}, {Origin: 'https://alumnigalileipz.org'}])
+    assert.equal((await W.default.fetch(req(esLegacy.pathname + esLegacy.search, {method: 'POST', cookie: 'SF10', headers: h}), e, ctx)).status, 410);
 
   // /api/accesso requires Origin on POST, requires signed exp, and rejects expired links with clear Italian message
   const accUrl = new URL(await link(e, '/api/accesso', {id, a: 'nuovo'}));
@@ -1380,8 +1382,8 @@ await t(async () => {
   assert.match(areaHtml, /id="tg-copy"[^>]*>Copia<\/button>/);
   assert.match(areaHtml, /id="st-tg-copy"/);
   assert.match(areaHtml, /class="b comm-wa"[^>]*><svg class="brand-ico ico-wa"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>Chiedi di entrare su WhatsApp<\/span><\/a>/);
-  assert.match(areaHtml, /<p>La community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18\. Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: la richiesta la approva uno di noi\. Per Telegram chiedi qui il tuo invito personale\. Non serve mostrare recapiti sulla scheda\.<\/p>/);
-  assert.match(areaHtml, /Puoi candidarti, o dirci in che altro modo ti piacerebbe dare una mano\./);
+  assert.match(areaHtml, /<p>La community WhatsApp è aperta dai 14 anni, il gruppo Telegram dai 18\. Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: la richiesta la approva un amministratore\. Per Telegram chiedi qui il tuo invito personale\. Non serve mostrare recapiti sulla scheda\.<\/p>/);
+  assert.match(areaHtml, /Puoi candidarti, o indicare in che altro modo ti piacerebbe dare una mano\./);
   assert.match(areaHtml, /Mi candido per partecipare al gruppo che guiderà l’associazione/);
   assert.ok(areaHtml.indexOf('id="c-come"') < areaHtml.indexOf('id="c-board"'), 'Collabora textarea must come before checkbox');
   assert.match(areaHtml, /Anno di diploma/);
@@ -1419,16 +1421,20 @@ await t(async () => {
   assert.match(homeFooter, /<p class="by">A cura di <a href="contatti">Emanuele Russo e Vito Moliterni<\/a><\/p>/);
   const chi = (homeHtml.match(/<section class="founders[\s\S]*?<figure/) || [''])[0];
   assert.doesNotMatch(chi, /Russo|Moliterni|class="people"/);
-  // r26: first person plural, and no «La portano avanti nel tempo libero…» line
-  assert.match(chi, /<p class="prose">Siamo due ex studenti del Galilei\. È un’<b>iniziativa volontaria<\/b>, indipendente dal liceo e senza fini di lucro\.<\/p>\n      <\/div>/);
+  // r27: the founders' approved anchor, impersonal; no «Siamo due», no «La portano avanti nel tempo libero…» line
+  assert.match(chi, /<p class="prose">Alumni Galilei · Potenza è un’<b>iniziativa volontaria<\/b> di ex studenti del Galilei, indipendente dal liceo e senza fini di lucro\.<\/p>\n      <\/div>/);
+  assert.doesNotMatch(chi, /Siamo due/);
   assert.doesNotMatch(chi, /tempo libero|La portano avanti/);
   assert.doesNotMatch(readFileSync(new URL('../public/index.md', import.meta.url), 'utf8'), /tempo libero|Ne rispondono/);
   for (const f of ['privacy', 'cookie', 'regole', 'segnalazioni', 'assistenti', 'contatti']) assert.match(readFileSync(new URL(`../public/${f}.html`, import.meta.url), 'utf8'), /<p class="foot by">A cura di <a href="contatti">Emanuele Russo e Vito Moliterni<\/a><\/p>/, f);
   const contatti = readFileSync(new URL('../public/contatti.html', import.meta.url), 'utf8');
-  assert.match(contatti, /<p>Siamo Emanuele Russo e Vito Moliterni, ex studenti del Liceo Galilei \(V D, 2018\/2019\)\./);
-  assert.match(contatti, /<p>Scrivici a <a href="mailto:info@alumnigalileipz\.org">info@alumnigalileipz\.org<\/a>/);
-  assert.doesNotMatch(contatti, /loro due|ne rispondono|ne rispondiamo|i due fondatori/i);
-  assert.match(readFileSync(new URL('../public/privacy.html', import.meta.url), 'utf8'), /I titolari del trattamento siamo noi, Emanuele Russo e Vito Moliterni/);
+  assert.match(contatti, /<p>Responsabili: Emanuele Russo e Vito Moliterni, ex studenti del Liceo Galilei \(V D, 2018\/2019\), titolari del trattamento dei dati\.<\/p>/);
+  assert.match(contatti, /<p>Per domande, richieste sui tuoi dati o problemi con l'iscrizione scrivi a <a href="mailto:info@alumnigalileipz\.org">info@alumnigalileipz\.org<\/a>\. Di norma rispondiamo entro 7 giorni\.<\/p>/);
+  assert.doesNotMatch(contatti, /loro due|noi due|ne rispondono|ne rispondiamo|i due fondatori/i);
+  assert.match(readFileSync(new URL('../public/privacy.html', import.meta.url), 'utf8'), /I titolari del trattamento sono Emanuele Russo e Vito Moliterni/);
+  // r27: no «noi due», «uno di noi», «loro due» or «i fondatori» anywhere a visitor or member reads
+  for (const f of ['index.html', 'index.md', 'llms.txt', 'privacy.html', 'privacy.md', 'regole.html', 'regole.md', 'segnalazioni.html', 'segnalazioni.md', 'assistenti.html', 'assistenti.md', 'contatti.html', 'contatti.md', 'cookie.html', 'cookie.md'])
+    assert.doesNotMatch(readFileSync(new URL('../public/' + f, import.meta.url), 'utf8'), /noi due|uno di noi|loro due|i fondatori|dei fondatori|ai fondatori/i, f);
   assert.doesNotMatch(homeFooter, /La rete indipendente di ex studenti|Il Liceo Galilei non la gestisce/);
   assert.match(homeHtml, /<svg class="ig"[^>]*aria-hidden="true">[\s\S]*?<\/svg>Instagram<\/a>/);
   assert.match(homeHtml, /touch-action:manipulation/);
@@ -1436,7 +1442,7 @@ await t(async () => {
   assert.doesNotMatch(impAdult, /<script src="https:\/\/accounts\.google\.com\/gsi\/client"/);
 
   // Founders' dashboard on phones: a drag handle per tile (only local touch-action:none), plus page manipulation, «Sposta su/giù», no double-tap handler, zoom never disabled
-  assert.match(dashHtml, /<button class="grip" type="button" id="grip-richieste" aria-label="Sposta riquadro: Richieste da decidere" aria-expanded="false" aria-controls="mv-richieste"/);
+  assert.match(dashHtml, /<button class="grip" type="button" id="grip-richieste" aria-label="Sposta riquadro: Nuovi iscritti" aria-expanded="false" aria-controls="mv-richieste"/);
   assert.match(dashHtml, /<div class="mv" id="mv-richieste" hidden><button type="button" class="b ghost sm" data-mv="-1">↑ Sposta su<\/button><button type="button" class="b ghost sm" data-mv="1">↓ Sposta giù<\/button><\/div>/);
   const dashCss = [...dashHtml.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.deepEqual([...dashCss.matchAll(/([^{}]*)\{[^{}]*touch-action:([a-z-]+)/g)].map(m => m[1].trim() + ':' + m[2]), ['.grip:none','html:manipulation']);
@@ -1610,65 +1616,26 @@ await t(async () => {
   assert.equal(A.safeNext('https://evil.example/x'), '/area');
   assert.equal(A.safeNext('/\\evil.example'), '/area');
 
-  // Unauthenticated GET /api/esito and /api/accesso redirect to /accedi?next=... (entry points preserved)
-  await S.createPending(e, {id: 'P1', at: sampleTs, v: {...v, nome: 'Sara Nuova', email: 'sara.n@x.it'}});
-  const esOk = new URL(await link(e, '/api/esito', {id: 'P1', a: 'ok'}));
-  const rGetAnon = await W.default.fetch(req(esOk.pathname + esOk.search, {method: 'GET'}), e, ctx);
+  // Unauthenticated GET of a personal link redirects to /accedi?next=... and comes back after sign-in
+  const linkNuovo = await A.createMember(e, {...v, nome: 'Sara Nuova', email: 'sara.n@x.it'}, {nuovo: true});
+  const pl = new URL(await C.personalLink(e, linkNuovo, 'https://alumnigalileipz.org'));
+  const rGetAnon = await W.default.fetch(req(pl.pathname, {method: 'GET'}), e, ctx);
   assert.equal(rGetAnon.status, 303);
   const loc = rGetAnon.headers.get('Location') || '';
-  assert.match(loc, /^\/accedi\?next=%2Fapi%2Fesito/);
+  assert.match(loc, /^\/accedi\?next=%2Fconferma%2F/);
   assert.equal(rGetAnon.headers.get('Referrer-Policy'), 'no-referrer');
-  // /accedi?next=... preserves next in login page script and redirects already-logged-in user directly to next
   const accHtml = await (await W.default.fetch(req(loc, {method: 'GET'}), e, ctx)).text();
-  assert.ok(accHtml.includes('/api/esito?id=P1'));
+  assert.ok(accHtml.includes(pl.pathname));
   const accLogged = await W.default.fetch(req(loc, {method: 'GET', cookie: 'SF_FRESH'}), e, ctx);
   assert.equal(accLogged.status, 303);
-  assert.equal(accLogged.headers.get('Location'), esOk.pathname + esOk.search);
-
-  // Unauthenticated POST /api/esito -> 401; non-founder adult & minor POST -> 403; pending stays untouched
-  assert.equal((await postForm(esOk, 'eta=adulto')).status, 401);
-  assert.equal((await postForm(esOk, 'eta=adulto', 'SA')).status, 403);
-  assert.equal((await postForm(esOk, 'eta=adulto', 'SM')).status, 403);
-  assert.ok(await S.getPending(e, 'P1'));
-
-  // GET /api/esito?a=ok shows applicant declaration as info and NEITHER age radio is pre-checked
-  const confirmHtml = await (await W.default.fetch(req(esOk.pathname + esOk.search, {method: 'GET', cookie: 'SF_STALE'}), e, ctx)).text();
-  assert.match(confirmHtml, /Dichiarazione nella richiesta:/);
-  assert.match(confirmHtml, /name="eta" value="adulto"/);
-  assert.match(confirmHtml, /name="eta" value="minore"/);
-  assert.doesNotMatch(confirmHtml, /name="eta"[^>]*checked/);
-
-  // POST /api/esito?a=ok without explicit eta -> 400; with eta=adulto without fresh reauth or expired reauth -> 403
-  assert.equal((await postForm(esOk, '', 'SF_FRESH')).status, 400);
-  assert.equal((await postForm(esOk, 'eta=adulto', 'SF_STALE')).status, 403);
-  assert.equal((await postForm(esOk, 'eta=adulto', 'SF_EXPIRED_RA')).status, 403);
-  assert.ok(await S.getPending(e, 'P1'));
-
-  // POST /api/esito?a=ok with eta=adulto succeeds with inline currentPw or fresh reauth
-  assert.equal((await postForm(esOk, 'eta=adulto&currentPw=fondatore+segreta+1', 'SF_STALE')).status, 200);
-  assert.equal(await S.getPending(e, 'P1'), null);
-  const saraId = await S.getMemberIdByEmail(e, 'sara.n@x.it');
-  assert.equal(A.isAdult(await S.getMember(e, saraId)), true);
-
-  // Approve as minor (eta=minore) also needs fresh reauth (council C: every approval), and strips adult fields
-  await S.createPending(e, {id: 'P2', at: sampleTs, v: {...v, nome: 'Marco Giovane', email: 'marco.g@x.it', settore: 'Fisica', presentabile: true}});
-  const esMin = new URL(await link(e, '/api/esito', {id: 'P2', a: 'ok'}));
-  assert.equal((await postForm(esMin, 'eta=minore', 'SF_STALE')).status, 403);
-  assert.ok(await S.getPending(e, 'P2'));
-  assert.equal((await postForm(esMin, 'eta=minore&currentPw=fondatore+segreta+1', 'SF_STALE')).status, 200);
-  const marcoId = await S.getMemberIdByEmail(e, 'marco.g@x.it');
-  const marcoM = await S.getMember(e, marcoId);
-  assert.equal(A.isAdult(marcoM), false);
-  assert.equal(marcoM.v.settore, undefined);
-  assert.equal(marcoM.visibile, false);
-
-  // Refuse (a=no) requires founder session, NOT fresh reauth
-  await S.createPending(e, {id: 'P3', at: sampleTs, v: {...v, nome: 'No Grazie', email: 'no@x.it'}});
-  const esNo = new URL(await link(e, '/api/esito', {id: 'P3', a: 'no'}));
-  assert.equal((await postForm(esNo, '')).status, 401);
-  assert.equal((await postForm(esNo, '', 'SA')).status, 403);
-  assert.equal((await postForm(esNo, '', 'SF_STALE')).status, 200);
-  assert.equal(await S.getPending(e, 'P3'), null);
+  assert.equal(accLogged.headers.get('Location'), pl.pathname);
+  // A minor student may open it but cannot confirm an ex student (students confirm only students)
+  const minorPage = await (await W.default.fetch(req(pl.pathname, {method: 'GET', cookie: 'SM'}), e, ctx)).text();
+  assert.doesNotMatch(minorPage, /data-azione="conosco"/); assert.match(minorPage, /solo altri studenti/);
+  assert.equal((await W.default.fetch(req('/api/area/conferma', {body: {link: pl.pathname.split('/').pop(), azione: 'conosco'}, cookie: 'SM'}), e, ctx)).status, 403);
+  // The old approval links answer 410 to everyone
+  const esOk = new URL(await link(e, '/api/esito', {id: 'P1', a: 'ok'}));
+  assert.equal((await postForm(esOk, 'eta=adulto', 'SF_FRESH')).status, 410);
 
   // /api/accesso: unauthenticated GET redirects to /accedi?next=...; nuovo needs founder only; maggiorenne & revoca need founder + fresh reauth
   const accNuovo = new URL(await link(e, '/api/accesso', {id: adultId, a: 'nuovo'}));
@@ -1718,7 +1685,8 @@ await t(async () => {
 
   // Auth, Origin, AREA_LIMITER, kvBudget, Cache-Control: no-store on all new founder endpoints
   const founderEndpoints = [
-    ['/api/fondatori/esito', {id: 'X', a: 'no'}],
+    ['/api/fondatori/verifica', {id: adultId}],
+    ['/api/fondatori/falso', {id: adultId}],
     ['/api/fondatori/accesso', {id: adultId, a: 'nuovo'}],
     ['/api/fondatori/telegram/reset', {id: adultId}],
     ['/api/fondatori/telegram/revoca-tutti', {}],
@@ -1744,10 +1712,17 @@ await t(async () => {
   assert.equal(puts(), pFull);
   map.set(today(), '0');
 
-  // Item 2: Inline request approve (explicit eta required; adult needs reauth; minor works without reauth) & refuse
-  await S.createPending(baseEnv, {id: 'PIN1', at: sampleTs, v: {...v, nome: 'Chiara Inline', email: 'chiara.i@x.it'}});
-  assert.equal((await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN1', a: 'ok'}, cookie: 'SF'}), baseEnv, ctx)).status, 400);
-  assert.equal((await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN1', a: 'ok', eta: 'adulto'}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 403);
+  // Item 2: «Verifica» for a new member (fresh reauth; only unverified, real members; recorded as a confirmation)
+  const nuovoInline = await A.createMember(baseEnv, {...v, nome: 'Chiara Inline', email: 'chiara.i@x.it'}, {nuovo: true});
+  assert.equal((await W.default.fetch(req('/api/fondatori/verifica', {body: {id: 'X'}, cookie: 'SF'}), baseEnv, ctx)).status, 400);
+  assert.equal((await W.default.fetch(req('/api/fondatori/verifica', {body: {id: nuovoInline}, cookie: 'SF_STALE'}), baseEnv, ctx)).status, 403);
+  assert.equal((await S.getMember(baseEnv, nuovoInline)).verificato, false);
+  const rVer = await W.default.fetch(req('/api/fondatori/verifica', {body: {id: nuovoInline}, cookie: 'SF'}), baseEnv, ctx);
+  assert.equal(rVer.status, 200); assert.equal((await rVer.json()).nome, 'Chiara Inline');
+  assert.equal((await S.getMember(baseEnv, nuovoInline)).verificato, true);
+  assert.equal((await baseEnv.DB.prepare("SELECT via FROM confirmations WHERE member_id = ?").bind(nuovoInline).first()).via, 'fondatori');
+  assert.equal((await W.default.fetch(req('/api/fondatori/verifica', {body: {id: nuovoInline}, cookie: 'SF'}), baseEnv, ctx)).status, 404);
+  assert.equal((await W.default.fetch(req('/api/fondatori/falso', {body: {id: founderId}, cookie: 'SF'}), baseEnv, ctx)).status, 400);
   const origFetch = globalThis.fetch;
   const tgCalls = [];
   globalThis.fetch = async (u, o) => {
@@ -1763,26 +1738,6 @@ await t(async () => {
     return {json: async () => ({ok: true, result: true})};
   };
   try {
-    const rApp = await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN1', a: 'ok', eta: 'adulto'}, cookie: 'SF'}), baseEnv, ctx);
-    assert.equal(rApp.status, 200);
-    const jApp = await rApp.json();
-    assert.equal(jApp.ok, true);
-    assert.equal(jApp.adult, true);
-    assert.match(jApp.gmail, /^https:\/\/mail\.google\.com\/mail\//);
-    assert.equal(await S.getPending(baseEnv, 'PIN1'), null);
-
-    await S.createPending(baseEnv, {id: 'PIN2', at: sampleTs, v: {...stMinor, nome: 'Davide Minore', email: 'davide.m@x.it'}});
-    const rMinStale = await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN2', a: 'ok', eta: 'minore'}, cookie: 'SF_STALE'}), baseEnv, ctx);
-    assert.equal(rMinStale.status, 403);
-    const rMin = await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN2', a: 'ok', eta: 'minore'}, cookie: 'SF'}), baseEnv, ctx);
-    assert.equal(rMin.status, 200);
-    assert.equal((await rMin.json()).adult, false);
-
-    await S.createPending(baseEnv, {id: 'PIN3', at: sampleTs, v: {...v, nome: 'Rifiutato Test', email: 'rif@x.it'}});
-    const rNo = await W.default.fetch(req('/api/fondatori/esito', {body: {id: 'PIN3', a: 'no'}, cookie: 'SF_STALE'}), baseEnv, ctx);
-    assert.equal(rNo.status, 200);
-    assert.match((await rNo.json()).gmail, /cancellato/);
-
     // Item 3: Inline member actions (nuovo, maggiorenne with reauth, revoca with reauth, self-revoke blocked)
     await S.setThrottle(baseEnv, {key: `mag:${minorId}`, memberId: minorId, at: sampleTs, ttl: 86400});
     await S.setThrottle(baseEnv, {key: `aiuto:${adultId}`, memberId: adultId, at: sampleTs, ttl: 3600});
@@ -2009,13 +1964,14 @@ await t(async () => {
   ]);
   assert.deepEqual([w1.status, w2.status].sort((a, b) => a - b), [200, 410]);
 
-  // Two parallel decideRequest calls on the same pending sign-up -> exactly one succeeds
+  // Two parallel adoptions of the same old request -> exactly one member; two parallel confirmations -> one row
   await S.createPending(e, {id: 'PRACE', at: sampleTs, v: {...v, email: 'pending.race@x.it'}});
-  const [d1, d2] = await Promise.all([
-    W.decideRequest(e, new URL('https://alumnigalileipz.org/api/esito'), {id: 'PRACE', a: 'ok', eta: 'adulto'}),
-    W.decideRequest(e, new URL('https://alumnigalileipz.org/api/esito'), {id: 'PRACE', a: 'ok', eta: 'adulto'}),
-  ]);
-  assert.equal([d1.ok, d2.ok].filter(Boolean).length, 1);
+  const [d1, d2] = await Promise.all([W.adoptPending(e), W.adoptPending(e)]);
+  assert.equal(d1 + d2, 1);
+  const raceId = await S.getMemberIdByEmail(e, 'pending.race@x.it');
+  const [c1, c2] = await Promise.all([C.confirm(e, id, raceId, 'link'), C.confirm(e, id, raceId, 'link')]);
+  assert.equal([c1.ok, c2.ok].filter(Boolean).length, 1);
+  assert.equal((await e.DB.prepare('SELECT COUNT(*) AS n FROM confirmations WHERE member_id = ?').bind(raceId).first()).n, 1);
 });
 
 // ---- D1 Expiry filtering on reads + scheduled cron cleanup & outbox retry ----
@@ -2056,14 +2012,16 @@ await t(async () => {
   assert.equal(await S.countOutbox(e), 1);
 
   // Run scheduled cron: retries LIVE_OUT, deletes all expired rows, keeps live rows
+  // (and adopts the request still waiting: it becomes a «nuovo» member, its welcome queued for info@)
   await W.default.scheduled({}, e);
   assert.equal(sent.length, 1);
-  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM outbox').get().n, 0);
+  assert.deepEqual(raw.prepare('SELECT msg FROM outbox').all().map(r => JSON.parse(r.msg).channel), ['info']);
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM sessions').get().n, 1);
-  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM invites').get().n, 1);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM invites').get().n, 2);
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM challenges').get().n, 1);
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM login_failures').get().n, 0);
-  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM pending').get().n, 1);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM pending').get().n, 0);
+  assert.equal(raw.prepare("SELECT verified FROM members WHERE email = 'm@x.it'").get().verified, 0);
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM throttles').get().n, 1);
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM telegram').get().n, 0);
 });
@@ -2479,16 +2437,9 @@ await t(async () => {
     assert.equal((await W.default.fetch(req('/api/fondatori/mail', {cookie: 'SF', body: {subject: 'Senza', text: 'Destinatario'}}), baseEnv, ctx)).status, 400);
     assert.equal(sentToResend.length, 0);
 
-    // Approve request -> returns mailToken + welcome message; tampered `to` rejected; valid send goes strictly to applicant email & consumes token
-    await S.createPending(baseEnv, {id: 'PM_OK', at: sampleTs, v: {...v, nome: 'Chiara Richiedente', email: 'chiara.app@x.it'}});
-    const rOk = await W.default.fetch(req('/api/fondatori/esito', {cookie: 'SF', body: {id: 'PM_OK', a: 'ok', eta: 'adulto'}}), baseEnv, ctx);
-    assert.equal(rOk.status, 200);
-    const jOk = await rOk.json();
-    assert.ok(jOk.mailToken);
-    assert.equal(jOk.message.subject, 'Benvenuto nella rete del Galilei');
-    assert.match(jOk.message.body, /Ciao Chiara,/);
-    assert.match(jOk.gmail, /^https:\/\/mail\.google\.com\/mail\//);
-
+    // A server-held mailToken fixes the recipient: tampered `to` rejected; a valid send goes strictly to the stored address & consumes it
+    const jOk = {mailToken: 'MT_OK_' + 'x'.repeat(26), message: {body: 'Ciao Chiara,\n\nbenvenuta.'}};
+    await S.createMailToken(baseEnv, jOk.mailToken, {recipient: 'chiara.app@x.it'});
     // Tampering `to` on request mailToken is rejected and sends nothing
     const rTamper = await W.default.fetch(req('/api/fondatori/mail', {
       cookie: 'SF',
@@ -2516,16 +2467,12 @@ await t(async () => {
       body: {mailToken: jOk.mailToken, subject: 'Doppio', text: 'Replay'},
     }), baseEnv, ctx)).status, 410);
 
-    // Refuse request -> pending deleted, mailToken allows sending refusal strictly to applicant email and wipes token immediately on send
-    await S.createPending(baseEnv, {id: 'PM_NO', at: sampleTs, v: {...v, nome: 'Nadia Rifiutata', email: 'nadia.no@x.it'}});
-    const rNo = await W.default.fetch(req('/api/fondatori/esito', {cookie: 'SF', body: {id: 'PM_NO', a: 'no'}}), baseEnv, ctx);
-    assert.equal(rNo.status, 200);
-    const jNo = await rNo.json();
-    assert.ok(jNo.mailToken);
-    assert.match(jNo.message.body, /cancellato i dati/);
+    // A second token: sent strictly to its stored address, wiped on send
+    const jNo = {mailToken: 'MT_NO_' + 'y'.repeat(26)};
+    await S.createMailToken(baseEnv, jNo.mailToken, {recipient: 'nadia.no@x.it'});
     const rSendNo = await W.default.fetch(req('/api/fondatori/mail', {
       cookie: 'SF',
-      body: {mailToken: jNo.mailToken, subject: jNo.message.subject, text: jNo.message.body},
+      body: {mailToken: jNo.mailToken, subject: 'Oggetto', text: 'Testo'},
     }), baseEnv, ctx);
     assert.equal(rSendNo.status, 200);
     assert.deepEqual(sentToResend[1].body.to, ['nadia.no@x.it']);
@@ -2633,32 +2580,33 @@ await t(async () => {
     const r = await W.default.fetch(req('/api/iscrizione', {body: {...ok, ...body}}), {...e, MAIL: {send: async () => {}}}, ctx);
     assert.equal(r.status, 400); assert.deepEqual((await r.json()).campi, [prof.error]);
   }
-  // Request -> founders' details -> approval: the member's profile already holds the sign-up tags
+  // Sign-up -> «nuovo» member: the profile already holds the sign-up tags; the card shows once verified
   const sent = [], e2 = {...env, AREA: '1', DB: mkD1().db, MESSAGGI: mkKv().kv, MAIL: {send: async msg => sent.push(msg)}};
   assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {...ok, email: 'tags@x.it', aiutoTags: ['Test di Medicina', 'Vivere a Roma'], interessi: ['Montagna'], presentabile: true}}), e2, ctx)).status, 200);
-  const pend = (await S.listPending(e2))[0];
-  assert.deepEqual(pend.v.aiutoTags, ['Test di Medicina', 'Vivere a Roma']);
-  assert.ok(profileRows(pend.v).some(([k, x]) => k === 'Può aiutare su' && x === 'Test di Medicina · Vivere a Roma'));
-  assert.deepEqual(pend.v.interessi, ['Montagna']);
-  const res = await W.decideRequest(e2, new URL('https://alumnigalileipz.org/api/esito'), {id: pend.id, a: 'ok', eta: 'adulto'});
-  assert.deepEqual((await S.getMember(e2, res.memberId)).v.aiutoTags, ['Test di Medicina', 'Vivere a Roma']);
+  const res = {memberId: await S.getMemberIdByEmail(e2, 'tags@x.it')};
+  const fresh = await S.getMember(e2, res.memberId);
+  assert.equal(fresh.verificato, false);
+  assert.deepEqual(fresh.v.aiutoTags, ['Test di Medicina', 'Vivere a Roma']);
+  assert.ok(profileRows(fresh.v).some(([k, x]) => k === 'Può aiutare su' && x === 'Test di Medicina · Vivere a Roma'));
+  assert.deepEqual(await S.listVisibleCards(e2, res.memberId), []);  // nobody sees a «nuovo» card, the member neither
+  const founder2 = await A.createMember(e2, {...v, nome: 'Paolo Fondatore', email: 'pf2@x.it', fondatore: true});
+  assert.equal((await C.founderVerify(e2, await S.getMember(e2, founder2), res.memberId)).ok, true);
   await seedSession(e2, 'STG', res.memberId);
   const prof = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'STG'}), e2, ctx)).text();
   assert.ok(prof.includes(`agTagPicker('p',${A.jsJson(['Test di Medicina', 'Vivere a Roma'])},editTags)`));
   assert.deepEqual((await S.getMember(e2, res.memberId)).v.interessi, ['Montagna']);
-  assert.deepEqual((await S.listVisibleCards(e2, res.memberId))[0].c.interessi, ['Montagna']);
+  assert.deepEqual((await S.listVisibleCards(e2, res.memberId)).find(x => x.id === res.memberId).c.interessi, ['Montagna']);
   const save = body => W.default.fetch(req('/api/area/profilo', {cookie: 'STG', body}), e2, ctx);
   assert.equal((await save({interessi: [' Musica ', 'musica']})).status, 200);
   assert.deepEqual((await S.getMember(e2, res.memberId)).v.interessi, ['Musica']);
   assert.equal((await save({visibile: false})).status, 200);
-  assert.deepEqual((await S.listVisibleCards(e2, res.memberId)), []);
+  assert.equal((await S.listVisibleCards(e2, res.memberId)).some(x => x.id === res.memberId), false);
   assert.deepEqual((await S.getMember(e2, res.memberId)).v.interessi, ['Musica']);
   assert.equal((await save({interessi: []})).status, 200);
   assert.equal((await S.getMember(e2, res.memberId)).v.interessi, undefined);
-  // ...and a request the founders verify as a minor keeps none of it
-  assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {...ok, email: 'young@x.it', aiutoTags: ['Vivere a Roma'], interessi: ['Montagna']}}), e2, ctx)).status, 200);
-  const pm = (await S.listPending(e2)).find(x => x.v.email === 'young@x.it');
-  const rm = await W.decideRequest(e2, new URL('https://alumnigalileipz.org/api/esito'), {id: pm.id, a: 'ok', eta: 'minore'});
+  // ...and a student's sign-up keeps none of it, even if an old form sends it
+  assert.equal((await W.default.fetch(req('/api/iscrizione', {body: {...ok, ruolo: 'studente', anno: studentStartYear, almeno14: true, email: 'young@x.it', aiutoTags: ['Vivere a Roma'], interessi: ['Montagna']}}), e2, ctx)).status, 200);
+  const rm = {memberId: await S.getMemberIdByEmail(e2, 'young@x.it')};
   assert.equal((await S.getMember(e2, rm.memberId)).v.aiutoTags, undefined);
   assert.equal((await S.getMember(e2, rm.memberId)).v.interessi, undefined);
   await seedSession(e2, 'SYOUNG', rm.memberId);
@@ -2721,9 +2669,9 @@ await t(() => {
     const lines = text.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => EMOJI.test(l));
     assert.deepEqual(lines.map(([i, l]) => `${f}:${i}: ${l.match(new RegExp(EMOJI.source, 'gu')).join('')}`), [], `emoji in ${f}`);
   }
-  // and in what the Worker renders: welcome, refusal and request emails
-  for (const m of [welcome(v, {WHATSAPP_URL: 'https://chat.whatsapp.com/AbCdEf123456', TELEGRAM_URL: ''}, 'https://alumnigalileipz.org/attiva?t=x'), refusal(v)]) {
-    assert.doesNotMatch(m.subject + m.body, EMOJI);
+  // and in what the Worker renders: welcome, «Mi conosci?» notice and the inbox's sign-up notice
+  for (const m of [welcome(v, {invito: 'https://alumnigalileipz.org/attiva?t=x', link: 'https://alumnigalileipz.org/conferma/abc', required: 1}), W.askNotice('m@x.it', 'https://alumnigalileipz.org')]) {
+    assert.doesNotMatch(m.subject + (m.body || m.text), EMOJI);
   }
 });
 
@@ -2802,11 +2750,11 @@ await t(async () => {
   const [, prof] = await get('/area/profilo', 'SAG');
   assert.deepEqual(nav(prof).map(([h]) => h), ['/area#directory', '/area#community', '/area#collabora', '/area#agente']);
 
-  // Minor: no Directory, no Collabora; the agent section without «Assistenti collegati»
+  // Minor student: «Schede» (the ex students' cards shown to students), no Collabora; the agent section without «Assistenti collegati»
   const [, minor] = await get('/area', 'SMG');
-  assert.deepEqual(nav(minor), [['#community', 'Community'], ['#agente', 'Per il tuo agente']]);
+  assert.deepEqual(nav(minor), [['#directory', 'Schede'], ['#community', 'Community'], ['#agente', 'Per il tuo agente']]);
   assert.match(minor, /id="agente"/); assert.doesNotMatch(minor, /Assistenti collegati/);
-  assert.doesNotMatch(minor, /id="directory"/);
+  assert.match(minor, /<h2>Schede degli ex studenti<\/h2>/); assert.doesNotMatch(minor, /id="collabora"/);
 
   // Directory chips: help tags and interests are both filter buttons, one style, keyed like helpTagKey
   assert.match(area, /<button type="button" class="help-chip" data-tag="cv e colloqui" aria-pressed="false" title="Mostra chi può aiutare su CV e colloqui">CV e colloqui<\/button>/);
@@ -2824,7 +2772,7 @@ await t(async () => {
   assert.match(area, /@media \(hover:hover\) and \(pointer:fine\)\{\.fig button\.help-chip:hover,\.flt-tag \.help-chip:hover\{background:#E3B54A;/);
   assert.doesNotMatch(area.replace(/@media \(hover:hover\) and \(pointer:fine\)\{[^{}]*\{[^{}]*\}\}/g, ''), /:hover/);
   assert.doesNotMatch(area, /\.card-interests \.help-chip\{border-radius:999px/);
-  assert.match(area, /Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: la richiesta la approva uno di noi\./);
+  assert.match(area, /Su WhatsApp chiedi di entrare con lo stesso nome che usi qui: la richiesta la approva un amministratore\./);
   assert.doesNotMatch(area, /Entra nella community WhatsApp/);
   assert.match(minor, /Su WhatsApp chiedi di entrare con lo stesso nome che usi qui/);
 });
@@ -2844,146 +2792,239 @@ await t(() => {
   assert.match(html, /<strong>Sara Studente<\/strong><span>Studente · dal /);
   assert.doesNotMatch(html, /Vecchio Iscritto|Fondatore Tale|Senza Data|@x\.it|333|\+39/);
   assert.match(F.waJoinersHtml([]), /Nessun nuovo iscritto negli ultimi 30 giorni\./);
-  // The welcome says how WhatsApp entry works now: ask with the same name, a founder approves
-  const w = welcome(v, {...env, WHATSAPP_URL: 'https://chat.whatsapp.com/X'}, '');
-  assert.match(w.body, /Su WhatsApp chiedi di entrare con lo stesso nome che hai usato sul sito: uno di noi fondatori approva la richiesta\./);
-  const wm = welcome(stMinor, {...env, WHATSAPP_URL: 'https://chat.whatsapp.com/X'}, '');
-  assert.match(wm.body, /chiedi di entrare con lo stesso nome/);
-  assert.doesNotMatch(welcome(v, env, '').body, /chiedi di entrare/);
+  // A «nuovo» member is not on the WhatsApp list: the founders approve only verified members
+  assert.deepEqual(F.recentJoiners([mk('n', 'Nuova Persona', at(1), {}), {...mk('u', 'Non Verificata', at(1)), verificato: false}]).map(j => j.id), ['n']);
+  // The welcome never carries group links: the area explains WhatsApp once the member is verified
+  assert.doesNotMatch(welcome(v, {invito: 'x'}).body, /chiedi di entrare|whatsapp/i);
 });
 
-// ---- Peer signup and decisions against real SQLite, with a stubbed outbound email provider ----
-const P = await import('../src/peer.js');
-async function peerFixture(overrides = {}, nominees, provider = 'dev-fake') {
-  const {db: DB, raw} = mkD1(), {kv: MESSAGGI} = mkKv(), jobs = [];
-  const e = {...env, AREA: '1', DB, MESSAGGI, MAIL: {send: async () => {}}, RESEND_API_KEY: provider};
-  const taskCtx = {waitUntil: promise => jobs.push(promise)};
-  const drain = async () => { while (jobs.length) await jobs.shift(); };
-  const mk = async (label, extra) => {
-    const email = label + '@example.com';
-    const memberId = await A.createMember(e, {...v, nome: 'Testimone ' + label, email, ...extra});
-    await seedSession(e, label, memberId);
-    return {email, memberId, label};
+// ---- Open joining (src/conferme.js, migration 0011): «nuovo», «Mi conosci?», personal link, rules, fakes, pause and deletion ----
+const DAYS = 86400;
+async function joinFixture() {
+  const {db, raw} = mkD1(), {kv} = mkKv();
+  const e = {...env, AREA: '1', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
+  let n = 0;
+  const member = async (nome, extra = {}, {nuovo = false, cookie} = {}) => {
+    const id = await A.createMember(e, {...v, nome, email: `${nome.toLowerCase().replace(/\W+/g, '.')}.${++n}@example.com`, presentabile: true, ...extra}, {nuovo});
+    if (cookie) await seedSession(e, cookie, id);
+    return id;
   };
-  const first = await mk('first', {fondatore: true}), second = await mk('second');
-  assert.equal(await P.setWitness(e, second.memberId, true), true);
-  await S.addMemberAlias(e, first.memberId, 'alias@example.com');
-  const body = {...ok, email: 'applicant@example.com', ...overrides, testimoni: nominees ?? [{email: 'alias@example.com'}, {nome: ' testimone   SeConD ', anno: diplomaYear}]};
-  const submit = async d => {
-    const response = await W.default.fetch(req('/api/iscrizione', {body: d}), e, taskCtx);
-    assert.equal(response.status, 200);
-    return response.json();
-  };
-  const receipt = await submit(body);
-  const [pending] = await S.listPending(e);
-  const rows = await Promise.all([first, second].map(w => P.listForWitness(e, w.memberId)));
-  const form = (i, word = receipt.parole[i].parola, path = rows[i][0].id) => W.default.fetch(new Request('https://alumnigalileipz.org/area/conferma?id=' + path, {
-    method: 'POST', headers: {Origin: 'https://alumnigalileipz.org', 'Content-Type': 'application/x-www-form-urlencoded', Cookie: 'ag_s=' + [first, second][i].label},
-    body: new URLSearchParams({word}),
-  }), e, taskCtx);
-  const fresh = async i => S.setSessionReauth(e, [first, second][i].label, Date.now());
-  const decide = () => W.decideRequest(e, new URL('https://alumnigalileipz.org'), {id: pending.id, a: 'ok', eta: 'adulto', auto: true});
-  return {e, raw, receipt, first, second, body, rows, submit, pending, form, fresh, decide, drain};
+  const verifiedAgo = (id, days) => raw.prepare('UPDATE members SET verified_at = ? WHERE id = ?').run(S.nowSec() - days * DAYS, id);
+  const isVer = async id => (await S.getMember(e, id)).verificato;
+  return {e, raw, member, verifiedAgo, isVer};
 }
+const api = (e, path, cookie, body) => W.default.fetch(req(path, {cookie, body}), e, ctx);
+
+// Bootstrap: under 100 verified members one confirmation suffices, from anyone verified (no seniority)
 await t(async () => {
-  const f = await peerFixture({}, undefined, '');
-  const unknown = await f.submit({...f.body, email: 'other@example.com', testimoni: [{email: 'outsider@example.com'}, {nome: 'Persona Sconosciuta', anno: diplomaYear}]});
-  const shape = r => ({ok: r.ok, parole: r.parole.map(x => ({testimone: x.testimone, parola: /^\p{L}+-\p{L}+$/u.test(x.parola)}))});
-  assert.deepEqual(shape(f.receipt), shape(unknown));
-  assert.deepEqual(shape(unknown), {ok: true, parole: [{testimone: 1, parola: true}, {testimone: 2, parola: true}]});
-  assert.notEqual(f.receipt.parole[0].parola, f.receipt.parole[1].parola);
-  const queued = f.raw.prepare("SELECT msg FROM outbox WHERE json_extract(msg, '$.channel') = 'info'").all().map(r => JSON.parse(r.msg));
-  assert.deepEqual(queued.map(m => m.to).sort(), ['applicant@example.com', 'first@example.com', 'other@example.com', 'second@example.com']);
-  for (const m of queued.filter(m => !m.to.match(/^(applicant|other)@/))) {
-    assert.ok(!m.text.includes(f.body.nome) && !m.text.includes(f.body.email));
-    for (const {parola} of f.receipt.parole) assert.ok(!m.text.includes(parola));
-  }
-  assert.deepEqual(f.rows.map(r => Object.keys(r[0]).sort()), Array(2).fill(['anno', 'created', 'expires', 'id', 'nome', 'ruolo', 'sezione']));
-  await f.drain();
+  const f = await joinFixture();
+  const anna = await f.member('Anna Verificata'), nuovo = await f.member('Nino Nuovo', {}, {nuovo: true});
+  assert.deepEqual(await C.rules(f.e), {verified: 1, required: 1, seniority: 0});
+  assert.equal(await f.isVer(nuovo), false);
+  const r = await C.confirm(f.e, anna, nuovo, 'link');
+  assert.equal(r.ok, true); assert.equal(r.verified, true);
+  assert.equal(await f.isVer(nuovo), true);
+  const row = f.raw.prepare('SELECT member_nome, confirmer_nome, via, active FROM confirmations').get();
+  assert.deepEqual({...row}, {member_nome: 'Nino Nuovo', confirmer_nome: 'Anna Verificata', via: 'link', active: 1});
 });
+
+// From 100 verified on: two confirmations, from members verified for at least 30 days
 await t(async () => {
-  const f = await peerFixture({}, [{email: 'alias@example.com'}, {email: 'first@example.com'}]);
-  assert.deepEqual(f.rows.map(r => r.length), [1, 0]);
-  assert.equal(f.receipt.parole.length, 2);
-  assert.equal((await f.decide()).ok, false);
-  await f.drain();
+  const f = await joinFixture();
+  const base = f.raw.prepare('SELECT * FROM members LIMIT 0').columns().map(c => c.name);
+  const seed = await f.member('Seme Verificato');
+  for (let i = 0; i < 99; i++) f.raw.prepare(`INSERT INTO members (${base.join(', ')}) SELECT ${base.map(c => c === 'id' ? '?' : c === 'email' ? '?' : c === 'email_hmac' ? '?' : c).join(', ')} FROM members WHERE id = ?`).run(`fill-${i}`, `fill${i}@x.it`, `h${i}`, seed);
+  assert.deepEqual(await C.rules(f.e), {verified: 100, required: 2, seniority: 30 * DAYS});
+  const young = await f.member('Giovane Verificato'), old1 = await f.member('Primo Anziano'), old2 = await f.member('Secondo Anziano');
+  f.verifiedAgo(old1, 31); f.verifiedAgo(old2, 40); f.verifiedAgo(young, 29);
+  const nuovo = await f.member('Nadia Nuova', {}, {nuovo: true});
+  assert.equal((await C.confirm(f.e, young, nuovo, 'link')).error, 'anzianita');
+  const r1 = await C.confirm(f.e, old1, nuovo, 'link');
+  assert.equal(r1.ok, true); assert.equal(r1.verified, false); assert.equal(await f.isVer(nuovo), false);
+  assert.equal((await C.confirm(f.e, old1, nuovo, 'link')).error, 'gia');
+  const r2 = await C.confirm(f.e, old2, nuovo, 'richiesta');
+  assert.equal(r2.verified, true); assert.equal(await f.isVer(nuovo), true);
+  // and the «Mi conosci?» list then shows only members verified for 30 days
+  const other = await f.member('Otto Nuovo', {}, {nuovo: true});
+  const people = (await C.confirmers(f.e, await S.getMember(f.e, other))).map(p => p.nome);
+  assert.ok(people.includes('Primo Anziano')); assert.ok(!people.includes('Giovane Verificato'));
 });
+
+// At most 10 confirmations a month each (the founders' «Verifica» does not count); never back in a loop
 await t(async () => {
-  const f = await peerFixture();
-  assert.equal((await f.form(0)).status, 403, 'a correct word is insufficient without fresh authentication');
-  await S.setSessionReauth(f.e, 'first', Date.now() - 300001);
-  assert.equal((await f.form(0)).status, 403, 'a stale session must reauthenticate');
-  assert.equal(f.raw.prepare('SELECT count(*) AS n FROM peer_audit').get().n, 0);
-  await f.fresh(0);
-  assert.equal((await f.form(0, f.receipt.parole[1].parola)).status, 400, 'words are scoped to one witness assignment');
-  assert.equal((await f.form(0, '  ' + f.receipt.parole[0].parola.toUpperCase() + '  ')).status, 303);
-  await f.drain();
-  assert.ok(await S.getPending(f.e, f.pending.id));
-  assert.deepEqual(f.raw.prepare('SELECT result FROM peer_audit ORDER BY id').all().map(r => r.result), ['wrong', 'confirmed']);
-  await f.fresh(1);
-  assert.equal((await f.form(1)).status, 303);
-  await f.drain();
-  assert.equal(await S.getPending(f.e, f.pending.id), null);
-  const m = await S.getMemberByEmail(f.e, f.body.email);
-  assert.equal(m.maggiorenne, true);
-  assert.equal(f.raw.prepare('SELECT count(*) AS n FROM invites WHERE member_id = ?').get(m.id).n, 1);
-  assert.equal(f.raw.prepare('SELECT count(*) AS n FROM peer_audit').get().n, 0);
-  assert.equal(f.raw.prepare('SELECT count(*) AS n FROM peer_witnesses').get().n, 0);
+  const f = await joinFixture();
+  const anna = await f.member('Anna Conferma');
+  for (let i = 0; i < 10; i++) assert.equal((await C.confirm(f.e, anna, await f.member('Nuovo ' + i, {}, {nuovo: true}), 'link')).ok, true);
+  const eleventh = await f.member('Undicesimo', {}, {nuovo: true});
+  const over = await C.confirm(f.e, anna, eleventh, 'link');
+  assert.equal(over.error, 'limite-mese'); assert.equal(over.status, 429);
+  // next calendar month: allowed again
+  const next = new Date(); next.setUTCMonth(next.getUTCMonth() + 1, 2);
+  assert.equal(await C.blocker(f.e, f.raw.prepare('SELECT * FROM members WHERE id = ?').get(anna), f.raw.prepare('SELECT * FROM members WHERE id = ?').get(eleventh), await C.rules(f.e), Math.floor(next / 1000)), '');
+  // a loop: Bruno confirmed Carla; Bruno goes back to «nuovo»; Carla cannot confirm Bruno
+  const bruno = await f.member('Bruno Ciclo'), carla = await f.member('Carla Ciclo', {}, {nuovo: true});
+  assert.equal((await C.confirm(f.e, bruno, carla, 'link')).verified, true);
+  f.raw.prepare('UPDATE members SET verified = 0, new_since = ? WHERE id = ?').run(S.nowSec(), bruno);
+  assert.equal((await C.confirm(f.e, carla, bruno, 'link')).error, 'ciclo');
+  // students confirm only students; ex students anyone
+  const stud = await f.member('Sofia Studente', {ruolo: 'studente', anno: Number(studentStartYear), maggiorenne: true}), exNew = await f.member('Ex Nuovo', {}, {nuovo: true});
+  assert.equal((await C.confirm(f.e, stud, exNew, 'link')).error, 'solo-studenti');
+  const studNew = await f.member('Stefano Studente', {ruolo: 'studente', anno: Number(studentStartYear), maggiorenne: false}, {nuovo: true});
+  assert.equal((await C.confirm(f.e, stud, studNew, 'link')).verified, true);
 });
-// Ex students are always adults since the form stopped asking them their age; students still go to the founders.
-for (const d of [{ruolo: 'studente', maggiorenne: true, anno: studentStartYear}, {ruolo: 'studente', almeno14: true, anno: studentStartYear}]) await t(async () => {
-  const f = await peerFixture(d);
-  await f.fresh(0); await f.fresh(1);
-  assert.equal((await f.form(0)).status, 303); assert.equal((await f.form(1)).status, 303);
-  await f.drain();
-  assert.equal(await S.getMemberByEmail(f.e, f.body.email), null);
-  assert.equal((await P.summaries(f.e)).get(f.pending.id).filter(r => r.state === 'confirmed').length, 2);
-  assert.equal((await W.decideRequest(f.e, new URL('https://alumnigalileipz.org'), {id: f.pending.id, a: 'ok', eta: d.maggiorenne ? 'adulto' : 'minore'})).ok, true);
-  assert.equal(f.raw.prepare('SELECT count(*) AS n FROM peer_audit').get().n, 0);
+
+// An unverified member: no cards, no contacts, no groups; the «Mi conosci?» list (name, year, section) and the personal link
+await t(async () => {
+  const f = await joinFixture();
+  await f.member('Anna Visibile', {settore: 'Medicina', contatti: [{t: 'tel', v: '+393331112222', vis: true}]});
+  const nuovo = await f.member('Nino Nuovo', {}, {nuovo: true, cookie: 'NUOVO'});
+  const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'NUOVO'}), {...f.e, WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-1'}, ctx)).text();
+  assert.match(html, /id="nuovo-banner"/); assert.match(html, /Ti restano 14 giorni/);
+  assert.match(html, /<strong>Anna Visibile<\/strong><span>Diploma \d{4} · sezione B<\/span>/);
+  assert.match(html, /Mi conosci\?/);
+  assert.doesNotMatch(html, /Medicina|3331112222|id="dir-grid"|chat\.whatsapp|tg-btn|id="collabora"/);
+  assert.match(html, /https:\/\/alumnigalileipz\.org\/conferma\/[0-9a-f]{32}/);
+  assert.equal((await api(f.e, '/api/area/telegram', 'NUOVO', {})).status, 403);
+  assert.equal((await api(f.e, '/api/area/collabora', 'NUOVO', {come: 'ciao'})).status, 403);
+  assert.equal((await api(f.e, '/api/area/segnala', 'NUOVO', {id: nuovo, motivo: 'falso'})).status, 403);
+  const imp = await (await W.default.fetch(req('/area/impostazioni', {method: 'GET', cookie: 'NUOVO'}), f.e, ctx)).text();
+  assert.match(imp, /id="nuovo-banner"/);
 });
-for (const action of ['flagged', 'declined']) await t(async () => {
-  const f = await peerFixture();
-  const r = await W.default.fetch(req('/api/area/conferme', {cookie: 'first', body: {id: f.rows[0][0].id, action}}), f.e, ctx);
+
+// «Mi conosci?»: at most 5 open requests; the «Da confermare» list; answering verifies and clears the requests
+await t(async () => {
+  const f = await joinFixture();
+  const ids = [];
+  for (let i = 0; i < 6; i++) ids.push(await f.member('Verificato ' + i, {}, {cookie: 'V' + i}));
+  const queued = [];
+  const nuovo = await f.member('Nino Chiede', {}, {nuovo: true, cookie: 'NC'});
+  for (let i = 0; i < 5; i++) assert.equal((await api(f.e, '/api/area/mi-conosci', 'NC', {id: ids[i]})).status, 200);
+  assert.equal((await api(f.e, '/api/area/mi-conosci', 'NC', {id: ids[0]})).status, 429);
+  assert.equal((await api(f.e, '/api/area/mi-conosci', 'NC', {id: ids[5]})).status, 429);
+  assert.equal(f.raw.prepare("SELECT COUNT(*) AS n FROM outbox WHERE json_extract(msg, '$.channel') = 'info' AND json_extract(msg, '$.to') LIKE 'verificato.%'").get().n, 5);
+  for (const r of f.raw.prepare("SELECT msg FROM outbox WHERE json_extract(msg, '$.to') LIKE 'verificato.%'").all()) assert.doesNotMatch(r.msg, /Nino/);
+  // a verified member cannot ask; an unknown id is 404
+  assert.equal((await api(f.e, '/api/area/mi-conosci', 'V1', {id: ids[2]})).status, 409);
+  const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'V0'}), f.e, ctx)).text();
+  assert.match(html, /id="da-confermare"/); assert.match(html, /Nino Chiede/);
+  const reqId = f.raw.prepare('SELECT id FROM confirm_requests WHERE to_id = ?').get(ids[0]).id;
+  assert.equal((await api(f.e, '/api/area/conferma', 'V1', {richiesta: reqId, azione: 'conosco'})).status, 404);  // not theirs
+  const ok = await api(f.e, '/api/area/conferma', 'V0', {richiesta: reqId, azione: 'conosco'});
+  assert.equal(ok.status, 200); assert.equal((await ok.json()).verified, true);
+  assert.equal(await f.isVer(nuovo), true);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) AS n FROM confirm_requests').get().n, 0);
+});
+
+// The personal link: «Lo conosco» verifies, «Non lo conosco» changes nothing, «Segnala» files a «falso» report
+await t(async () => {
+  const f = await joinFixture();
+  const anna = await f.member('Anna Link', {}, {cookie: 'AL'}), bea = await f.member('Bea Link', {}, {cookie: 'BL'});
+  const a = await f.member('Primo Link', {}, {nuovo: true}), b = await f.member('Secondo Link', {}, {nuovo: true});
+  const tok = async id => new URL(await C.personalLink(f.e, id, 'https://alumnigalileipz.org')).pathname.split('/').pop();
+  assert.equal(await tok(a), await tok(a));  // the same link for the account's life
+  assert.equal((await api(f.e, '/api/area/conferma', 'AL', {link: await tok(a), azione: 'non-conosco'})).status, 200);
+  assert.equal(await f.isVer(a), false);
+  assert.equal((await api(f.e, '/api/area/conferma', 'AL', {link: await tok(b), azione: 'segnala'})).status, 200);
+  assert.deepEqual({...f.raw.prepare('SELECT target_nome, motivo FROM reports').get()}, {target_nome: 'Secondo Link', motivo: 'falso'});
+  assert.equal((await api(f.e, '/api/area/conferma', 'BL', {link: await tok(a), azione: 'conosco'})).status, 200);
+  assert.equal(await f.isVer(a), true);
+  assert.equal((await api(f.e, '/api/area/conferma', 'AL', {link: await tok(a), azione: 'conosco'})).status, 404);  // already verified: the link is dead
+  assert.equal((await api(f.e, '/api/area/conferma', 'AL', {link: 'nope', azione: 'conosco'})).status, 404);
+  assert.ok(anna);
+});
+
+// «Profilo falso: rimuovi»: the fake goes, those verified only through them go back to «nuovo», their confirmer is suspended
+await t(async () => {
+  const f = await joinFixture();
+  const founder = await f.member('Paolo Fondatore', {fondatore: true}, {cookie: 'FF'});
+  f.raw.prepare('UPDATE sessions SET reauth_at = ?').run(Date.now());
+  const xavier = await f.member('Xavier Garante'), fake = await f.member('Falso Profilo', {}, {nuovo: true});
+  assert.equal((await C.confirm(f.e, xavier, fake, 'link')).verified, true);
+  const dep = await f.member('Dario Dipende', {}, {nuovo: true}), safe = await f.member('Elisa Sicura', {}, {nuovo: true});
+  assert.equal((await C.confirm(f.e, fake, dep, 'link')).verified, true);
+  assert.equal((await C.confirm(f.e, fake, safe, 'link')).verified, true);
+  assert.equal((await C.founderVerify(f.e, await S.getMember(f.e, founder), safe)).ok, false);  // already verified
+  f.raw.prepare("INSERT INTO confirmations (id, member_id, confirmer_id, member_nome, confirmer_nome, via, at) VALUES ('fx', ?, ?, 'Elisa Sicura', 'Paolo Fondatore', 'fondatori', ?)").run(safe, founder, S.nowSec());
+  const r = await api(f.e, '/api/fondatori/falso', 'FF', {id: fake});
   assert.equal(r.status, 200);
-  const remaining = await P.listForWitness(f.e, f.second.memberId);
-  assert.deepEqual(remaining, f.rows[1]);
-  await f.fresh(1);
-  assert.equal((await f.form(1)).status, 303); await f.drain();
-  assert.equal((await P.summaries(f.e)).get(f.pending.id)[0].state, action);
-  assert.equal(await S.getMemberByEmail(f.e, f.body.email), null);
+  const j = await r.json();
+  assert.deepEqual(j.reverted, ['Dario Dipende']); assert.deepEqual(j.suspended, ['Xavier Garante']);
+  assert.equal(await S.getMember(f.e, fake), null);
+  assert.equal(await f.isVer(dep), false); assert.equal(await f.isVer(safe), true);
+  const x = f.raw.prepare('SELECT confirm_banned_until, fakes_confirmed FROM members WHERE id = ?').get(xavier);
+  assert.equal(x.fakes_confirmed, 1); assert.ok(x.confirm_banned_until > S.nowSec() + 180 * DAYS && x.confirm_banned_until < S.nowSec() + 190 * DAYS);
+  assert.equal((await C.confirm(f.e, xavier, dep, 'link')).error, 'sospeso');
+  assert.equal(f.raw.prepare("SELECT COUNT(*) AS n FROM confirmations WHERE confirmer_nome = 'Falso Profilo' AND active = 1").get().n, 0);
+  // the record outlives the account: names copied, kept 12 months after leaving
+  const kept = f.raw.prepare("SELECT member_id, expires FROM confirmations WHERE member_nome = 'Falso Profilo'").get();
+  assert.equal(kept.member_id, null); assert.ok(kept.expires > S.nowSec() + 360 * DAYS);
+  // a second fake: suspended for good
+  f.raw.prepare('UPDATE members SET confirm_banned_until = 0 WHERE id = ?').run(xavier);
+  const fake2 = await f.member('Falso Due', {}, {nuovo: true});
+  assert.equal((await C.confirm(f.e, xavier, fake2, 'link')).verified, true);
+  assert.equal((await api(f.e, '/api/fondatori/falso', 'FF', {id: fake2})).status, 200);
+  assert.equal(f.raw.prepare('SELECT confirm_banned_until FROM members WHERE id = ?').get(xavier).confirm_banned_until, C.FOREVER);
+  // the dashboard: «Nuovi iscritti» with Dario back in it
+  const dash = await (await W.default.fetch(req('/fondatori', {method: 'GET', cookie: 'FF'}), f.e, ctx)).text();
+  assert.match(dash, new RegExp(`id="req-row-${dep}"`)); assert.match(dash, /non può confermare/);
 });
+
+// Day 14: paused (only the page on how to get confirmed); day 60: the cron deletes account and data
 await t(async () => {
-  const f = await peerFixture();
-  await f.fresh(0); await f.fresh(1);
-  const attempts = await Promise.all(Array.from({length: 6}, (_, i) => f.form(0, 'wrong-' + i)));
-  assert.deepEqual(attempts.map(r => r.status).sort(), [400, 400, 404, 404, 404, 429]);
-  assert.equal((await f.form(0)).status, 404);
-  assert.equal((await f.form(1)).status, 303); await f.drain();
-  assert.deepEqual(f.raw.prepare('SELECT result FROM peer_audit ORDER BY id').all().map(r => r.result), ['wrong', 'wrong', 'locked', 'confirmed']);
-  assert.ok(await S.getPending(f.e, f.pending.id));
+  const f = await joinFixture();
+  const anna = await f.member('Anna Attiva');
+  const p = await f.member('Paola Pausa', {}, {nuovo: true, cookie: 'PP'});
+  f.raw.prepare('UPDATE members SET new_since = ? WHERE id = ?').run(S.nowSec() - 15 * DAYS, p);
+  const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'PP'}), f.e, ctx)).text();
+  assert.match(html, /Account in pausa/); assert.match(html, /mailto:info@alumnigalileipz\.org/); assert.doesNotMatch(html, /Anna Attiva/);
+  assert.equal((await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'PP'}), f.e, ctx)).headers.get('Location'), '/area');
+  assert.equal((await api(f.e, '/api/area/mi-conosci', 'PP', {id: anna})).status, 403);
+  // a confirmation through the link still reactivates the account
+  assert.equal((await C.confirm(f.e, anna, p, 'link')).verified, true);
+  const gone = await f.member('Gino Scaduto', {}, {nuovo: true}), young = await f.member('Giada Recente', {}, {nuovo: true});
+  f.raw.prepare('UPDATE members SET new_since = ? WHERE id = ?').run(S.nowSec() - 61 * DAYS, gone);
+  f.raw.prepare('UPDATE members SET new_since = ? WHERE id = ?').run(S.nowSec() - 59 * DAYS, young);
+  await W.default.scheduled({}, f.e);
+  assert.equal(await S.getMember(f.e, gone), null);
+  assert.ok(await S.getMember(f.e, young)); assert.ok(await S.getMember(f.e, anna));
 });
+
+// Students are invisible everywhere: no card, not in the «Mi conosci?» list, not reportable, not findable by assistants
 await t(async () => {
-  const f = await peerFixture();
-  await f.fresh(0);
-  f.raw.prepare('UPDATE pending SET peer_expires = ?').run(S.nowSec());
-  assert.equal((await f.form(0)).status, 404);
-  assert.deepEqual(await P.listForWitness(f.e, f.first.memberId), []);
-  assert.equal((await f.decide()).ok, false);
-  assert.ok(await S.getPending(f.e, f.pending.id), 'the founder window is longer than the peer window');
-  await f.drain();
-  await S.purgeExpired(f.e, Date.now() + 61 * 86400 * 1000);
-  assert.equal(f.raw.prepare('SELECT count(*) AS n FROM peer_witnesses').get().n, 0);
+  const f = await joinFixture();
+  const adult = await f.member('Adulto Vede', {}, {cookie: 'AV'});
+  const stud = await f.member('Sara Studente', {ruolo: 'studente', anno: Number(studentStartYear), maggiorenne: true, settore: 'Quinto', citta: 'Potenza', presentabile: true});
+  const nuovo = await f.member('Nuovo Cerca', {}, {nuovo: true});
+  const row = f.raw.prepare('SELECT visible, settore, citta FROM members WHERE id = ?').get(stud);
+  assert.deepEqual({...row}, {visible: 0, settore: null, citta: null});
+  assert.equal((await S.listVisibleCards(f.e, adult)).some(c => c.id === stud), false);
+  assert.equal((await C.confirmers(f.e, await S.getMember(f.e, nuovo))).some(p => p.id === stud), false);
+  assert.equal(await S.getReportTarget(f.e, stud, adult), null);
+  f.raw.prepare('UPDATE members SET visible = 1, ai_search = 1 WHERE id = ?').run(stud);  // even if a row were wrong
+  assert.equal((await S.listVisibleCards(f.e, adult)).some(c => c.id === stud), false);
+  const SE = readFileSync(new URL('../src/search.js', import.meta.url), 'utf8');
+  assert.match(SE, /const ELIGIBLE = "adult = 1 AND visible = 1 AND ai_search = 1 AND verified = 1 AND ruolo = 'ex'"/);
+  assert.equal(f.raw.prepare(`SELECT COUNT(*) AS n FROM members WHERE id = ? AND adult = 1 AND visible = 1 AND ai_search = 1 AND verified = 1 AND ruolo = 'ex'`).get(stud).n, 0);
+  // migration 0012 clears what students had stored before
+  const dirty = f.raw.prepare("UPDATE members SET settore = 'X', citta = 'Y', interessi = '[\"Z\"]', visible = 1 WHERE id = ?");
+  dirty.run(stud);
+  f.raw.exec(MIGRATIONS.find(([n]) => n.startsWith('0012'))[1]);
+  assert.deepEqual({...f.raw.prepare('SELECT visible, settore, citta, interessi FROM members WHERE id = ?').get(stud)}, {visible: 0, settore: null, citta: null, interessi: null});
 });
+
+// Demo accounts never meet real members: no confirmations either way, separate «Mi conosci?» lists
 await t(async () => {
-  const f = await peerFixture();
-  // Force the cap before the next signup, then verify the private receipt is still on-screen and all mail stays queued.
-  await f.drain();
-  f.raw.prepare('UPDATE mail_counts SET count = 100').run();
-  const receipt = await f.submit({...f.body, email: 'capped@example.com'});
-  assert.equal(receipt.parole.length, 2);
-  await f.drain();
-  assert.equal(f.raw.prepare("SELECT count(*) AS n FROM outbox WHERE json_extract(msg, '$.channel') = 'info'").get().n, 3);
-  assert.equal(await S.getMailCount(f.e), 100);
+  const f = await joinFixture();
+  const real = await f.member('Reale Verificato'), demo = await f.member('Demo Verificato');
+  f.raw.prepare('UPDATE members SET demo = 1 WHERE id = ?').run(demo);
+  const realNew = await f.member('Reale Nuovo', {}, {nuovo: true}), demoNew = await f.member('Demo Nuovo', {}, {nuovo: true});
+  f.raw.prepare('UPDATE members SET demo = 1 WHERE id = ?').run(demoNew);
+  assert.equal((await C.confirm(f.e, demo, realNew, 'link')).error, 'mancante');
+  assert.equal((await C.confirm(f.e, real, demoNew, 'link')).error, 'mancante');
+  assert.deepEqual((await C.confirmers(f.e, await S.getMember(f.e, demoNew))).map(p => p.nome), ['Demo Verificato']);
+  assert.deepEqual((await C.confirmers(f.e, await S.getMember(f.e, realNew))).map(p => p.nome), ['Reale Verificato']);
+  assert.equal((await C.rules(f.e)).verified, 1);  // demo members do not move the threshold
+  assert.equal((await C.founderVerify(f.e, {id: real, v: {nome: 'Reale Verificato'}}, demoNew)).ok, false);
 });
 // ---- «Segnala» on directory cards (r26): reasons, note, limits, demo world, founders' list and archive ----
 await t(async () => {
@@ -3007,13 +3048,13 @@ await t(async () => {
   assert.match(cardOf(targetId), /<div class="card-foot"><button type="button" class="seg-btn" data-segnala="[^"]+" data-nome="Ugo Segnalato" aria-haspopup="dialog" aria-label="Segnala Ugo Segnalato">[\s\S]*?<span>Segnala<\/span><\/button><\/div>$/);
   assert.doesNotMatch(cardOf(meId), /data-segnala/);
   assert.match(html, /<dialog class="report" id="seg-dlg"[\s\S]*?value="falso"><span>Non è del Galilei \/ profilo falso<\/span>[\s\S]*?value="comportamento"><span>Comportamento scorretto<\/span>[\s\S]*?<textarea id="seg-nota" maxlength="300"/);
-  assert.match(html, /Arriva solo a noi due e non diciamo a nessuno chi ha segnalato\./);
+  assert.match(html, /Arriva solo a chi gestisce la rete, che non dice a nessuno chi ha segnalato\./);
   // Demo accounts see their own world without the control, and the API refuses them: nothing reaches the founders.
   const demoHtml = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SDEMO'}), e, ctx)).text();
   assert.match(demoHtml, /Demo Scheda/); assert.doesNotMatch(demoHtml, /data-segnala|id="seg-dlg"/);
   assert.equal((await send('SDEMO', {id: demoTarget, motivo: 'falso'})).status, 403);
-  // Minors have no directory and cannot report.
-  assert.equal((await send('SMIN', {id: targetId, motivo: 'falso'})).status, 403);
+  // A student reports only cards shown to students: this one is not.
+  assert.equal((await send('SMIN', {id: targetId, motivo: 'falso'})).status, 404);
   // Validation: a known reason, a note of at most 300 characters, a visible adult card in the same world, not yourself.
   assert.equal((await send('SR', {id: targetId, motivo: 'altro'})).status, 400);
   assert.equal((await send('SR', {id: targetId, motivo: 'falso', nota: 'x'.repeat(301)})).status, 400);

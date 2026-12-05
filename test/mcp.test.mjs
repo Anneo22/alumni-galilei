@@ -86,6 +86,11 @@ const ids = {
   minor: await mk('Chiara Bruno', {ruolo: 'studente', maggiorenne: false, anno: year - 3, settore: 'Quinto anno', citta: 'Londra'}, {visibile: true}),
   founder: await mk('Vito Fondatore', {settore: 'Fisica', citta: 'Londra', aiutoTags: ['Trasferirsi all’estero']}, {visibile: true, founder: true}),
 };
+// Two more who may not use the connector: an adult current student, and an ex student not yet confirmed («nuovo»).
+ids.student = await mk('Elena Studente', {ruolo: 'studente', maggiorenne: true, anno: year - 4});
+ids.nuovo = await mk('Nicola Nuovo', {settore: 'Fisica', citta: 'Londra', aiutoTags: ['Trasferirsi all’estero']}, {visibile: true});
+raw.prepare('UPDATE members SET verified = 0, new_since = unixepoch() WHERE id = ?').run(ids.nuovo);
+raw.prepare("UPDATE members SET visible = 1, ai_search = 1, citta = 'Londra', aiuto_tags = ? WHERE id = ?").run(JSON.stringify(['Trasferirsi all’estero']), ids.student);
 // A minor with a visible flag and tags written straight into the table: must still never be returned.
 raw.prepare("UPDATE members SET visible = 1, aiuto_tags = ?, citta = 'Londra' WHERE id = ?").run(JSON.stringify(['Trasferirsi all’estero']), ids.minor);
 for (const [k, id] of Object.entries(ids)) await S.createSession(env, {token: 'S-' + k, memberId: id, sid: 'sid-' + k, ttl: 3600});
@@ -158,7 +163,7 @@ await t('consent page: Italian, lists the powers, names the assistant and its pr
   const r = await fetchW(authQuery(claude, pkce().challenge), {cookie: 'S-me'});
   assert.equal(r.status, 200);
   const html = await r.text();
-  for (const s of ['Collega Claude', 'Mario Rossi', 'Leggere il tuo profilo', 'i tuoi interessi', 'tag e interessi', 'Modificare questi stessi campi', 'Cercare altri iscritti maggiorenni', 'Mai email, numeri di telefono', 'Anthropic', 'Assistenti collegati', 'claude.ai', 'Consenti', 'Annulla']) assert.ok(html.includes(s), s);
+  for (const s of ['Collega Claude', 'Mario Rossi', 'Leggere il tuo profilo', 'i tuoi interessi', 'tag e interessi', 'Modificare questi stessi campi', 'Cercare tra gli ex studenti maggiorenni', 'Mai email, numeri di telefono', 'Anthropic', 'Assistenti collegati', 'claude.ai', 'Consenti', 'Annulla']) assert.ok(html.includes(s), s);
   assert.match(r.headers.get('Content-Security-Policy'), /frame-ancestors 'none'/);
   const loop = await (await fetchW(authQuery(inspector, pkce().challenge), {cookie: 'S-me'})).text();
   assert.match(loop, /programma sul tuo computer/);
@@ -173,11 +178,21 @@ await t('authorize rejects bad clients and redirects with errors only to the reg
   const wrongResource = await fetchW(authQuery(claude, pkce().challenge, {resource: 'https://evil.example/mcp'}), {cookie: 'S-me'});
   assert.equal(new URL(wrongResource.headers.get('Location')).searchParams.get('error'), 'invalid_target');
 });
+await t('students and «nuovo» members cannot authorise either', async () => {
+  for (const who of ['student', 'nuovo']) {
+    const q = authQuery(claude, pkce().challenge);
+    const html = await (await fetchW(q, {cookie: 'S-' + who})).text();
+    assert.match(html, /Non disponibile per questo account/, who); assert.doesNotMatch(html, /id="yes"/);
+    const r = await (await consent(paramsOf(q), 'S-' + who)).json();
+    assert.equal(new URL(r.redirect).searchParams.get('error'), 'access_denied', who);
+    assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM oauth_codes WHERE member_id = ?').get(ids[who]).n, 0);
+  }
+});
 await t('minors cannot authorise: refusal page and access_denied, never a code', async () => {
   const q = authQuery(claude, pkce().challenge);
   const page = await fetchW(q, {cookie: 'S-minor'});
   const html = await page.text();
-  assert.match(html, /Riservato ai maggiorenni/); assert.doesNotMatch(html, /id="yes"/);
+  assert.match(html, /Non disponibile per questo account/); assert.doesNotMatch(html, /id="yes"/);
   const r = await (await consent(paramsOf(q), 'S-minor')).json();
   const u = new URL(r.redirect);
   assert.equal(u.searchParams.get('error'), 'access_denied'); assert.equal(u.searchParams.get('code'), null); assert.equal(u.searchParams.get('state'), 'st-123');
@@ -543,6 +558,16 @@ await t('at most 10 results per call, with a «more» flag', async () => {
   assert.equal(r.json.result.structuredContent.risultati.length, 10); assert.equal(r.json.result.structuredContent.altri, true);
   assert.match(r.json.result.content[0].text, /restringi/);
 });
+await t('search never returns a student or a «nuovo» member; a member sent back to «nuovo» loses the connector at once', async () => {
+  const r = await call('cerca_persone', {citta: 'Londra'}, {token: tokens.access_token});
+  const names = r.json.result.structuredContent.risultati.map(x => x.nome);
+  assert.ok(names.includes('Giulia Lorusso')); assert.ok(!names.includes('Elena Studente')); assert.ok(!names.includes('Nicola Nuovo')); assert.ok(!names.includes('Chiara Bruno'));
+  raw.prepare('UPDATE members SET verified = 0 WHERE id = ?').run(ids.me);
+  try {
+    const denied = await call('leggi_profilo', {}, {token: tokens.access_token});
+    assert.equal(denied.status, 401);
+  } finally { raw.prepare('UPDATE members SET verified = 1 WHERE id = ?').run(ids.me); }
+});
 cool();
 // ---- reviewers' sandbox (migration 0009, scripts/demo-data.mjs): two worlds that never meet ----
 {
@@ -556,7 +581,7 @@ cool();
   await t('demo seed: idempotent, adult visible findable fictional rows only, bad input refused', async () => {
     for (let i = 0; i < 2; i++) raw.exec(await D.seedSql(REVIEWER));  // seeding twice changes nothing
     assert.equal(count('SELECT COUNT(*) AS n FROM members WHERE demo = 1'), 13);
-    assert.equal(count('SELECT COUNT(*) AS n FROM members WHERE demo = 1 AND adult = 1 AND visible = 1 AND ai_search = 1 AND founder = 0 AND testimone = 0'), 13);
+    assert.equal(count('SELECT COUNT(*) AS n FROM members WHERE demo = 1 AND adult = 1 AND visible = 1 AND ai_search = 1 AND founder = 0 AND verified = 1'), 13);
     assert.equal(count("SELECT COUNT(*) AS n FROM contacts WHERE member_id LIKE 'de300000-%'"), 6);
     assert.equal(count('SELECT COUNT(*) AS n FROM members WHERE demo = 0'), realBefore);
     for (const need of ['Ingegnere aerospaziale', 'Giardiniere', 'Data scientist']) assert.ok(D.DEMO_MEMBERS.some(p => p.settore.startsWith(need)), need);
@@ -618,10 +643,11 @@ cool();
     assert.match(dash, new RegExp(`id="members-count" aria-live="polite">${real} iscritti<`));
     assert.match(dash, /id="cnt-whatsapp">\d+</);
     assert.doesNotMatch(dash.slice(dash.indexOf('id="wa-nuovi"'), dash.indexOf('id="wa-source"')), /Revisore|Esempio|Prova|Campione|Fittizio/);
-    assert.equal(count('SELECT COUNT(*) AS n FROM eligible_witnesses WHERE id IN (SELECT id FROM members WHERE demo = 1)'), 0);
-    raw.prepare('UPDATE members SET testimone = 1 WHERE id = ?').run(D.REVIEWER_ID);  // even if a witness flag slips in
-    assert.equal(count('SELECT COUNT(*) AS n FROM eligible_witnesses WHERE id = ?', D.REVIEWER_ID), 0);
-    raw.prepare('UPDATE members SET testimone = 0 WHERE id = ?').run(D.REVIEWER_ID);
+    // A real «nuovo» member never sees a demo member in the «Mi conosci?» list, and demo members never move the threshold
+    const C = await import(new URL('../src/conferme.js', import.meta.url).href);
+    const people = await C.confirmers(env, {id: 'nobody', demo: 0, verificato: false});
+    assert.ok(people.length > 0); for (const p of people) assert.ok(!DEMO_NAMES.includes(p.nome), `${p.nome} offered to a real member`);
+    assert.equal((await C.rules(env)).verified, count('SELECT COUNT(*) AS n FROM members WHERE demo = 0 AND verified = 1'));
   });
   await t('demo account: no WhatsApp or Telegram invite, no mail to the founders, cannot delete itself', async () => {
     env.WHATSAPP_URL = 'https://chat.whatsapp.com/DemoCheck123456'; env.TELEGRAM_BOT_TOKEN = 'dev-fake'; env.TELEGRAM_CHAT_ID = '-100';

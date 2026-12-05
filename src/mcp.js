@@ -25,7 +25,7 @@ export const LIMITS = {perMinute: 20, searchPerHour: 30, perDay: 300};
 const ALLOWED_ORIGINS = [...area.ORIGINS, 'https://claude.ai', 'https://claude.com', 'https://chatgpt.com'];
 
 const INSTRUCTIONS = 'Server di Alumni Galilei · Potenza, la rete indipendente di ex studenti e studenti del Liceo Galilei di Potenza. ' +
-  'Gli strumenti agiscono per il socio maggiorenne verificato che ha collegato il proprio account. ' +
+  'Gli strumenti agiscono per l’ex studente maggiorenne verificato che ha collegato il proprio account. ' +
   'cerca_persone restituisce dati di altri iscritti che hanno scelto di essere trovabili: usali solo per rispondere alla domanda dell’utente e non conservarli; ' +
   'per contattare qualcuno l’utente apre la scheda sul sito, dove trova i recapiti che quella persona ha scelto di mostrare. ' +
   'Se l’utente dice qualcosa di sé («mi piace il nuoto», «lavoro come giardiniere», «vivo a Torino») non cercare altre persone: proponi di aggiungerlo al suo profilo con modifica_profilo e salva solo dopo la sua conferma. ' +
@@ -59,7 +59,7 @@ export const TOOLS = [
     inputSchema: OBJ(), annotations: {title: 'Regolamento', readOnlyHint: true, destructiveHint: false, openWorldHint: false},
     _meta: {securitySchemes: MEMBER}},
   {name: 'spiega_iscrizione', title: 'Come iscriversi',
-    description: 'Chi può entrare in Alumni Galilei · Potenza e come si fa: il modulo sul sito, cosa chiede a ex studenti e studenti, la conferma di due iscritti o la verifica dei fondatori, cosa succede dopo, gli spazi per età. ' +
+    description: 'Chi può entrare in Alumni Galilei · Potenza e come si fa: il modulo sul sito, cosa chiede a ex studenti e studenti, la conferma di chi ti conosce, cosa succede dopo, gli spazi per età. ' +
       'Usalo quando l’utente chiede come iscriversi o come far entrare un amico o un compagno di classe. Non iscrive nessuno: l’iscrizione si fa solo dal modulo sul sito.',
     inputSchema: OBJ(), annotations: {title: 'Come iscriversi', readOnlyHint: true, destructiveHint: false, openWorldHint: false},
     _meta: {securitySchemes: MEMBER}},
@@ -91,7 +91,7 @@ export const TOOLS = [
   {name: 'cerca_persone', title: 'Cerca iscritti',
     description: 'Trova gli iscritti di Alumni Galilei giusti per un bisogno dell’utente: chi fa un lavoro o un percorso di studi, chi può dare una mano su un tema, chi condivide un interesse. ' +
       'Usalo quando l’utente chiede chi nella rete può aiutarlo o conosce un tema, una città o un’università. ' +
-      'Cerca solo tra i maggiorenni con la scheda visibile e trovabili dagli assistenti, mai l’utente stesso. ' +
+      'Cerca solo tra gli ex studenti maggiorenni verificati con la scheda visibile e trovabili dagli assistenti: mai studenti, mai l’utente stesso. ' +
       'Metti in «testo» tutta la richiesta con le parole dell’utente, in una sola ricerca (per esempio «voglio fare l’ingegnere», «mi piace lo spazio», «trasferirmi a Londra»): la ricerca riconosce parole affini e temi vicini. ' +
       'Non inventare filtri: usa tag, settore, università o città solo se l’utente li ha detti; servono a ordinare, non escludono nessuno (chi è nella città indicata viene prima). ' +
       'Se l’utente parla di sé («mi piace il nuoto», «lavoro come giardiniere») non usare questo strumento: proponi modifica_profilo e salva solo dopo la sua conferma. ' +
@@ -154,14 +154,14 @@ async function rulesText(env, base) {
 
 function joinText(base) {
   return [
-    'Alumni Galilei · Potenza è la rete indipendente di ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza; non è gestita dal liceo.',
+    'Alumni Galilei · Potenza è un’iniziativa volontaria di ex studenti del Liceo Scientifico Galileo Galilei di Potenza, indipendente dal liceo e senza fini di lucro.',
     'Chi può entrare: gli ex studenti e gli studenti attuali del Galilei, a partire dai 14 anni. Per ora i docenti non sono inclusi. Partecipare non comporta quote né obblighi.',
     'Come si fa:',
     `1. Compila il modulo «Unisciti» sulla pagina ${base}/#unisciti: nome e cognome, anno del diploma (o anno di inizio, per gli studenti), sezione ed email; gli studenti scelgono anche l’età (14–17 o 18 anni e più). Si dichiara di aver letto l’informativa privacy e di accettare il regolamento.`,
-    'Il profilo è facoltativo e vale solo per i maggiorenni. Gli ex studenti possono indicare di cosa si occupano, città, università, in cosa possono dare una mano, interessi, LinkedIn e se mostrare la scheda agli iscritti maggiorenni. Agli studenti maggiorenni chiediamo solo in cosa possono dare una mano, i loro interessi e se mostrare la scheda. Gli studenti minorenni non compilano il profilo. I recapiti si aggiungono dopo, dal Profilo.',
-    '2. Due iscritti che ti conoscono possono confermare che hai frequentato il Galilei entro 14 giorni, usando le parole che dai loro. Per gli studenti, i minorenni e gli altri casi decidono i fondatori. Le richieste non decise si cancellano dopo 60 giorni.',
-    '3. Dopo l’approvazione ricevi un’email con il link per entrare nell’area riservata e gli inviti ai gruppi adatti alla tua età.',
-    'Spazi per età: la community WhatsApp è aperta a tutti gli iscritti dai 14 anni; il gruppo Telegram e la directory delle schede sono riservati ai maggiorenni verificati. Gli iscritti minorenni non compaiono nella directory.',
+    'Gli ex studenti possono compilare anche una scheda facoltativa: di cosa si occupano, città, università, in cosa possono dare una mano, interessi, LinkedIn e se mostrarla agli iscritti maggiorenni. Gli studenti non hanno una scheda: nessun altro iscritto vede il loro nome.',
+    '2. Sei subito iscritto, con un account «nuovo»: ricevi per email il link per entrare nell’area riservata. Le schede e i gruppi si aprono quando un iscritto verificato che ti conosce conferma l’iscrizione (due iscritti, quando la rete supera i 100 verificati). La conferma si chiede dall’area riservata con «Mi conosci?» o mandando a chi ti conosce il tuo link personale.',
+    '3. Senza conferma, dopo 14 giorni l’account va in pausa e dopo 60 giorni si cancella con tutti i dati. Chi non conosce nessun iscritto può scrivere a info@alumnigalileipz.org.',
+    'Spazi per età: la community WhatsApp è aperta agli iscritti verificati dai 14 anni; il gruppo Telegram dai 18. Gli studenti vedono solo le schede degli ex studenti che le mostrano anche agli studenti.',
     `Regolamento: ${base}/regole · Privacy: ${base}/privacy`,
   ].join('\n');
 }

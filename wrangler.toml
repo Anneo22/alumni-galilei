@@ -11,7 +11,7 @@ routes = [
 [assets]
 directory = "./public"
 binding = "ASSETS"
-run_worker_first = ["/api/*", "/tag-aiuto.js", "/accedi", "/attiva", "/area", "/area/*", "/esci", "/fondatori", "/mcp", "/oauth/*", "/.well-known/*"]  # the rest: reserved area and founders; /mcp, /oauth/*, /.well-known/*: the AI assistants' server and sign-in; /tag-aiuto.js: the help-tag picker the homepage shares with Profilo
+run_worker_first = ["/api/*", "/tag-aiuto.js", "/accedi", "/attiva", "/area", "/area/*", "/conferma/*", "/esci", "/fondatori", "/mcp", "/oauth/*", "/.well-known/*"]  # the rest: reserved area and founders; /mcp, /oauth/*, /.well-known/*: the AI assistants' server and sign-in; /tag-aiuto.js: the help-tag picker the homepage shares with Profilo
 html_handling = "auto-trailing-slash"
 not_found_handling = "404-page"
 

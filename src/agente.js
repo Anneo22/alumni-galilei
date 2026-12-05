@@ -23,7 +23,7 @@ export const CLAUDE_HREF = `https://claude.ai/new?q=${enc(AGENT_PROMPT)}`;
 
 export const AGENT_TITLE = 'Per il tuo agente';
 // What the connector never gives, said once so neither the member nor their assistant worries (the same words in /llms.txt).
-export const AGENT_DATA = 'Il connettore non dà mai email, numeri di telefono o altri recapiti, né dati di iscritti minorenni: solo quello che ogni socio ha scelto di mostrare nella sua scheda, e solo a soci verificati che hanno fatto l’accesso.';
+export const AGENT_DATA = 'Il connettore non dà mai email, numeri di telefono o altri recapiti, né dati di studenti o di iscritti minorenni: solo quello che ogni socio ha scelto di mostrare nella sua scheda, e solo a soci verificati che hanno fatto l’accesso.';
 export const AGENT_INTRO = 'Usa Alumni Galilei da Claude, ChatGPT o un altro assistente AI: ti aiuta a trovare chi nella rete può darti una mano e ad aggiornare il tuo profilo.';
 
 // The card itself; `extra` adds links after «Guida passo passo» (in the area: «Assistenti collegati»).

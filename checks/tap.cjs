@@ -79,6 +79,8 @@ const strayHover = page => page.evaluate(() => {
     need(await p.isChecked('#f-18'), '18+ not chosen'); return '18 anni o più';
   });
   await check(p, 'form: tag suggestion (chip button)', async () => {
+    await p.locator('#f-ruolo label', {hasText: /^Ex studente$/}).tap();  // only ex students have a card (r27)
+    need(await p.isChecked('input[name=ruolo][value=ex]'), 'Ex studente not chosen');
     await p.locator('#f-aiu').tap(); await p.waitForTimeout(150);
     const opt = p.locator('#f-tag-list').getByRole('button').first(), name = (await opt.textContent()).trim();
     await opt.tap(); await p.waitForTimeout(150);

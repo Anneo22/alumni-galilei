@@ -17,7 +17,7 @@ const cardEmail = 'published-card@example.com', hiddenEmail = 'private-card@exam
 const hiddenContacts = [hiddenEmail,'+12025550129','fixturehidden','fixture-private-li'];
 const names = {}, emails = {}, ids = {}, cookies = {}, checks = [];
 const pathOf = action => '/api/fondatori/' + action;
-const routes = ['esito','accesso','mail','telegram/reset','telegram/revoca-tutti','telegram/webhook','whatsapp','segreti','testimone','segnalazioni/archivia'].map(pathOf);
+const routes = ['accesso','mail','telegram/reset','telegram/revoca-tutti','telegram/webhook','whatsapp','segreti','verifica','falso','segnalazioni/archivia'].map(pathOf);
 const pages = ['/area','/area/profilo','/area/impostazioni'];
 const secretFields = {action:'add', nome:meta, sblocca:'Fixture service', dove:'Vault fixture', chi:'Test team'};
 let requests = 0;
@@ -75,13 +75,14 @@ async function seed(proxy) {
     await env.DB.batch(stmts.map(s=>env.DB.prepare(s)));
   }
   const pw = await hashPassword(password);
-  for (const role of ['pending','approve','adult','minor','revoked','founder','card']) {
+  for (const role of ['pending','adult','minor','revoked','founder','card','nuovo','fake']) {
     names[role] = 'Fixture ' + role; emails[role] = 'registration-'+role+'@example.com';
     const v = {nome:names[role],email:emails[role],ruolo:role==='minor'?'studente':'ex',maggiorenne:role!=='minor',anno:new Date().getFullYear()-2,sezione:'A'};
     if (role === 'pending' || role === 'approve') {
       ids[role] = randomUUID(); await store.createPending(env,{id:ids[role],v}); continue;
     }
-    ids[role] = await createMember(env,{...v, presentabile:role==='card', fondatore:role==='founder'});
+    // «nuovo» and «fake»: signed up, not yet confirmed (open joining, migration 0011)
+    ids[role] = await createMember(env,{...v, presentabile:role==='card', fondatore:role==='founder'},{nuovo:role==='nuovo'||role==='fake'});
     const m = await store.getMember(env,ids[role]); m.pw = pw;
     if (role==='card') m.v.contatti = [{t:'email',v:cardEmail,vis:true},{t:'email',v:hiddenEmail,vis:false},{t:'tel',v:hiddenContacts[1],vis:false},{t:'tg',v:'@'+hiddenContacts[2],vis:false},{t:'li',v:'https://www.linkedin.com/in/'+hiddenContacts[3]+'/',vis:false}];
     await store.saveMember(env,m);
@@ -106,7 +107,7 @@ async function contracts(dbEnv) {
       const r = await http(route); need(r.status===200,'public page did not load: '+route); denyBody(r);
     }
   });
-  for (const role of ['founder','adult','minor','revoked','card']) await check(`Real login and protected cookie: ${role}`,()=>login(role));
+  for (const role of ['founder','adult','minor','revoked','card','nuovo']) await check(`Real login and protected cookie: ${role}`,()=>login(role));
   await check('Pending applicant cannot obtain a cookie',async()=>{
     const r = await post('/api/chiave/entra-password',null,{email:emails.pending,pw:password},401);
     errorJson(r,'credenziali'); need(!r.headers['set-cookie'],'issued session');
@@ -129,14 +130,18 @@ async function contracts(dbEnv) {
   });
   await check('Founder can see requests, members, consoles and metadata, not secret values',async()=>{
     const r = await response('/fondatori',{role:'founder'},200);
-    for (const v of [meta,names.minor,emails.pending,'id="members-list"','id="tile-collegamenti"','data-grip=','id="tile-segreti"']) need(r.body.includes(v),'missing dashboard control');
+    for (const v of [meta,names.minor,names.nuovo,'id="pending-legacy"','id="members-list"','id="tile-collegamenti"','data-grip=','id="tile-segreti"']) need(r.body.includes(v),'missing dashboard control');
     absent(r.body,[signKey,hmacKey,password,fakeToken,...hiddenContacts]);
   });
-  const actions = [signed('/api/esito',ids.pending,'no'),signed('/api/esito',ids.pending,'ok'),...['nuovo','revoca','maggiorenne'].map(a=>signed('/api/accesso',a==='maggiorenne'?ids.minor:ids.adult,a))];
+  const actions = ['nuovo','revoca','maggiorenne'].map(a=>signed('/api/accesso',a==='maggiorenne'?ids.minor:ids.adult,a));
+  await check('Old approval links (/api/esito) are gone for everyone and disclose nothing',async()=>{
+    for (const role of ['anonymous','adult','founder']) for (const method of ['GET','POST']) for (const a of ['ok','no']) denyBody(await response(signed('/api/esito',ids.pending,a),{role,method},410));
+    need(!!await store.getPending(dbEnv,ids.pending),'old link consumed a pending request');
+  });
   const inviteCount = () => dbEnv.DB.prepare('SELECT COUNT(*) AS n FROM invites WHERE member_id=?').bind(ids.adult).first('n');
   const initialInvites = await inviteCount();
-  for (const role of ['anonymous','pending','unknown','expired','revoked','adult','minor']) {
-    const member = role==='adult'||role==='minor';
+  for (const role of ['anonymous','pending','unknown','expired','revoked','adult','minor','nuovo']) {
+    const member = role==='adult'||role==='minor'||role==='nuovo';
     await check(`${role}: dashboard and ALL ${routes.length} founder APIs (GET/POST, body and status)`,async()=>{
       for (const method of ['GET','POST']) {
         const r = await response('/fondatori',{role,method},303); assert.equal(r.headers.location,member?'/area':'/accedi?next=%2Ffondatori'); denyBody(r);
@@ -159,7 +164,7 @@ async function contracts(dbEnv) {
   }
   await check('Founder: GET is read-only; invalid signed links fail even when logged in',async()=>{
     for (const route of actions) {
-      const marker = route.startsWith('/api/esito?') ? emails.pending : route.includes('a=maggiorenne') ? emails.minor : emails.adult;
+      const marker = route.includes('a=maggiorenne') ? emails.minor : emails.adult;
       for (let j=0;j<2;j++) need((await response(route,{role:'founder'},200)).body.includes(marker),'confirmation not visible');
       for (const method of ['GET','POST']) denyBody(await response(route.replace(/&s=./,'&s=x'),{role:'founder',method},400));
     }
@@ -171,44 +176,39 @@ async function contracts(dbEnv) {
     for (const route of routes) errorJson(await response(route,{role:'founder',method:'POST',data:{},origin},403),'origin');
     for (const route of [...actions,'/esci']) denyBody(await response(route,{role:'founder',method:'POST',origin},403));
   });
-  await check('Peer routes: authenticated origin checks, private random IDs and no word disclosure',async()=>{
-    const api = '/api/area/conferme', page = '/area/conferma?id=';
-    const application = {nome:'Fixture Candidatura Peer', email:'fixture-peer@example.com', anno:String(new Date().getFullYear()-4), sezione:'C', informativa:true, regole:true};
-    const nominate = async (email, applicantEmail) => JSON.parse((await post('/api/iscrizione',null,{...application,email:applicantEmail,testimoni:[{email}]})).body);
-    const matched = await nominate(emails.founder, application.email);
-    const missing = await nominate('not-a-member@example.com', 'fixture-peer-other@example.com');
-    for (const j of [matched,missing]) {
-      assert.deepEqual(Object.keys(j).sort(), ['ok','parole']);
-      assert.equal(j.parole.length,1);
-      assert.deepEqual(Object.keys(j.parole[0]).sort(), ['parola','testimone']);
-    }
-    const founderArea = await response('/area',{role:'founder'},200);
-    const id = founderArea.body.match(/data-peer-card="([a-f0-9-]+)"/)?.[1];
-    assert.match(id || '', /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
-    assert.ok(founderArea.body.includes(application.nome));
-    absent(founderArea.body,[application.email,matched.parole[0].parola]);
-    const guess = randomUUID(), attempt = {id,action:'flagged'};
-    errorJson(await response(api,{role:'founder'},405),'method');
-    errorJson(await post(api,null,attempt,401),'accesso');
-    assert.equal((await response(page+id,{},303)).headers.location,'/accedi');
+  await check('Open joining: a «nuovo» member sees names only, asks «Mi conosci?», is confirmed by personal link; same-Origin everywhere',async()=>{
+    const home = await response('/area',{role:'nuovo'},200);
+    need(home.body.includes('id="nuovo-banner"') && home.body.includes(names.adult),'«Mi conosci?» list missing');
+    absent(home.body,[...hiddenContacts,cardEmail,emails.adult,emails.card,emails.founder,names.minor,wa,'id="dir-grid"']);
+    for (const route of ['/api/area/telegram','/api/area/collabora','/api/area/segnala']) errorJson(await post(route,'nuovo',{id:ids.card,motivo:'falso',come:'x'},403),'accesso');
+    const ask = '/api/area/mi-conosci', answer = '/api/area/conferma';
+    errorJson(await post(ask,null,{id:ids.adult},401),'accesso');
     for (const origin of [null,'https://foreign.example.com']) {
-      errorJson(await response(api,{role:'founder',method:'POST',data:attempt,origin},403),'origin');
-      errorJson(await response(page+id,{role:'founder',method:'POST',origin},403),'origin');
+      errorJson(await response(ask,{role:'nuovo',method:'POST',origin,data:{id:ids.adult}},403),'origin');
+      errorJson(await response(answer,{role:'adult',method:'POST',origin,data:{link:'0'.repeat(32),azione:'conosco'}},403),'origin');
     }
-    for (const role of ['adult','minor']) {
-      const denied = await response(page+id,{role},404);
-      assert.equal(denied.body,(await response(page+guess,{role},404)).body);
-      absent(denied.body,[application.nome,application.email,matched.parole[0].parola]);
-      errorJson(await post(api,role,attempt,404),'mancante');
-      errorJson(await post(api,role,{id:guess,action:'flagged'},404),'mancante');
-    }
-    errorJson(await post(api,'founder',{id:guess,action:'flagged'},404),'mancante');
-    const own = await response(page+id,{role:'founder'},200);
-    assert.ok(own.body.includes('Parola di conferma'));
-    absent(own.body,[application.email,matched.parole[0].parola]);
-    await post(api,'founder',attempt);
-    assert.ok((await response('/fondatori',{role:'founder'},200)).body.includes('Possibile furto d’identità'));
-    await response(page+id,{role:'founder'},404);
+    errorJson(await post(ask,'nuovo',{id:ids.minor},404),'mancante');  // students are never offered
+    assert.deepEqual(JSON.parse((await post(ask,'nuovo',{id:ids.adult})).body),{ok:true});
+    errorJson(await post(ask,'nuovo',{id:ids.adult},409),'gia-chiesto');
+    const inbox = await response('/area',{role:'adult'},200);
+    need(inbox.body.includes('id="da-confermare"') && inbox.body.includes(names.nuovo),'«Da confermare» missing'); absent(inbox.body,[emails.nuovo]);
+    errorJson(await post(answer,'nuovo',{link:'0'.repeat(32),azione:'conosco'},403),'non-verificato');
+    const link = home.body.match(/\/conferma\/([0-9a-f]{32})/)?.[1]; need(link,'personal link missing');
+    const anon = await response('/conferma/'+link,{},303); need(anon.headers.location.startsWith('/accedi?next=%2Fconferma%2F'),'no sign-in redirect'); denyBody(anon);
+    const wrong = await response('/conferma/'+'f'.repeat(32),{role:'adult'},404); absent(wrong.body,[names.nuovo]);
+    const studentView = await response('/conferma/'+link,{role:'minor'},200);  // a student may confirm only students
+    need(!studentView.body.includes('data-azione="conosco"'),'a student was offered to confirm an ex student');
+    errorJson(await post(answer,'minor',{link,azione:'conosco'},403),'solo-studenti');
+    const page = await response('/conferma/'+link,{role:'adult'},200);
+    need(page.body.includes(names.nuovo) && page.body.includes('data-azione="conosco"'),'confirmation page incomplete'); absent(page.body,[emails.nuovo]);
+    assert.deepEqual(JSON.parse((await post(answer,'adult',{link,azione:'conosco'})).body),{ok:true,verified:true});
+    await response('/conferma/'+link,{role:'adult'},404);  // confirmed: the link is dead
+  });
+  await check('Founders: «Verifica» and «Profilo falso: rimuovi» need a fresh identity check; the fake goes',async()=>{
+    for (const route of [pathOf('verifica'),pathOf('falso')]) errorJson(await post(route,'founder',{id:'not-an-id'},400),'campi');
+    assert.deepEqual(JSON.parse((await post(pathOf('falso'),'founder',{id:ids.fake,currentPw:password})).body).nome,names.fake);
+    need(!await store.getMember(dbEnv,ids.fake),'fake still a member');
+    errorJson(await post(pathOf('verifica'),'founder',{id:ids.fake,currentPw:password},404),'mancante');
   });
   for (const role of ['adult','minor']) await check(`${role}: directory, hidden contacts and group privacy`,async()=>{
     for (const route of pages) {
@@ -231,21 +231,10 @@ async function contracts(dbEnv) {
     const other = await response('/area/profilo',{role:'card'},200); absent(other.body,[payload.citta]);
     for (const value of [hiddenEmail,...hiddenContacts.slice(2)]) need(other.body.includes(value),'private contact missing from its owner');
   });
-  for (const [action,role] of [['no','pending'],['ok','approve']]) await check(`Decision mail (${action}): recipient comes from the application`,async()=>{
-    const d = JSON.parse((await post(pathOf('esito'),'founder',{a:action,eta:'minore',id:ids[role],currentPw:password})).body);
-    need(d.email===emails[role] && !!d.mailToken,'wrong decision recipient');
-    const recipient = await store.getMailToken(dbEnv,d.mailToken);
-    need(recipient?.recipient === emails[role] && recipient.kind === action,'mail token not bound to the applicant and decision');
-    const mail = {mailToken:d.mailToken,subject:d.message.subject,text:d.message.body};
-    const bad = await post(pathOf('mail'),'founder',{...mail,to:emails.adult},400); assert.equal(JSON.parse(bad.body).error,'destinatario');
-    const mixed = await post(pathOf('mail'),'founder',{...mail,memberId:ids.adult},400); assert.equal(JSON.parse(mixed.body).error,'destinatario');
-    const sent = await post(pathOf('mail'),'founder',mail); need(JSON.parse(sent.body).id?.startsWith('dev-'),'expected fake mail provider');
-    assert.equal(JSON.parse((await post(pathOf('mail'),'founder',mail,410)).body).error,'scaduto');
-  });
-  await check('Segnala: adults only, same Origin, visible cards only, one open report; founders archive',async()=>{
+  await check('Segnala: verified members only, same Origin, visible cards only, one open report; founders archive',async()=>{
     const api = '/api/area/segnala', body = {id:ids.card,motivo:'falso',nota:'Fixture note'};
     errorJson(await post(api,null,body,401),'accesso');
-    errorJson(await post(api,'minor',body,403),'accesso');
+    errorJson(await post(api,'minor',body,404),'mancante');  // a student reports only cards shown to students
     for (const origin of [null,'https://foreign.example.com']) errorJson(await response(api,{role:'adult',method:'POST',origin,data:body},403),'origin');
     errorJson(await post(api,'adult',{id:ids.minor,motivo:'falso'},404),'mancante');
     errorJson(await post(api,'adult',{id:ids.adult,motivo:'falso'},404),'mancante');
@@ -316,7 +305,7 @@ async function assistants() {
       const r = await response(authorizeRoute(p.challenge),{role},303); need(r.headers.location.startsWith('/accedi?next='),'no sign-in redirect'); denyBody(r);
       errorJson(await post('/oauth/consenso',role,{params:params(p.challenge),consenti:true},401),'accesso');
     }
-    const page = await response(authorizeRoute(p.challenge),{role:'minor'},200); need(page.body.includes('Riservato ai maggiorenni'),'minor consent page');
+    const page = await response(authorizeRoute(p.challenge),{role:'minor'},200); need(page.body.includes('Non disponibile per questo account'),'minor consent page');
     const d = JSON.parse((await post('/oauth/consenso','minor',{params:params(p.challenge),consenti:true})).body);
     const u = new URL(d.redirect); need(u.searchParams.get('error')==='access_denied' && !u.searchParams.get('code'),'minor received a code');
     for (const origin of [null,'https://foreign.example.com']) errorJson(await response('/oauth/consenso',{role:'adult',method:'POST',origin,data:{params:params(p.challenge),consenti:true}},403),'origin');

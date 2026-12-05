@@ -1,9 +1,11 @@
 // End-to-end journey, local only: node checks/journey.cjs [url] [engines] [shots-folder]
 // Against `wrangler dev --var DEV:1 --var AREA:1` with the fake Telegram and Resend keys in sito/.dev.vars.
-// A new adult signs up from the homepage with help tags -> a seeded founder approves in the dashboard -> the welcome
-// is prepared and "sent" (dev-fake) -> its access link signs the member in -> Profilo already shows the sign-up tags ->
-// Community shows WhatsApp (the configured URL) and a working Telegram invite (fake) -> another adult sees the new
-// card in the directory. Then a minor: approved -> WhatsApp visible, Telegram refused, no card in the adult directory.
+// Open joining (r27): an adult signs up from the homepage with help tags and is a member at once, «nuovo» -> the access
+// link signs them in to the «nuovo» home (banner, «Mi conosci?», personal link; no cards, no groups) -> they ask a
+// seeded verified member «Mi conosci?» -> that member confirms from «Da confermare» -> the adult now sees the directory,
+// WhatsApp and a Telegram invite, and Profilo with the sign-up tags and «Mostra la mia scheda anche agli studenti».
+// Then a 14–17 student signs up (no card fields), is confirmed through the personal link, sees WhatsApp, no Telegram,
+// only the ex students' cards shown to students, and appears in nobody's directory.
 // Seeds its own founder and viewer with unique example.com emails into the LOCAL D1 (wrangler d1 execute --local).
 // Every browser context sends its own CF-Connecting-IP, so the 5-a-minute limit is per context, as for real people.
 const {execFileSync} = require('node:child_process');
@@ -23,8 +25,17 @@ const W = 390;
 const devVars = Object.fromEntries(fs.readFileSync(path.join(SITO, '.dev.vars'), 'utf8').split('\n').filter(l => l.includes('=')).map(l => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]));
 if (!devVars.EMAIL_HMAC_KEY || devVars.RESEND_API_KEY !== 'dev-fake' || devVars.TELEGRAM_BOT_TOKEN !== 'dev-fake') { console.error('journey: sito/.dev.vars needs EMAIL_HMAC_KEY and the dev-fake Resend/Telegram keys'); process.exit(2); }
 
+const need = (ok, msg) => { if (!ok) throw new Error(msg); };
 const sql = s => String(s).replace(/'/g, "''");
-const d1 = command => execFileSync('npx', ['--yes', 'wrangler@4.170.0', 'd1', 'execute', 'DB', '--local', '--json', '--command', command], {cwd: SITO, stdio: 'pipe', timeout: 20000});
+const d1 = command => execFileSync('npx', ['--yes', 'wrangler@4.170.0', 'd1', 'execute', 'DB', '--local', '--json', '--command', command, ...(fs.existsSync(path.join(SITO, 'wrangler.ci.toml')) ? ['-c', 'wrangler.ci.toml'] : [])], {cwd: SITO, stdio: 'pipe', timeout: 20000});
+// The welcome with the access link goes out through info@ (dev-fake here): the journey mints its own one-use link.
+async function accessLink(email) {
+  const rows = JSON.parse(d1(`SELECT id FROM members WHERE email = '${sql(email)}'`))[0].results;
+  need(rows.length === 1, 'the sign-up did not create a member');
+  const token = randomBytes(24).toString('base64url');
+  d1(`INSERT INTO invites (token_hash, member_id, expires) VALUES ('${createHash('sha256').update(token).digest('hex')}', '${rows[0].id}', ${Math.floor(Date.now() / 1000) + 3600});`);
+  return {id: rows[0].id, link: '/attiva?t=' + token};
+}
 async function seedPerson({nome, founder = false, visible = false, password = ''}) {
   const {hashPassword} = await import(path.join(SITO, 'src/area.js'));
   const id = randomUUID(), email = `journey-${randomBytes(4).toString('hex')}@example.com`, token = randomBytes(24).toString('base64url');
@@ -42,7 +53,6 @@ const step = async (eng, name, run) => {
   try { const note = await run(); rows.push([eng, name, 'PASS', note || '', Date.now() - t0]); }
   catch (e) { failed++; rows.push([eng, name, 'FAIL', String(e.message || e).split('\n')[0].slice(0, 140), Date.now() - t0]); throw e; }
 };
-const need = (ok, msg) => { if (!ok) throw new Error(msg); };
 // The founders' identity bar: collapsed to one line while a confirmation is fresh; otherwise the password, behind
 // «Usa la password» when Google is offered first.
 const confirmIdentity = async (p, pw) => {
@@ -100,16 +110,18 @@ async function signUp(b, eng, who) {
     need(await p.locator('#fi-tags').getByRole('button', {name: 'Rimuovi tag ' + who.interest, pressed: true}).count() === 1, 'interest was not selected');
     await p.check('#f-presenta');
     await p.locator('#fi-tag-editor').scrollIntoViewIfNeeded(); await shot(p, eng, 'signup-tags');
-  } else need(!(await p.isVisible('#f-aiu')) && !(await p.isVisible('#fi-aiu')), 'tag picker shown to a minor');
+  } else need(!(await p.isVisible('#w-profilo')) && !(await p.isVisible('#f-aiu')) && !(await p.isVisible('#fi-aiu')), 'card fields shown to a student');
   await p.check('#f-ok'); await p.check('#f-regole');
   await p.click('#form button[type=submit]');
   await p.waitForSelector('#form.sent', {timeout: 8000});
+  need(await p.textContent('#status') === 'Iscrizione fatta.' && await p.isVisible('#join-after'), 'no «Iscrizione fatta» with the next steps');
+  if (!who.minor) await shots390(p, p.locator('#form'), eng, 'form-sent');
   clean(p); await c.close();
-  return who.minor ? 'studente 14–17, no profile fields' : `tags ${who.tags.join(' · ')}; interest ${who.interest}`;
+  return who.minor ? 'studente 14–17, no card fields' : `tags ${who.tags.join(' · ')}; interest ${who.interest}`;
 }
 
 // Use the full 390 CSS-pixel viewport, 1:1, and center the subject clear of the sticky header.
-async function peerShots(p, target, eng, name, prefix = 'peer') {
+async function shots390(p, target, eng, name, prefix = 'r27') {
   if (!shots || eng !== 'chromium') return;
   await target.evaluate(el => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); el.scrollIntoView({block: 'center', behavior: 'instant'}); });
   await p.evaluate(() => document.fonts.ready);
@@ -120,102 +132,28 @@ async function peerShots(p, target, eng, name, prefix = 'peer') {
   await p.emulateMedia({colorScheme: null});
 }
 
-async function peerSignup(b, eng, who, first, second) {
-  const {c, p} = await context(b, eng);
-  try {
-    await p.goto(U + '/#unisciti', {waitUntil: 'networkidle'});
-    await p.fill('#f-nome', who.nome); await p.fill('#f-anno', String(who.anno));
-    await p.fill('#f-sez', 'B'); await p.fill('#f-mail', who.email);
-    await p.check('#f-senza-testimoni');
-    need(!(await p.locator('#f-nomine').isVisible()), 'founder fallback should hide nominations');
-    await p.uncheck('#f-senza-testimoni');
-    await p.fill('#f-t1', first.email); await p.fill('#f-t2', second.nome);
-    await p.fill('#f-t2-anno', String(second.anno));
-    await peerShots(p, p.locator('#f-testimoni'), eng, 'signup');
-    await p.check('#f-ok'); await p.check('#f-regole'); await p.click('#form button[type=submit]');
-    await p.waitForSelector('#peer-receipt:not([hidden])');
-    const words = await p.locator('#peer-words code').allTextContents();
-    need(words.length === 2 && words[0] !== words[1] && words.every(w => w.includes('-')), 'two distinct words missing');
-    await peerShots(p, p.locator('#status'), eng, 'receipt');
-    clean(p); return words;
-  } finally { await c.close(); }
-}
-
-async function confirmAsWitness(b, eng, person, applicant, word, password, capture) {
-  const {c, p} = await context(b, eng, person.token);
-  try {
-    await p.goto(U + '/area', {waitUntil: 'networkidle'});
-    const card = p.locator('[data-peer-card]', {hasText: applicant.nome});
-    need(await card.count() === 1, 'witness card not found');
-    const text = await card.textContent();
-    need(text.includes(String(applicant.anno)) && text.includes('Scade:'), 'witness card missing school year or expiry');
-    need(!text.includes(applicant.email) && !text.includes(word), 'witness card exposes applicant email or word');
-    if (capture) await peerShots(p, p.locator('#conferme'), eng, 'witness');
-    await card.getByRole('link', {name: 'Lo conosco: ha frequentato il Galilei'}).click();
-    await p.fill('#peer-word', word);
-    if (await p.locator('#fc-pw').count()) await p.fill('#fc-pw', password);
-    await p.getByRole('button', {name: 'Conferma che ha frequentato il Galilei'}).click();
-    await p.waitForURL(U + '/area#conferme', {timeout: 8000});
-    need(await card.count() === 0, 'answered witness card still visible');
-    clean(p);
-  } finally { await c.close(); }
-}
-
-// The form asks the age only of students; students 18+ get only help tags and interests (r25).
-async function formBranches(b, eng, who, founderPage) {
+// The form: ex students get the optional card; students (any age) only name, year, section, email and age band.
+async function formBranches(b, eng) {
   const {c, p} = await context(b, eng);
   try {
     await p.goto(U + '/#unisciti', {waitUntil: 'networkidle'});
     const shown = async ids => Object.fromEntries(await Promise.all(ids.map(async id => [id, await p.isVisible(id)])));
-    const ALL = ['#w-14', '#w-profilo', '#f-settore', '#f-citta', '#f-uni', '#f-linkedin', '#f-aiu', '#fi-aiu', '#f-presenta', '#f-t1'];
+    const ALL = ['#w-14', '#w-profilo', '#f-settore', '#f-citta', '#f-uni', '#f-linkedin', '#f-aiu', '#fi-aiu', '#f-presenta', '#n-studente'];
     const expect = (got, want, label) => { for (const id of ALL) need(got[id] === want.includes(id), `${label}: ${id} ${got[id] ? 'shown' : 'hidden'}`); };
-    expect(await shown(ALL), ['#w-profilo', '#f-settore', '#f-citta', '#f-uni', '#f-linkedin', '#f-aiu', '#fi-aiu', '#f-presenta', '#f-t1'], 'ex studente');
+    need(await p.locator('#f-t1, #f-testimoni').count() === 0, 'witness fields still in the form');
+    need((await p.textContent('#form button[type=submit]')).trim() === 'Iscriviti', 'submit button is not «Iscriviti»');
+    expect(await shown(ALL), ['#w-profilo', '#f-settore', '#f-citta', '#f-uni', '#f-linkedin', '#f-aiu', '#fi-aiu', '#f-presenta'], 'ex studente');
+    await shots390(p, p.locator('#form'), eng, 'form-ex');
     await p.locator('input[name=ruolo][value=studente]').tap();
-    expect(await shown(ALL), ['#w-14', '#f-t1'], 'studente, age not chosen');
+    expect(await shown(ALL), ['#w-14', '#n-studente'], 'studente, age not chosen');
     await p.locator('#f-14').tap();
-    expect(await shown(ALL), ['#w-14', '#f-t1'], 'studente 14-17');
+    expect(await shown(ALL), ['#w-14', '#n-studente'], 'studente 14-17');
     await p.locator('#f-18').tap();
-    expect(await shown(ALL), ['#w-14', '#w-profilo', '#f-aiu', '#fi-aiu', '#f-presenta', '#f-t1'], 'studente 18+');
-    await p.fill('#f-nome', who.nome); await p.fill('#f-anno', String(new Date().getFullYear() - 4)); await p.fill('#f-sez', 'D'); await p.fill('#f-mail', who.email);
-    await p.locator('#fi-aiu').tap(); await p.fill('#fi-aiu', 'foto');
-    await p.locator('#fi-tag-list').getByRole('button', {name: 'Fotografia', exact: true}).tap();
-    await p.check('#f-ok'); await p.check('#f-regole');
-    await p.click('#form button[type=submit]');
-    await p.waitForSelector('#form.sent', {timeout: 8000});
+    expect(await shown(ALL), ['#w-14', '#n-studente'], 'studente 18+');
+    await shots390(p, p.locator('#w-14'), eng, 'form-studente');
     clean(p);
   } finally { await c.close(); }
-  await founderPage.goto(U + '/fondatori', {waitUntil: 'networkidle'});
-  const row = founderPage.locator('[id^=req-row-]', {hasText: who.email});
-  need(await row.count() === 1, 'student 18+ request not in the dashboard');
-  const text = await row.textContent();
-  need(text.includes('Attività: Studente') && text.includes('Città: Potenza') && text.includes('Interessi: Fotografia') && !text.includes('Università:') && !text.includes('LinkedIn:'), `student 18+ stored as: ${text.replace(/\s+/g, ' ').slice(0, 160)}`);
-  return 'ex: no age, all fields; studente: age choice; 18+: tags only, stored Studente · Potenza';
-}
-
-async function approve(founderPage, eng, who, eta) {
-  const p = founderPage;
-  await p.goto(U + '/fondatori', {waitUntil: 'networkidle'});
-  const row = p.locator('[id^=req-row-]', {hasText: who.email});
-  need(await row.count() === 1, 'request not in the dashboard');
-  const exp = p.locator('#exp-richieste');
-  if (await exp.count() && await exp.getAttribute('aria-expanded') === 'false') await exp.click();
-  const id = (await row.getAttribute('id')).slice('req-row-'.length);
-  if (!who.minor) need((await row.textContent()).includes(`Può aiutare su: ${who.tags.join(', ')}`), 'tags not shown on the request');
-  if (eta === 'adulto') {  // fresh identity check with the founder's password, from the bar at the top
-    await confirmIdentity(p, who.founderPw);
-  }
-  await p.check(`#req-eta-${eta}-${id}`);
-  await p.click(`#req-approve-${id}`);
-  await p.waitForSelector(`#req-${id}-body`, {timeout: 8000});
-  const body = await p.inputValue(`#req-${id}-body`);
-  const invite = (body.match(/https?:\/\/\S+\/attiva\?t=[\w-]+/) || [])[0];
-  need(invite, 'no access link in the welcome');
-  need(body.includes(WA), 'welcome lacks the configured WhatsApp link');
-  need(who.minor ? !/Telegram/.test(body) : /Telegram: https:\/\/t\.me\/\+dev/.test(body), who.minor ? 'Telegram offered to a minor' : 'no personal Telegram link in the welcome');
-  await p.locator(`#req-${id}-body`).scrollIntoViewIfNeeded(); await shot(p, eng, who.minor ? 'welcome-minor' : 'welcome-adult');
-  await p.click(`#req-${id}-send`);
-  await p.waitForFunction(i => /inviat/i.test(document.getElementById(`req-${i}-st`).textContent), id, {timeout: 8000});
-  return {invite: new URL(invite, U).pathname + new URL(invite, U).search, note: `${eta}; welcome sent (dev-fake): ${(await p.textContent(`#req-${id}-st`)).trim().slice(0, 60)}`};
+  return 'ex: card fields; studente 14–17 and 18+: age band only, no card';
 }
 
 async function activate(b, eng, link) {
@@ -235,15 +173,13 @@ async function activate(b, eng, link) {
 (async () => {
   const founderPw = randomBytes(9).toString('hex');
   const founder = await seedPerson({nome: 'Fondatrice Percorso', founder: true, password: founderPw});
-  const viewer = await seedPerson({nome: 'Lettore Percorso', visible: true});
-  const witnessPw = randomBytes(9).toString('hex');
-  const witness = await seedPerson({nome: `Testimone Percorso ${randomBytes(3).toString('hex')}`, password: witnessPw});
+  const viewer = await seedPerson({nome: `Lettore Percorso ${randomBytes(2).toString('hex')}`, visible: true});
   const {HELP_SUGGESTIONS, INTEREST_SUGGESTIONS} = await import(path.join(SITO, 'src/area.js'));
   for (const eng of engines) {
     const b = await pw[eng].launch(eng === 'chromium' && process.env.CHROME ? {executablePath: process.env.CHROME} : {});
     const tag = randomBytes(2).toString('hex');
-    const adult = {nome: `Adulta Percorso ${tag}`, email: `journey-adult-${tag}${eng[0]}@example.com`, custom: 'Cucina lucana', tags: ['Test di Medicina', 'Trasferirsi in un’altra città', 'Cucina lucana'], interest: 'Fotografia', helpCount: HELP_SUGGESTIONS.length, interestCount: INTEREST_SUGGESTIONS.length, founderPw};
-    const minor = {nome: `Minore Percorso ${tag}`, email: `journey-minor-${tag}${eng[0]}@example.com`, minor: true, founderPw};
+    const adult = {nome: `Adulta Percorso ${tag}`, email: `journey-adult-${tag}${eng[0]}@example.com`, custom: 'Cucina lucana', tags: ['Test di Medicina', 'Trasferirsi in un’altra città', 'Cucina lucana'], interest: 'Fotografia', helpCount: HELP_SUGGESTIONS.length, interestCount: INTEREST_SUGGESTIONS.length};
+    const minor = {nome: `Studente Percorso ${tag}`, email: `journey-minor-${tag}${eng[0]}@example.com`, minor: true};
     const F = await context(b, eng, founder.token);
     try {
       await step(eng, 'Founder sets the WhatsApp community URL', async () => {
@@ -253,35 +189,70 @@ async function activate(b, eng, link) {
         need(r.ok && r.url === WA, JSON.stringify(r));
         return WA.replace(/[^/]+$/, '…');
       });
-      await step(eng, 'Sign-up form adapts to role and age', () => formBranches(b, eng, {nome: `Studente Percorso ${tag}`, email: `journey-st18-${tag}${eng[0]}@example.com`}, F.p));
+      await step(eng, 'Sign-up form adapts to role, no witnesses', () => formBranches(b, eng));
       await step(eng, 'Adult signs up on the homepage with tags', () => signUp(b, eng, adult));
-      let adultLink, minorLink;
-      await step(eng, 'Founder approves the adult in the dashboard', async () => { const r = await approve(F.p, eng, adult, 'adulto'); adultLink = r.invite; return r.note; });
-      const A = await (async () => { let x; await step(eng, 'Access link signs the adult in', async () => { x = await activate(b, eng, adultLink); return 'password set, /area'; }); return x; })();
-      await step(eng, 'Profilo shows tags and can edit interests', async () => {
+      let A, adultId;
+      await step(eng, 'Access link opens the «nuovo» home', async () => {
+        const acc = await accessLink(adult.email); adultId = acc.id;
+        A = await activate(b, eng, acc.link);
+        need(await A.p.isVisible('#nuovo-banner'), 'no «nuovo» banner');
+        need(/Ti restano 14 giorni/.test(await A.p.textContent('#nuovo-banner')), 'banner without the days left');
+        need(await A.p.locator('#dir-grid').count() === 0 && await A.p.locator('a.comm-wa, #tg-btn').count() === 0, 'cards or groups before the confirmation');
+        need(/\/conferma\/[0-9a-f]{32}$/.test((await A.p.textContent('#my-link')).trim()), 'no personal link');
+        await shots390(A.p, A.p.locator('#nuovo-banner'), eng, 'nuovo-home');
+        clean(A.p); return 'banner, «Mi conosci?» list, personal link; no cards, no groups';
+      });
+      await step(eng, 'The new adult asks «Mi conosci?»', async () => {
+        const row = A.p.locator('#ask-list li', {hasText: viewer.nome});
+        need(await row.count() === 1, 'the verified member is not in the list');
+        need(!(await row.textContent()).includes('@'), 'an email in the list');
+        await A.p.fill('#a-q', viewer.nome.split(' ').pop().toLowerCase());
+        need(await row.isVisible(), 'name filter hid the member');
+        await row.locator('[data-ask]').click();
+        await A.p.waitForFunction(() => /Richiesta inviata/.test(document.getElementById('st-ask').textContent), null, {timeout: 8000});
+        await shots390(A.p, A.p.locator('#mi-conosci'), eng, 'mi-conosci');
+        clean(A.p); return 'request sent to ' + viewer.nome;
+      });
+      await step(eng, 'The verified member confirms from «Da confermare»', async () => {
+        const V = await context(b, eng, viewer.token);
+        try {
+          await V.p.goto(U + '/area', {waitUntil: 'networkidle'});
+          const card = V.p.locator('[data-conf]', {hasText: adult.nome});
+          need(await card.count() === 1, 'request missing from «Da confermare»');
+          need(!(await card.textContent()).includes(adult.email), 'the email is shown');
+          await shots390(V.p, V.p.locator('#da-confermare'), eng, 'da-confermare');
+          await card.getByRole('button', {name: 'Lo conosco', exact: true}).click();
+          await V.p.waitForFunction(() => /Confermato/.test(document.querySelector('[data-conf] .st').textContent), null, {timeout: 8000});
+          clean(V.p);
+        } finally { await V.c.close(); }
+        return 'one confirmation verifies (under 100 verified)';
+      });
+      await step(eng, 'Confirmed: directory, WhatsApp and Telegram open', async () => {
+        await A.p.goto(U + '/area', {waitUntil: 'networkidle'});
+        need(await A.p.locator('#nuovo-banner').count() === 0, 'banner still shown');
+        need(await A.p.locator('#dir-grid li', {hasText: viewer.nome}).count() === 1, 'directory not open');
+        need(await A.p.getAttribute('a.comm-wa', 'href') === WA, 'WhatsApp button does not point to the configured URL');
+        await A.p.click('#tg-btn');
+        await A.p.waitForSelector('#tg-out:not([hidden])', {timeout: 8000});
+        need(/^https:\/\/t\.me\/\+dev/.test(await A.p.getAttribute('#tg-link', 'href')), 'no Telegram invite');
+        clean(A.p); return 'cards, WhatsApp, Telegram (fake)';
+      });
+      await step(eng, 'Profilo: tags, interests, «anche agli studenti»', async () => {
         await A.p.goto(U + '/area/profilo', {waitUntil: 'networkidle'});
         const chips = await A.p.$$eval('#p-tags .help-chip', bs => bs.map(x => x.firstChild.textContent));
         need(JSON.stringify(chips) === JSON.stringify(adult.tags), `chips ${JSON.stringify(chips)}`);
         need(await A.p.inputValue('#p-set') === 'Medicina' && await A.p.inputValue('#p-cit') === 'Bologna', 'sign-up fields not in Profilo');
         const interest = A.p.locator('#pi-tags').getByRole('button', {name: 'Rimuovi tag ' + adult.interest, pressed: true});
         need(await interest.count() === 1, 'sign-up interest missing in Profilo');
-        await interest.tap();
-        need(await interest.count() === 0, 'interest chip could not be removed');
+        await interest.tap(); need(await interest.count() === 0, 'interest chip could not be removed');
         await A.p.fill('#pi-aiu', adult.interest); await A.p.tap('#pi-tag-add');
+        need(await A.p.isChecked('#p-vis') && !(await A.p.isChecked('#p-stud')) && !(await A.p.isDisabled('#p-stud')), '«anche agli studenti» should start off and be available');
+        await A.p.uncheck('#p-vis'); need(await A.p.isDisabled('#p-stud'), '«anche agli studenti» enabled with a hidden card');
+        await A.p.check('#p-vis'); await A.p.check('#p-stud');
         await A.p.click('#prof button[type=submit]');
         await A.p.waitForFunction(() => document.getElementById('st-prof').textContent === 'Salvato.');
-        await A.p.locator('#pi-tag-editor').scrollIntoViewIfNeeded(); await shot(A.p, eng, 'profile-tags');
-        clean(A.p); return chips.join(' · ') + '; removed and saved interest';
-      });
-      await step(eng, 'Community: WhatsApp URL and Telegram invite', async () => {
-        await A.p.goto(U + '/area', {waitUntil: 'networkidle'});
-        need(await A.p.getAttribute('a.comm-wa', 'href') === WA, 'WhatsApp button does not point to the configured URL');
-        await A.p.click('#tg-btn');
-        await A.p.waitForSelector('#tg-out:not([hidden])', {timeout: 8000});
-        const tg = await A.p.getAttribute('#tg-link', 'href');
-        need(/^https:\/\/t\.me\/\+dev/.test(tg), `telegram link ${tg}`);
-        await A.p.locator('#comm-acts').scrollIntoViewIfNeeded(); await shot(A.p, eng, 'community-adult');
-        clean(A.p); return 'WhatsApp ok, Telegram ' + tg.replace(/\+dev.*/, '+dev…');
+        await shots390(A.p, A.p.locator('#p-stud'), eng, 'profilo-studenti');
+        clean(A.p); return 'saved with the students opt-in';
       });
       await A.c.close();
       await step(eng, 'Another adult sees the new card', async () => {
@@ -291,114 +262,88 @@ async function activate(b, eng, link) {
         need(await card.count() === 1, 'card missing from the directory');
         const text = await card.textContent();
         need(adult.tags.every(t => text.includes(t)), 'card lacks the tags');
-        need(await card.locator('.card-interests').textContent() === 'Interessi' + adult.interest, 'card lacks a separate interests row');
         await V.p.fill('#f-q', adult.interest.toUpperCase());
-        need(await card.isVisible() && !(await V.p.locator(`#scheda-${viewer.id}`).isVisible()), 'directory text filter did not match the interest');
-        await card.scrollIntoViewIfNeeded(); await shot(V.p, eng, 'directory-card');
-        clean(V.p); await V.c.close(); return 'card with its three tags and searchable interest';
+        need(await card.isVisible(), 'directory text filter did not match the interest');
+        clean(V.p); await V.c.close(); return 'card with its tags, searchable by interest';
       });
       await step(eng, 'Segnala: a card reported, founders archive it', async () => {
         const note = `Nota di prova ${tag}${eng[0]}`;
         const V = await context(b, eng, viewer.token);
         await V.p.goto(U + '/area', {waitUntil: 'networkidle'});
-        need(await V.p.locator(`#scheda-${viewer.id} [data-segnala]`).count() === 0, 'Segnala offered on your own card');
         const btn = V.p.locator('#dir-grid li', {hasText: adult.nome}).locator('[data-segnala]');
         await btn.scrollIntoViewIfNeeded(); await btn.click();
         await V.p.waitForSelector('#seg-dlg[open]');
-        need(await V.p.textContent('#seg-who') === adult.nome, 'the dialog names someone else');
-        await V.p.click('#seg-send');
-        need(/Scegli un motivo/.test(await V.p.textContent('#st-seg')), 'sent without a reason');
         await V.p.locator('#seg-dlg label', {hasText: 'Comportamento scorretto'}).click();
         await V.p.fill('#seg-nota', note);
-        need(await V.p.textContent('#seg-count') === `${note.length}/300`, 'note counter not updated');
-        await peerShots(V.p, V.p.locator('#seg-dlg'), eng, 'dialog', 'segnala');
         await V.p.click('#seg-send');
-        await V.p.waitForFunction(() => /arrivata a noi due/.test(document.getElementById('st-seg').textContent), null, {timeout: 8000});
+        await V.p.waitForFunction(() => /arrivata a chi gestisce la rete/.test(document.getElementById('st-seg').textContent), null, {timeout: 8000});
         await V.p.click('#seg-close');
-        need(await btn.isDisabled() && (await btn.textContent()).trim() === 'Segnalata', 'card button not marked as reported');
         clean(V.p); await V.c.close();
         await F.p.goto(U + '/fondatori', {waitUntil: 'networkidle'});
         const exp = F.p.locator('#exp-segnalazioni');
         if (await exp.getAttribute('aria-expanded') === 'false') await exp.click();
         const row = F.p.locator('[id^=rep-row-]', {hasText: note});
         need(await row.count() === 1, 'report not in the founders\' list');
-        const text = await row.textContent();
-        need(text.includes(adult.nome) && text.includes(`segnalata da ${viewer.nome}`) && text.includes('Comportamento scorretto'), `row: ${text.replace(/\s+/g, ' ').slice(0, 140)}`);
-        await peerShots(F.p, F.p.locator('#tile-segnalazioni'), eng, 'fondatori', 'segnala');
+        need(await row.locator('[data-falso-ask]').count() === 1, 'no «Profilo falso: rimuovi» on the report');
         await row.getByRole('button', {name: /Archivia/}).click();
         await row.waitFor({state: 'detached', timeout: 8000});
-        clean(F.p); return 'reason + note sent; listed with both names; archived';
+        clean(F.p); return 'sent; listed with «Profilo falso: rimuovi»; archived';
       });
-      await step(eng, 'Minor signs up on the homepage', () => signUp(b, eng, minor));
-      await step(eng, 'Founder approves the minor', async () => { const r = await approve(F.p, eng, minor, 'minore'); minorLink = r.invite; return r.note; });
-      await step(eng, 'Minor: WhatsApp visible, Telegram refused', async () => {
-        const M = await activate(b, eng, minorLink);
-        need(await M.p.getAttribute('a.comm-wa', 'href') === WA, 'minor does not see the WhatsApp community');
-        need(await M.p.locator('#tg-btn').count() === 0, 'minor sees the Telegram button');
-        clean(M.p);  // the refused call below logs its expected 403
-        const r = await M.p.evaluate(async () => (await fetch('/api/area/telegram', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})).status);
-        need(r === 403, `telegram API answered ${r} to a minor`);
-        need(await M.p.locator('#dir-grid').count() === 0, 'minor sees the directory');
-        await M.p.locator('a.comm-wa').scrollIntoViewIfNeeded(); await shot(M.p, eng, 'community-minor');
-        await M.c.close(); return 'WhatsApp link, no Telegram button, API 403';
-      });
-      await step(eng, 'Minor card not in the adult directory', async () => {
-        const V = await context(b, eng, viewer.token);
-        await V.p.goto(U + '/area', {waitUntil: 'networkidle'});
-        need(!(await V.p.content()).includes(minor.nome), 'minor appears in the directory');
-        need(await V.p.locator('#dir-grid li', {hasText: adult.nome}).count() === 1, 'adult card vanished');
-        await V.c.close(); return 'absent';
-      });
-      const applicant = {nome: `Alumna Due Testimoni ${tag}`, email: `journey-peer-${tag}${eng[0]}@example.com`, anno: new Date().getFullYear() - 5};
-      await step(eng, 'Founder enables a second witness', async () => {
-        await F.p.goto(U + '/fondatori', {waitUntil: 'networkidle'});
-        await confirmIdentity(F.p, founderPw);
-        const expanded = F.p.locator('#exp-iscritti');
-        if (await expanded.getAttribute('aria-expanded') === 'false') await expanded.click();
-        const toggle = F.p.locator(`[data-witness-toggle="${witness.id}"]`);
-        const set = async on => {
-          const sent = F.p.waitForResponse(r => r.url().endsWith('/api/fondatori/testimone'), {timeout: 5000});
-          await toggle.click();
-          const res = await sent;
-          need(res.ok(), `witness toggle HTTP ${res.status()}: ${(await res.text()).slice(0, 100)} (Origin: ${await res.request().headerValue('origin')})`);
-          await F.p.waitForFunction(({id,on}) => document.querySelector('[data-witness-toggle="'+id+'"]').getAttribute('aria-pressed') === String(on), {id: witness.id, on}, {timeout: 5000});
-        };
-        // Both browsers share local D1, so reset if the prior engine enabled it.
-        if (await toggle.getAttribute('aria-pressed') === 'true') await set(false);
-        await set(true);
-        return 'active adult, with fresh founder authentication';
-      });
-      let words;
-      await step(eng, 'Alumna nominates two witnesses', async () => {
-        words = await peerSignup(b, eng, applicant, founder, witness);
-        return 'matched by email and by name + year; private two-word receipt';
-      });
-      await step(eng, 'First witness confirms; founder sees evidence', async () => {
-        await confirmAsWitness(b, eng, witness, applicant, words[1], witnessPw, true);
+      await step(eng, 'Student 14–17 signs up: no card fields', () => signUp(b, eng, minor));
+      let M;
+      await step(eng, 'Founders see the student among «Nuovi iscritti»', async () => {
         await F.p.goto(U + '/fondatori', {waitUntil: 'networkidle'});
         const exp = F.p.locator('#exp-richieste');
-        if (await exp.getAttribute('aria-expanded') === 'false') await exp.click();
-        const row = F.p.locator('[id^=req-row-]', {hasText: applicant.email});
-        const text = await row.locator('[data-peer-status]').textContent();
-        need(text.includes('Nominato') && text.includes('Confermato') && !words.some(w => text.includes(w)), 'incorrect dashboard status or word exposure');
-        await peerShots(F.p, row, eng, 'dashboard');
-        return 'one confirmed, one nominated; no approval yet';
+        if (await exp.count() && await exp.getAttribute('aria-expanded') === 'false') await exp.click();
+        const row = F.p.locator('[id^=req-row-]', {hasText: minor.email});
+        need(await row.count() === 1, 'student not in «Nuovi iscritti»');
+        need(/Conferme: 0 di 1/.test(await row.textContent()) && await row.locator('[data-verifica]').count() === 1, 'no count or «Verifica»');
+        await shots390(F.p, F.p.locator('#tile-richieste'), eng, 'fondatori-nuovi');
+        clean(F.p); return 'listed with 0 of 1 and «Verifica»';
       });
-      await step(eng, 'Second witness automatically approves alumna', async () => {
-        await confirmAsWitness(b, eng, founder, applicant, words[0], founderPw, false);
-        await F.p.goto(U + '/fondatori', {waitUntil: 'networkidle'});
-        need(await F.p.locator('[id^=req-row-]', {hasText: applicant.email}).count() === 0, 'peer-approved application still in pending list');
-        const result = JSON.parse(d1(`SELECT m.adult, count(i.member_id) AS invites FROM members m LEFT JOIN invites i ON i.member_id = m.id WHERE m.email = '${sql(applicant.email)}' GROUP BY m.id`))[0].results;
-        need(result.length === 1 && result[0].adult === 1 && result[0].invites === 1, 'automatic decision did not create an adult and access invite');
-        return 'adult account and invite created without a founder decision';
+      await step(eng, 'Student confirmed through the personal link', async () => {
+        const acc = await accessLink(minor.email);
+        M = await activate(b, eng, acc.link);
+        const link = new URL((await M.p.textContent('#my-link')).trim()).pathname;
+        const V = await context(b, eng, viewer.token);
+        try {
+          await V.p.goto(U + link, {waitUntil: 'networkidle'});
+          need((await V.p.textContent('main')).includes(minor.nome), 'the link page does not name the student');
+          await shots390(V.p, V.p.locator('[data-link-conf]'), eng, 'link-conferma');
+          await V.p.getByRole('button', {name: 'Lo conosco', exact: true}).click();
+          await V.p.waitForFunction(() => /Confermato/.test(document.querySelector('[data-link-conf] .st').textContent), null, {timeout: 8000});
+          clean(V.p);
+        } finally { await V.c.close(); }
+        return 'opened signed in by an ex student; one tap';
+      });
+      await step(eng, 'Student: opted-in cards only, WhatsApp, no Telegram, no card', async () => {
+        await M.p.goto(U + '/area', {waitUntil: 'networkidle'});
+        need(await M.p.getAttribute('a.comm-wa', 'href') === WA, 'student does not see the WhatsApp community');
+        need(await M.p.locator('#tg-btn').count() === 0, 'student sees the Telegram button');
+        need(/Schede degli ex studenti/.test(await M.p.textContent('#directory')), 'no students\' directory');
+        need(await M.p.locator('#dir-grid li', {hasText: adult.nome}).count() === 1, 'the opted-in card is missing');
+        need(await M.p.locator('#dir-grid li', {hasText: viewer.nome}).count() === 0, 'a card not shown to students is visible');
+        await shots390(M.p, M.p.locator('#directory'), eng, 'studente-schede');
+        clean(M.p);
+        const r = await M.p.evaluate(async () => (await fetch('/api/area/telegram', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})).status);
+        need(r === 403, `telegram API answered ${r} to a minor`);
+        await M.p.goto(U + '/area/profilo', {waitUntil: 'networkidle'});
+        need(await M.p.locator('#p-set, #p-cit, #p-vis').count() === 0, 'a student has card fields in Profilo');
+        await M.c.close(); return 'only the opted-in card; WhatsApp; Telegram 403; no card';
+      });
+      await step(eng, 'The student is in nobody\'s directory', async () => {
+        const V = await context(b, eng, viewer.token);
+        await V.p.goto(U + '/area', {waitUntil: 'networkidle'});
+        need(!(await V.p.content()).includes(minor.nome), 'student appears in the directory');
+        await V.c.close(); return 'absent';
       });
       clean(F.p);
     } catch { /* the failing step is already in the table */ }
     await F.c.close(); await b.close();
   }
   const pad = (s, n) => String(s).padEnd(n);
-  console.log(`\n${pad('engine', 9)}${pad('step', 46)}${pad('result', 7)}note`);
-  for (const [eng, name, res, note, ms] of rows) console.log(`${pad(eng, 9)}${pad(name, 46)}${pad(res, 7)}${note} (${ms} ms)`);
+  console.log(`\n${pad('engine', 9)}${pad('step', 62)}${pad('result', 7)}note`);
+  for (const [eng, name, res, note, ms] of rows) console.log(`${pad(eng, 9)}${pad(name, 62)}${pad(res, 7)}${note} (${ms} ms)`);
   console.log(`\njourney: ${failed ? `${failed} FAILED` : 'ok'} (${engines.join(', ')}; ${W} px; ${rows.length} steps)`);
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(2); });

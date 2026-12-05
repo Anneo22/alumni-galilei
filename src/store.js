@@ -170,7 +170,13 @@ function hydrateMember(row, contacts = [], passkeys = [], tgJoined = false) {
     m.pw = {salt: row.pw_salt, hash: row.pw_hash, iter: row.pw_iter || 100000};
   }
   if (tgJoined) m.tgJoined = true;
-  m.testimone = (row.testimone ?? row.founder) === 1;
+  // Open joining (migration 0011): «nuovo» until confirmed; the clock for the 14-day pause and 60-day deletion.
+  m.verificato = row.verified !== 0;
+  if (row.verified_at) m.verificatoIl = row.verified_at;
+  if (row.verified === 0) m.nuovoDal = row.new_since || row.created_at;
+  if (row.confirm_banned_until) m.sospesoFino = row.confirm_banned_until;
+  if (row.fakes_confirmed) m.falsi = row.fakes_confirmed;
+  m.mostraStudenti = row.students_visible === 1;  // «Mostra la mia scheda anche agli studenti»
   m.trovabileAI = row.ai_search !== 0;  // «Trovabile dagli assistenti AI» (migration 0006; default on)
   if (row.demo === 1) m.demo = true;  // reviewers' sandbox (migration 0009): never invited, never shown to real members
   return m;
@@ -226,13 +232,19 @@ export async function saveMember(env, m, nowMs = Date.now()) {
       ? m.v.maggiorenne
       : m.v?.ruolo === 'ex') ? 1 : 0;
   const founder = m.v?.fondatore === true ? 1 : 0;
-  const visible = adult === 1 && m.visibile === true ? 1 : 0;
+  // Current students have no card (migration 0012): no card fields, contacts or visibility are ever stored for them.
+  const student = m.v?.ruolo === 'studente';
+  const visible = adult === 1 && !student && m.visibile === true ? 1 : 0;
+  const studentsVisible = visible === 1 && m.mostraStudenti === true ? 1 : 0;
+  const verified = m.verificato === false ? 0 : 1;
+  const newSince = verified ? null : (m.nuovoDal || nowSec(nowMs));
   const ts = nowSec(nowMs);
   const dal = m.dal || new Date(nowMs).toISOString();
 
   const aiutoTagsJson = Array.isArray(m.v?.aiutoTags) && m.v.aiutoTags.length ? JSON.stringify(m.v.aiutoTags) : null;
   const aiutoModo = helpModeKey(m.v?.aiutoModo) || null;
-  const interests = adult === 1 && m.v?.interessi?.length ? JSON.stringify(m.v.interessi) : null;
+  const interests = adult === 1 && !student && m.v?.interessi?.length ? JSON.stringify(m.v.interessi) : null;
+  const card = k => student ? null : (m.v?.[k] || null);
 
   const stmts = [
     env.DB.prepare(
@@ -240,8 +252,9 @@ export async function saveMember(env, m, nowMs = Date.now()) {
         id, email_hmac, email, ruolo, nome, anno, sezione, aggiornamenti,
         settore, citta, universita, aiuto, aiuto_tags, aiuto_modo, interessi,
         adult, founder, visible, dal,
-        pw_hash, pw_salt, pw_iter, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        pw_hash, pw_salt, pw_iter, created_at, updated_at,
+        students_visible, verified, verified_at, new_since
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         email_hmac = excluded.email_hmac,
         email = excluded.email,
@@ -264,20 +277,22 @@ export async function saveMember(env, m, nowMs = Date.now()) {
         pw_hash = excluded.pw_hash,
         pw_salt = excluded.pw_salt,
         pw_iter = excluded.pw_iter,
-        updated_at = excluded.updated_at`
+        updated_at = excluded.updated_at,
+        students_visible = excluded.students_visible`
     ).bind(
       m.id, h, email, m.v.ruolo, m.v.nome, Number(m.v.anno), m.v.sezione,
       m.v.aggiornamenti === true ? 1 : 0,
-      m.v.settore || null, m.v.citta || null, m.v.universita || null, m.v.aiuto || null,
-      aiutoTagsJson, aiutoModo, interests,
+      card('settore'), card('citta'), card('universita'), card('aiuto'),
+      student ? null : aiutoTagsJson, student ? null : aiutoModo, interests,
       adult, founder, visible, dal,
       m.pw?.hash || null, m.pw?.salt || null, m.pw?.iter || (m.pw ? 100000 : null),
-      ts, ts
+      ts, ts,
+      studentsVisible, verified, verified ? ts : null, newSince
     ),
     env.DB.prepare('DELETE FROM contacts WHERE member_id = ?').bind(m.id),
   ];
 
-  const contacts = Array.isArray(m.v?.contatti) ? m.v.contatti : [];
+  const contacts = !student && Array.isArray(m.v?.contatti) ? m.v.contatti : [];
   for (let i = 0; i < contacts.length; i++) {
     const c = contacts[i];
     if (!c || !c.t || !c.v) continue;
@@ -344,19 +359,24 @@ export async function countDemoMembers(env) {
   return Number(await env.DB.prepare('SELECT COUNT(*) AS n FROM members WHERE demo = 1').first('n') || 0);
 }
 
+// Who may appear as a card: verified adult ex students who chose to show it. Current students never have a card.
+export const CARD_SQL = "adult = 1 AND visible = 1 AND verified = 1 AND ruolo = 'ex'";
+
 // Directory cards built directly from SQL (no KV metadata, no 980-byte cap).
 // Same world as the viewer: a demo account sees only demo cards, a real member only real ones (none if meId is unknown).
-export async function listVisibleCards(env, meId) {
+// A student viewer (forStudents) sees only the adults who also ticked «Mostra la mia scheda anche agli studenti».
+export async function listVisibleCards(env, meId, {forStudents = false} = {}) {
   const sameWorld = 'demo = (SELECT demo FROM members WHERE id = ?)';
+  const who = CARD_SQL.replace(/(\w+) =/g, 'm.$1 =') + (forStudents ? ' AND m.students_visible = 1' : '');
   const [mRes, cRes] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT id, ruolo, nome, anno, sezione, citta, settore, universita, aiuto, aiuto_tags, aiuto_modo, interessi FROM members WHERE adult = 1 AND visible = 1 AND ${sameWorld}`
+      `SELECT m.id, m.ruolo, m.nome, m.anno, m.sezione, m.citta, m.settore, m.universita, m.aiuto, m.aiuto_tags, m.aiuto_modo, m.interessi FROM members m WHERE ${who} AND m.${sameWorld}`
     ).bind(meId || ''),
     env.DB.prepare(
       `SELECT c.member_id, c.type, c.label, c.value
        FROM contacts c
        INNER JOIN members m ON m.id = c.member_id
-       WHERE m.adult = 1 AND m.visible = 1 AND c.visible = 1 AND m.${sameWorld}
+       WHERE ${who} AND c.visible = 1 AND m.${sameWorld}
        ORDER BY c.member_id, c.position ASC`
     ).bind(meId || ''),
   ]);
@@ -834,11 +854,11 @@ export async function setAiSearch(env, memberId, on) {
 export const REPORT_REASONS = Object.freeze({falso: 'Non è del Galilei / profilo falso', comportamento: 'Comportamento scorretto'});
 export const REPORT_NOTE_MAX = 300, REPORTS_PER_DAY = 5, REPORT_KEEP = 365 * DAY;
 
-// The member a reporter may report: someone else with a visible adult card in the reporter's own world (demo or real).
-export async function getReportTarget(env, targetId, reporterId) {
+// The member a reporter may report: someone else whose card the reporter can see, in the reporter's own world (demo or real).
+export async function getReportTarget(env, targetId, reporterId, {forStudents = false} = {}) {
   if (!targetId || targetId === reporterId) return null;
   return await env.DB.prepare(
-    'SELECT id, nome FROM members WHERE id = ? AND adult = 1 AND visible = 1 AND demo = (SELECT demo FROM members WHERE id = ?)'
+    `SELECT id, nome FROM members WHERE id = ? AND ${CARD_SQL}${forStudents ? ' AND students_visible = 1' : ''} AND demo = (SELECT demo FROM members WHERE id = ?)`
   ).bind(targetId, reporterId).first() || null;
 }
 
@@ -892,6 +912,7 @@ export async function purgeExpired(env, nowMs = Date.now()) {
     env.DB.prepare('DELETE FROM throttles WHERE expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM mail_tokens WHERE expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM reports WHERE expires IS NOT NULL AND expires <= ?').bind(now),
+    env.DB.prepare('DELETE FROM confirmations WHERE expires IS NOT NULL AND expires <= ?').bind(now),
     env.DB.prepare('DELETE FROM mail_counts WHERE day < ?').bind(mailMonthStart),
     env.DB.prepare('DELETE FROM telegram WHERE joined_at IS NULL AND issued_at IS NOT NULL AND issued_at <= ?').bind(tgCutoff),
     env.DB.prepare(
