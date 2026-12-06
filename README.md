@@ -7,68 +7,84 @@
   </a>
 </p>
 
-<p align="center"><strong>The network of former and current students of the Liceo Scientifico G. Galilei in Potenza, Italy.</strong><br>
-Live at <a href="https://alumnigalileipz.org">alumnigalileipz.org</a></p>
+<p align="center"><strong>An open-source, zero-cost base for alumni networks and member-verified communities.</strong><br>
+Built for <a href="https://alumnigalileipz.org">Alumni Galilei · Potenza</a> (Liceo Scientifico G. Galilei, Italy) — designed to be forked and adapted for any school, university chapter, or independent community.</p>
 
-## What it does
+## Why use this as a starting point
 
-- **Sign-up confirmed by people.** Alumni, and students from 14, join from the homepage and are members at once, «nuovo»; cards and groups open when a verified member who knows them confirms (one confirmation under 100 verified members, two after). Unconfirmed accounts pause at day 14 and are deleted at day 60.
-- **A reserved area.** Members sign in with a passkey, a password or Google. Verified adults browse the cards of those who chose to be visible and write directly to whoever shows a contact.
-- **Help tags.** Each adult can say what they can help with, from «Test di Medicina» to «Trovare casa da fuorisede», and others find them by tag.
-- **Groups by age.** A WhatsApp community for every member from 14; a Telegram group with personal one-use invites for verified adults only.
-- **A dashboard for the founders.** New members, members, mail from info@, Telegram and WhatsApp on one page that works on a phone.
-- **Privacy by default.** No cookies or trackers on the public pages, personal data in the EU, minors never in the directory.
+Most alumni networks and small communities end up stuck between expensive SaaS directories, unmoderated spreadsheets, or closed social-media groups where nobody can find who does what.
+
+This repository is a complete, production-tested template for a **self-hosted, privacy-first community platform** that runs on Cloudflare's free tier with **zero runtime dependencies**:
+
+- **No framework, no bundler, no monthly bill.** One Cloudflare Worker (`src/worker.js`), one EU-hosted D1 SQLite database, and plain HTML, CSS, and JavaScript.
+- **Peer-verified membership (no central ID checks).** New sign-ups start as unverified (`nuovo`) and unlock the directory and groups once verified members who know them confirm they belong — via in-app requests, personal confirmation links, or member invites. Includes monthly vouch caps, chain revocation if a fake account is removed, and automatic 14-day pause / 60-day deletion for unconfirmed accounts.
+- **Built-in OAuth 2.1 MCP server (`/mcp`) for AI assistants.** Verified adult members can connect **Claude, Gemini, ChatGPT, Codex, Google Antigravity, Visual Studio Code, or any MCP-compatible client** to search the directory semantically (via Cloudflare Workers AI embeddings) and update their own profile in natural language. Contact details and minors' data are never sent to AI models, and every grant can be revoked instantly.
+- **Modern authentication without vendor lock-in.** Passkeys (WebAuthn), Google Sign-In, or password, with session management and fresh re-authentication for sensitive actions.
+- **Member directory with structured help tags & interests.** Filter by year, section, city, free text, or clickable skill/interest chips. Members choose exactly which optional contact channels to display (email, LinkedIn, Telegram, phone, or custom links).
+- **Privacy and minor safeguarding by default.** Zero cookies or trackers on public pages, EU data residency, age-gated spaces (e.g. WhatsApp community from 14+, Telegram group with one-use 24h invites for 18+), minors never listed in the directory, and built-in spam/abuse reporting on every card.
+- **Phone-first founders' dashboard (`/fondatori`).** Review new sign-ups, members, reports, Telegram/WhatsApp invites, and outgoing transactional mail (`info@` via Resend EU) from a single mobile-friendly page.
+- **Machine-readable public pages.** Ships with `/llms.txt` and a `.md` twin for every public page so search engines and AI agents can read the community's rules and guide directly.
 
 <p align="center"><img src="docs/area.png" alt="The reserved area on a phone: a greeting, and a drawing of the network with an empty seat marked «tu»" width="300"></p>
 
-## How it is built
+## Adapting it for your own community
 
-The website of Alumni Galilei · Potenza, the network of former and current students of the Liceo Scientifico G. Galilei in Potenza, Italy: sign-up checked by the founders, a reserved area with passkey, password or Google sign-in, and a dashboard for the founders. One Cloudflare Worker (`alumni-galilei`) serves the pages and handles the forms. Plain HTML, CSS and JavaScript: no framework, no runtime dependencies. The pages and their copy are in Italian.
+The live copy in this repository is in Italian for Liceo Galilei di Potenza, but the architecture is completely generic. To spin up your own alumni network, association, or member-verified directory:
 
-Code licensed under [Apache 2.0](LICENSE). The name «Alumni Galilei», the logo and the association's texts are not covered by the licence. The fonts keep their own licence (SIL Open Font License, see `public/fonts/LICENZE.txt`).
+1. **Fork and rename:** update `wrangler.toml` with your Cloudflare Worker name, domain, and D1 database ID.
+2. **Swap brand & copy:** replace the logo in `logo/` (`python3 assets.py`), edit `public/index.html` and `privacy-e-regole.md` (then run `python3 legal/build.py` to regenerate all legal/guide HTML and `.md` twins).
+3. **Apply D1 migrations & set secrets:** run `npx wrangler d1 migrations apply DB --remote` and set `SIGN_KEY`, `EMAIL_HMAC_KEY`, plus optional `RESEND_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, and `WHATSAPP_URL`.
+4. **Deploy:** `npx wrangler deploy` (or push to `main` via GitHub Actions).
 
-| Folder | What it holds |
+## Architecture & repository layout
+
+Code is licensed under [Apache 2.0](LICENSE). The name «Alumni Galilei», the logo, and the association's own texts are excluded from the licence. Fonts keep their own licence (SIL Open Font License, see `public/fonts/LICENZE.txt`).
+
+| Path | Responsibility |
 |---|---|
-| `public/` | The static site: `index.html` (header, network of people, diploma, «Chi siamo» with the constellation, questions, sign-up form), the Privacy, Cookie, Regolamento, Segnalazioni, Assistenti and Contatti pages, `llms.txt` (what the site is, for AI assistants visiting it; the footer's «Per il tuo agente») and a Markdown twin of every public page (`index.md`, `regole.md`, …, served as `text/markdown`), the 404 page, logo, fonts, `robots.txt`, `sitemap.xml`, `_headers` (security headers), `og.png` (social preview). The footer is the same here, on the legal pages and in the reserved area, with the founders' names in one small line linking to Contatti. |
-| `src/worker.js` | Entry point and public forms. A sign-up creates an unverified («nuovo») member at once, sends the welcome from info@ (access link and personal confirmation link) and a notice to the inbox; the old Approva / Rifiuta links answer 410, and the cron turns requests left from before into «nuovo» members. Collabora, reports and 18+ requests become emails to the inbox. Site emails go **only** to the association inbox (a verified Email Routing destination, so no sending cost), never to the people who write; each waits in a D1 outbox until it leaves and the cron retries every 15 minutes. Also the Telegram webhook (`/api/telegram/webhook`). |
-| `src/area.js` | The reserved area (on: `AREA = "1"`) and the page shell with header and footer. Signing up creates the member and a one-use invite link (30 days); from it the person sets up a passkey or a password, then signs in at `/accedi` (also with Google when `GOOGLE_CLIENT_ID` is set, matched on the sign-up email). Access depends on verified age, not on school role. Inside `/area`: for a «nuovo» member, the banner, «Mi conosci?» and the personal link (`/conferma/<token>`); once verified, «Da confermare», the directory of adult ex students who chose to be visible (students see only the cards shown to students; filters: graduation year, section, city, text), direct contact only through details people chose to show, the community and Collabora. `/area/profilo` edits one's card, help tags and contact details (email, E.164 phone, Telegram, LinkedIn); `/area/impostazioni` covers password, sessions, the 18+ request, sign out and leaving the network. |
-| `src/conferme.js` | Open joining: who may confirm whom (verified members only; students only students; 1 confirmation under 100 verified, then 2 from members verified for 30 days; 10 a month; no loops), «Mi conosci?» requests (5 open), the personal link, the founders' «Verifica» and «Profilo falso: rimuovi» chain, the 14/60-day pause and purge. Demo accounts stay in their own world. |
-| `src/fondatori.js` | The founders' dashboard at `/fondatori`: a «Da fare» strip, then tiles for requests, members, Telegram, WhatsApp, the secrets index, links, outgoing mail and a how-to. Tiles open in place and can be reordered by their handle (mouse, finger or arrow keys) or with «Sposta su» / «Sposta giù»; the order is kept on the device. Actions that change access ask for a fresh identity check. |
-| `src/mail-out.js` | Mail sent from info@alumnigalileipz.org through Resend (EU region), only from the dashboard: at most 100 a day and 3,000 a month (UTC), counted atomically in D1. Bodies, subjects and recipients are never logged. |
-| `src/store.js` | Storage. Every personal and security record is in D1 (EU jurisdiction); KV holds only a non-personal daily write counter. |
-| `migrations/` | D1 schema, applied in order: `npx wrangler d1 migrations apply DB --remote` (or `--local`). |
-| `legal/build.py` | Builds the legal pages, the AI-assistant guide and Contatti, each with its `.md` twin, from [`privacy-e-regole.md`](privacy-e-regole.md): the texts are changed there, then `python3 legal/build.py`. It refuses to run while a `[gap]` is left. |
-| `logo/` | Logo master: `python3 assets.py` inside `logo/` regenerates `mark.svg`, `favicon.svg`, `logo.svg`, `logo-reverse.svg`, copied unchanged into `public/`. |
-| `docs/` | The screenshot at the top of this page. |
-| `tools/` | `render-images.cjs` regenerates `public/og.png` and `public/apple-touch-icon.png` from the logo; `migrate-kv-to-d1.mjs` moved the old KV records to D1. |
-| `test/worker.test.mjs` | `node test/worker.test.mjs`: validation, age and role checks, contact details, sessions and re-authentication, email texts and MIME, rate limits and quotas, the mail caps, the dashboard and the shared footer. |
-| `checks/` | Browser checks (see `checks/README.md`) against `wrangler dev` or the live site; `mobile.cjs` must pass in Chromium and WebKit before every publish; `journey.cjs` follows one sign-up end to end on local `wrangler dev` (homepage, «nuovo» home, «Mi conosci?», confirmation, profile, groups, directory, a student confirmed by personal link). `sh checks/logo-drift.sh` checks that the logo in `public/` matches the master. |
+| `public/` | Static site (`index.html`, `404.html`, legal and AI-guide pages, `llms.txt`, `.md` twins, logo SVGs, fonts, `phone-frame.css`/`js`, `_headers`, `robots.txt`, `sitemap.xml`). |
+| `src/worker.js` | Worker entry point, public form receivers, rate-limited outbox (D1 + cron retry every 15 min), and Telegram webhook (`/api/telegram/webhook`). |
+| `src/area.js` | Reserved area (`/area`, `/area/profilo`, `/area/impostazioni`, `/accedi`), passkey/Google/password auth, directory filtering, spam/abuse reporting dialog, and shared page shell. |
+| `src/conferme.js` | Peer-verification rules: who may confirm whom, invite-as-first-confirmation, monthly limits, chain revocation on fake accounts, and 14/60-day pause/purge. |
+| `src/oauth.js` | OAuth 2.1 authorization server (PKCE S256, CIMD + Dynamic Client Registration, strict redirect allowlist for Claude, Gemini, ChatGPT, Antigravity, VS Code, and loopback clients). |
+| `src/mcp.js` & `src/mcp-ui.js` | Streamable HTTP MCP server (`/mcp`) exposing `cerca_persone`, `leggi_profilo`, `modifica_profilo`, `leggi_regolamento`, and `spiega_iscrizione`, plus rich in-chat member cards. |
+| `src/search.js` | Hybrid directory search combining lexical matching and Cloudflare Workers AI embeddings (`bge-m3`) stored in D1. |
+| `src/agente.js` | «Per il tuo agente» card inside `/area#agente` with prompt copy, MCP URL copy, and setup links. |
+| `src/fondatori.js` | Founders' dashboard (`/fondatori`) with reorderable tiles, member/report management, and re-authentication gates. |
+| `src/mail-out.js` | Outgoing transactional mail from `info@` via Resend (EU), capped atomically in D1. |
+| `src/store.js` | D1 data access layer (EU jurisdiction) and non-personal daily write-budget counter in KV. |
+| `migrations/` | Ordered D1 SQL migrations (`npx wrangler d1 migrations apply DB --remote` or `--local`). |
+| `legal/build.py` | Generates HTML + `.md` legal and guide pages from [`privacy-e-regole.md`](privacy-e-regole.md). |
+| `test/` | Automated Node test suites: `node test/worker.test.mjs` (125+ checks) and `node test/mcp.test.mjs` (55+ OAuth/MCP checks). |
+| `checks/` | Playwright browser suites (`mobile.cjs` in Chromium & WebKit 320–768 px, `tap.cjs`, `journey.cjs`, `security.cjs`, `logo-drift.sh`). |
 
-## Publishing
+## Running locally
 
-Publishing is automatic: every push to `main` that touches `sito/` starts a GitHub Actions workflow, which runs the tests and the phone check and, if they pass, publishes. If a check fails, the live site stays as it was and the Actions tab shows why. By hand, from this folder: `node test/worker.test.mjs`, then `npx wrangler deploy` (needs a Cloudflare account with access to the domain). New D1 migrations are applied by hand before publishing.
+Put throwaway values in `.dev.vars` (never committed): `SIGN_KEY`, `EMAIL_HMAC_KEY`, `TELEGRAM_BOT_TOKEN=dev-fake`, `RESEND_API_KEY=dev-fake`. Then:
 
-Secrets live in Cloudflare (`npx wrangler secret put NAME`), never in the repository: `SIGN_KEY` (signs the founders' access links and derives the personal confirmation links), `EMAIL_HMAC_KEY` (hashes member emails for lookups), `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET`, `RESEND_API_KEY`, and `WHATSAPP_URL` (the private invite link; it can also be set from the dashboard). Site emails leave from ciao@alumnigalileipz.org towards the one verified inbox in Email Routing (`destination_address` in `wrangler.toml`).
+```bash
+npx wrangler d1 migrations apply DB --local -y
+npx wrangler dev --port 8787 --var DEV:1 --var AREA:1
+curl -X POST localhost:8787/api/dev/seed    # five sample members
+```
 
-## Testing on the live site
+Set `DEV_ORIGIN=http://localhost:8787` to test passkeys locally. Local test emails are written to `.wrangler/tmp/email/`.
 
-A sign-up or report with the email `prova@alumnigalileipz.org` arrives with the subject «[PROVA, ignorare]».
+## Testing & publishing
 
-## Running it locally
+```bash
+node test/worker.test.mjs
+node test/mcp.test.mjs
+sh checks/logo-drift.sh
+```
 
-Put throwaway values in `.dev.vars` (never committed): `SIGN_KEY`, `EMAIL_HMAC_KEY`, `TELEGRAM_BOT_TOKEN=dev-fake`, `RESEND_API_KEY=dev-fake` (fake values never call Telegram or Resend). Then:
+Every push to `main` touching `sito/` runs a GitHub Actions workflow: Worker tests, MCP tests, logo-drift check, and Playwright Chromium + WebKit mobile checks (`mobile.cjs`) must all pass before `wrangler deploy` runs. Apply any new D1 migrations manually before deploying.
 
-    npx wrangler d1 migrations apply DB --local -y
-    npx wrangler dev --port 8787 --var DEV:1 --var AREA:1
-    curl -X POST localhost:8787/api/dev/seed    # five sample members
+## Abuse protection & free-tier quotas
 
-`DEV_ORIGIN=http://localhost:8787` lets passkeys work locally, since the server otherwise believes it is on alumnigalileipz.org. Emails sent locally land in `.wrangler/tmp/email/`.
-
-## Abuse protection and quotas
-
-Static pages are served straight from Cloudflare's assets without running the Worker (except `/tag-aiuto.js`, the help-tag picker the homepage shares with the profile). Every public form and every sign-in or activation attempt (`/api/iscrizione`, `/api/segnalazione`, `/api/collabora`, `/attiva`, `/api/chiave/*`) is limited to 5 requests a minute per IP address (`LIMITER`); members' and founders' actions (`/api/area/*`, `/accedi`, `/esci`, `/api/esito`, `/api/accesso`, `/api/fondatori/*`) have a separate limit of 30 a minute (`AREA_LIMITER`); past the limit the server answers `429`. To keep the free KV quota of 1,000 writes a day, non-essential anonymous writes (new sign-ups, reports, access-recovery requests) update one daily counter (`quota:YYYY-MM-DD`) only when accepted, and stop with `503` beyond 600 writes, leaving the rest to members.
+Static assets bypass the Worker. Public forms and sign-in/activation endpoints are rate-limited to 5 requests/min per IP (`LIMITER`); authenticated endpoints have a separate 30 requests/min limit (`AREA_LIMITER`). Non-essential anonymous writes share a daily counter capped at 600 writes/day (`503` above cap) to preserve free-tier quota for verified members. A sign-up or report using `prova@alumnigalileipz.org` is tagged `[PROVA, ignorare]` for live smoke testing.
 
 ## Contributors
 
-- Emanuele Russo
+- Emanuele Russo ([@Anneo22](https://github.com/Anneo22))
 - Vito Moliterni ([@vitomoliterni](https://github.com/vitomoliterni))
