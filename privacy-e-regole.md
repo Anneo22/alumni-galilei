@@ -172,7 +172,7 @@ Il pulsante «Apri in Claude» avvia una chat con un prompt precompilato: Claude
 
 ### ChatGPT: configurazione manuale {#chatgpt}
 
-L’app Alumni Galilei non è ancora disponibile nel catalogo di ChatGPT. È possibile collegare lo stesso servizio manualmente, ma solo se in ChatGPT sul web compare l’opzione per aggiungere un server MCP personalizzato. Il collegamento è riuscito in una prova su un account Free, ma non è garantito per tutti gli account Free, Go o Plus. OpenAI documenta l’accesso completo per Business ed Enterprise/Edu, secondo i permessi dell’area di lavoro, e l’accesso in sola lettura per Pro. Se l’opzione non compare, usa Claude o prova uno dei client qui sotto.
+L’app Alumni Galilei non è ancora disponibile nel catalogo di ChatGPT. È possibile collegare lo stesso servizio manualmente, ma solo se in ChatGPT sul web compare l’opzione per aggiungere un server MCP personalizzato. Il collegamento è riuscito in una prova su un account Free, ma non è garantito per tutti gli account Free, Go o Plus. OpenAI documenta il supporto completo per Business ed Enterprise/Edu, secondo i permessi dell’area di lavoro. Se l’opzione non compare, usa Claude o prova uno dei client qui sotto.
 
 1. Su chatgpt.com apri Plugins, seleziona «+» e scegli «Add custom MCP server».
 2. Inserisci un nome (ad esempio Alumni Galilei) e, nel campo «Connection», incolla `https://alumnigalileipz.org/mcp`.
