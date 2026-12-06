@@ -777,11 +777,9 @@ ${TIP_CSS}
 .net .seat .bust{stroke-dasharray:3 3}.net .seat .head{fill-opacity:.25;stroke:currentColor;stroke-width:1;stroke-dasharray:2 2;vector-effect:non-scaling-stroke}
 .net .seat.taken .bust{stroke-dasharray:none}.net .seat.taken .head{fill-opacity:1;stroke:none}
 .net .you{fill:var(--i);font:italic 450 15px Source,Georgia,serif;letter-spacing:.01em}.net .stray circle{fill:none;stroke:var(--i);stroke-opacity:.3;stroke-width:1;vector-effect:non-scaling-stroke}
-@media(prefers-reduced-motion:no-preference){
-.fig.medal-wait .medal .rim{stroke-dasharray:1.1 2;stroke-dashoffset:1.1}.fig.medal-wait .medal .dots,.fig.medal-wait .medal .sitter{opacity:0}
-.fig.medal-in .medal .rim{stroke-dasharray:1.1 2;animation:etch .65s cubic-bezier(.19,1,.22,1) both}.fig.medal-in .medal .dots,.fig.medal-in .medal .sitter{animation:sit .65s cubic-bezier(.19,1,.22,1) both}
-@keyframes etch{0%{stroke-dashoffset:1.1}65%,100%{stroke-dashoffset:0}}@keyframes sit{0%,40%{opacity:0}100%{opacity:1}}}
-@supports (animation-timeline:view()){@media(prefers-reduced-motion:no-preference){.fig{view-timeline:--card block}}}
+@supports (animation-timeline:view()){@media(prefers-reduced-motion:no-preference){
+.fig{view-timeline:--card block}.fig .medal .rim{stroke-dasharray:1.1 2;animation:etch linear both;animation-timeline:--card;animation-range:entry 0% entry 100%}.fig .medal .dots,.fig .medal .sitter{animation:sit linear both;animation-timeline:--card;animation-range:entry 0% entry 100%}
+@keyframes etch{0%{stroke-dashoffset:1.1}65%,100%{stroke-dashoffset:0}}@keyframes sit{0%,40%{opacity:0}100%{opacity:1}}}}
 /* Stars beside the pictures: a few sparks in the network drawings and on every third member medal, drifting and fading with the scroll; none with reduced motion. */
 .stars,.medal .spark{pointer-events:none}.stars .spark,.medal .spark{fill:none;stroke:var(--g);stroke-width:1;stroke-linejoin:round;vector-effect:non-scaling-stroke;opacity:.7}.stars{--sw:color-mix(in srgb,var(--g) 55%,var(--c))}:root[data-theme=dark] .stars{--sw:#F3EBD6}@media(prefers-color-scheme:dark){:root:not([data-theme]) .stars{--sw:#F3EBD6}}.stars .w{stroke:var(--sw)}.stars circle{fill:var(--g);opacity:.7}
 .medal .spark{display:none;stroke-width:.9}.grid>.fig:nth-child(3n+2) .medal .spark{display:inline}
@@ -1380,10 +1378,6 @@ if(grid){
     const b=[...grid.querySelectorAll(kind==='tag'?'button[data-tag]':'button[data-int]')].find(x=>keyOf(x)[1]===key);
     if(!b)return;pick={kind,key,label:b.textContent};apply();document.getElementById('directory').scrollIntoView({block:'start'})};
   fromHash();addEventListener('hashchange',fromHash);
-  if('IntersectionObserver' in window&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-    const io=new IntersectionObserver(es=>{for(const e of es){if(e.isIntersecting){e.target.classList.remove('medal-wait');e.target.classList.add('medal-in');io.unobserve(e.target)}}},{threshold:.01});
-    for(const li of grid.querySelectorAll('.fig')){const r=li.getBoundingClientRect();if(r.top<innerHeight&&r.bottom>0)li.classList.add('medal-in');else{li.classList.add('medal-wait');io.observe(li)}}
-  }
 }
 const colF=document.getElementById('col');if(colF)colF.onsubmit=async e=>{e.preventDefault();const st=document.getElementById('st-col');try{await post('/api/area/collabora',{board:document.getElementById('c-board').checked,come:document.getElementById('c-come').value});e.target.querySelectorAll('input,textarea,button').forEach(x=>x.disabled=true);st.textContent='Candidatura inviata. I responsabili della rete ti ricontatteranno.'}catch(x){st.textContent='Invio non riuscito. Riprova tra un minuto.'}};`;
   const tgScript = `

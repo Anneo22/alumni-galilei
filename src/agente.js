@@ -36,7 +36,6 @@ export function agentCard({extra = ''} = {}) {
     `</div><p class="agent-hint">Con un prompt precompilato Claude può mostrare un avviso di cautela: è il comportamento previsto.</p>` +
     `<p class="agent-st" id="agent-st" role="status" aria-live="polite"></p>` +
     `<p class="agent-conn"><span>Indirizzo MCP</span><code id="agent-mcp">${MCP_URL}</code></p>` +
-    `<p class="agent-note">Il collegamento è riservato agli iscritti verificati dai 18 anni (ex studenti e studenti maggiorenni). Regolamento e modalità di iscrizione restano consultabili sul sito.</p>` +
     `<p class="agent-note agent-safe">${AGENT_DATA}</p>` +
     `<p class="agent-links"><a href="/assistenti#gemini">Gemini sul web</a><a href="/assistenti#altri-client">Codex, Google Antigravity, Gemini CLI e Visual Studio Code</a><a href="/assistenti#chatgpt">ChatGPT: configurazione manuale</a></p>` +
     `<p class="agent-hint">L’app Alumni non è ancora nel catalogo ChatGPT. La configurazione manuale richiede un account che consenta di aggiungere un server MCP personalizzato.</p>` +

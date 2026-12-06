@@ -2733,7 +2733,7 @@ await t(() => {
     assert.ok(guide.includes(`id="${id}"`));
   }
   // r23: every /mcp request needs sign-in, so the card no longer promises anonymous use; Claude's prefill caution is explained.
-  assert.match(card, /riservato agli iscritti verificati dai 18 anni \(ex studenti e studenti maggiorenni\)\. Regolamento e modalità di iscrizione restano consultabili sul sito/);
+  assert.doesNotMatch(card, /riservato agli iscritti verificati dai 18 anni/);
   assert.doesNotMatch(card, /senza account/);
   assert.match(card, /<\/div><p class="agent-hint">Con un prompt precompilato Claude può mostrare un avviso di cautela: è il comportamento previsto\.<\/p>/);
   assert.match(card, /class="agent-st"[^>]*role="status"/);
