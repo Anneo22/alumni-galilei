@@ -27,7 +27,7 @@ Secondo la documentazione Anthropic verificata il 4 dicembre 2026, i connettori 
 3. Inserisci `https://alumnigalileipz.org/mcp` e seleziona «Add». Claude rileva automaticamente la necessità di autenticazione: mantieni invariate le opzioni predefinite.
 4. Seleziona «Connect»: si apre il sito di Alumni Galilei; effettua l'accesso e conferma con «Consenti». Il collegamento viene elencato in Impostazioni › Assistenti collegati.
 
-Il pulsante «Apri in Claude» avvia una chat con un prompt precompilato: Claude può mostrare un avviso di cautela, comportamento previsto per i prompt preimpostati. Una volta configurato, il connettore è utilizzabile anche nell'app mobile di Claude. Da Claude Code è disponibile il comando `claude mcp add --transport http alumni-galilei https://alumnigalileipz.org/mcp`.
+Il pulsante «Apri in Claude» avvia una chat con un prompt precompilato: Claude può mostrare un avviso di cautela. Una volta configurato, il connettore è utilizzabile anche nell'app mobile di Claude. Da Claude Code è disponibile il comando `claude mcp add --transport http alumni-galilei https://alumnigalileipz.org/mcp`.
 
 ## ChatGPT: configurazione manuale
 

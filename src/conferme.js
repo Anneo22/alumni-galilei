@@ -16,7 +16,7 @@
 import * as store from './store.js';
 
 const DAY = 86400;
-export const LAUNCH_END = '2027-02-05';  // default; env.LAUNCH_END overrides it
+export const LAUNCH_END = '2027-02-28';  // default; env.LAUNCH_END overrides it
 export const SENIORITY = 30 * DAY;
 export const MONTH_CAP = 10;
 export const OPEN_REQUESTS = 5;

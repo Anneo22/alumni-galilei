@@ -1400,7 +1400,7 @@ await t(async () => {
   assert.match(areaHtml, /id="st-tg-copy"/);
   assert.match(areaHtml, /class="b comm-wa"[^>]*><svg class="brand-ico ico-wa"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>Chiedi di entrare su WhatsApp<\/span><\/a>/);
   assert.match(areaHtml, /<p>La community WhatsApp è aperta dai 14 anni; il gruppo Telegram è riservato ai maggiorenni \(dai 18 anni\)\. Su WhatsApp la richiesta di accesso va inviata con lo stesso nome usato in fase di iscrizione ed è approvata da un amministratore\. Per Telegram puoi generare qui il tuo invito personale\. Non è necessario mostrare recapiti sulla scheda\.<\/p>/);
-  assert.match(areaHtml, /Puoi candidarti oppure indicare in quale ambito desideri collaborare\./);
+  assert.match(areaHtml, /Puoi candidarti oppure dirci come vorresti darci una mano\./);
   assert.match(areaHtml, /Mi candido per il gruppo di coordinamento della rete/);
   assert.ok(areaHtml.indexOf('id="c-come"') < areaHtml.indexOf('id="c-board"'), 'Collabora textarea must come before checkbox');
   assert.match(areaHtml, /Anno di diploma/);
@@ -2721,21 +2721,20 @@ await t(() => {
   assert.equal(new URL(AG.CLAUDE_HREF).origin + new URL(AG.CLAUDE_HREF).pathname, 'https://claude.ai/new');
   assert.equal(new URL(AG.CLAUDE_HREF).searchParams.get('q'), AG.AGENT_PROMPT);
   const card = AG.agentCard();
-  for (const label of ['Apri in Claude', 'Configura il tuo agente', 'Copia il prompt', 'Copia l’indirizzo MCP', 'Guida passo passo']) assert.ok(card.includes(`<span>${label}</span>`), label);
-  assert.match(card, /Codex, Google Antigravity, Gemini CLI e Visual Studio Code/);
+  for (const label of ['Apri in Claude', 'Configura il tuo agente preferito', 'Copia il prompt', 'Copia l’indirizzo MCP', 'Guida passo passo']) assert.ok(card.includes(`<span>${label}</span>`), label);
+  assert.match(card, /class="agent-marks"/);
   assert.match(card, /data-agent-copy="prompt"/); assert.match(card, /data-agent-copy="mcp"/);
   assert.match(card, /<code id="agent-mcp">https:\/\/alumnigalileipz\.org\/mcp<\/code>/);
   assert.match(card, /<a href="\/assistenti">/);
   assert.doesNotMatch(card, /Apri in (?:ChatGPT|Gemini|Codex)/);
+  assert.match(card, /L’app Alumni su ChatGPT è in fase di approvazione\./);
   const guide = readFileSync(new URL('../public/assistenti.html', import.meta.url), 'utf8');
-  for (const id of ['chatgpt', 'gemini', 'altri-client']) {
-    assert.ok(card.includes(`href="/assistenti#${id}"`));
-    assert.ok(guide.includes(`id="${id}"`));
-  }
+  for (const id of ['chatgpt', 'gemini', 'altri-client']) assert.ok(guide.includes(`id="${id}"`));
   // r23: every /mcp request needs sign-in, so the card no longer promises anonymous use; Claude's prefill caution is explained.
   assert.doesNotMatch(card, /riservato agli iscritti verificati dai 18 anni/);
   assert.doesNotMatch(card, /senza account/);
-  assert.match(card, /<\/div><p class="agent-hint">Con un prompt precompilato Claude può mostrare un avviso di cautela: è il comportamento previsto\.<\/p>/);
+  assert.match(card, /<\/div><p class="agent-hint">Con un prompt precompilato Claude può mostrare un avviso di cautela\.<\/p>/);
+  assert.doesNotMatch(card, /è il comportamento previsto/);
   assert.match(card, /class="agent-st"[^>]*role="status"/);
   // r24: the card is only for signed-in members, never on the homepage; there the footer's «Per il tuo agente» is /llms.txt.
   const home = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
@@ -2744,7 +2743,7 @@ await t(() => {
   for (const f of ['privacy', 'cookie', 'regole', 'segnalazioni', 'assistenti', 'contatti']) assert.match(readFileSync(new URL(`../public/${f}.html`, import.meta.url), 'utf8'), /<a href="\/llms\.txt">Per il tuo agente<\/a>/, f);
   // r24: the card and the prompt say plainly what the connector never gives, so neither the member nor the assistant worries.
   assert.match(AG.AGENT_PROMPT, /non trasmette mai indirizzi email, numeri di telefono o altri recapiti, né dati relativi agli studenti/);
-  assert.match(AG.AGENT_PROMPT, /solo a iscritti verificati maggiorenni autenticati \(a uno studente solo le schede visibili anche agli studenti\)/);  // students 18+ connect too (5 Dec 2026)
+  assert.doesNotMatch(AG.AGENT_PROMPT, /solo a iscritti verificati maggiorenni autenticati/);
   assert.ok(card.includes(`<p class="agent-note agent-safe">${AG.AGENT_DATA}</p>`));
   // /llms.txt and the Markdown twins: llms.txt structure, the connector, the data promise, no member data
   const pub = f => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
@@ -2863,7 +2862,7 @@ await t(async () => {
   const f = await joinFixture();
   const anna = await f.member('Anna Verificata'), nuovo = await f.member('Nino Nuovo', {}, {nuovo: true});
   const end = C.launchEnd({});
-  assert.equal(end, Math.floor(Date.parse('2027-02-05T23:59:59+01:00') / 1000));
+  assert.equal(end, Math.floor(Date.parse('2027-02-28T23:59:59+01:00') / 1000));
   assert.equal(C.launchEnd({LAUNCH_END: '2026-12-31'}), Math.floor(Date.parse('2026-12-31T23:59:59+01:00') / 1000));
   assert.equal(C.launchEnd({LAUNCH_END: 'not a date'}), end);  // a broken value falls back to the default
   assert.deepEqual(await C.rules(f.e, end), {verified: 1, launch: true, launchEnd: end, required: 1, seniority: 0});
@@ -2881,7 +2880,7 @@ await t(async () => {
   // the founders' dashboard states the rule by date
   await f.member('Paolo Fondatore', {fondatore: true}, {cookie: 'FD'});
   const dash = await (await W.default.fetch(req('/fondatori', {method: 'GET', cookie: 'FD'}), f.e, ctx)).text();
-  assert.match(dash, /è sufficiente una conferma \(fino al 5 febbraio 2027, poi due da iscritti verificati da almeno 30 giorni\)/);
+  assert.match(dash, /è sufficiente una conferma \(fino al 28 febbraio 2027, poi due da iscritti verificati da almeno 30 giorni\)/);
 });
 
 // After the launch window: two confirmations, from members verified for at least 30 days
@@ -3123,7 +3122,7 @@ await t(async () => {
   // the area shows «Invita chi conosci» with the launch rule; the unverified and demo accounts cannot invite
   const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'AI'}), f.e, ctx)).text();
   assert.match(html, /<section class="part" id="invita"><header><h2>Invita chi conosci<\/h2>/);
-  assert.match(html, /Fino al 5 febbraio 2027 il tuo invito è sufficiente a confermare l’iscrizione/);
+  assert.match(html, /Fino al 28 febbraio 2027 basta il tuo invito per confermare l’iscrizione; dopo serviranno due persone\./);
   await f.member('Nina Nuova', {}, {nuovo: true, cookie: 'NN'});
   assert.equal((await api(f.e, '/api/area/invito', 'NN', {})).status, 403);
   const demo = await f.member('Demo Invita', {}, {cookie: 'DI'});
@@ -3149,7 +3148,7 @@ await t(async () => {
   assert.equal(refused.status, 403); assert.equal((await refused.json()).error, 'anzianita');
   const inv = await inviteToken(f.e, 'OA');
   const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'OA'}), f.e, ctx)).text();
-  assert.match(html, /Il tuo invito vale come prima conferma; è necessaria una seconda conferma/);
+  assert.match(html, /Il tuo invito vale come prima conferma; ne serve una seconda/);
   await signUp(f.e, {nome: 'Pia Parziale', email: 'pia@example.com', invito: inv.t});
   const pia = byEmail(f.raw, 'pia@example.com');
   assert.equal(pia.verified, 0);
@@ -3166,7 +3165,7 @@ await t(async () => {
   const sInv = await inviteToken(f.e, 'SS');
   assert.equal(sInv.soloStudenti, true);
   assert.deepEqual(await (await W.default.fetch(req('/api/invito', {body: {t: sInv.t}}), f.e, ctx)).json(), {ok: true, nome: 'Sofia Studente', soloStudenti: true});
-  assert.match(await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SS'}), f.e, ctx)).text(), /Gli studenti possono invitare esclusivamente altri studenti/);
+  assert.match(await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SS'}), f.e, ctx)).text(), /Gli studenti possono invitare solo altri studenti/);
   // an ex student signing up with a student's invite: a member, but «nuovo», and the invite stays open
   await signUp(f.e, {nome: 'Ezio Ex', email: 'ezio@example.com', invito: sInv.t});
   const ezio = byEmail(f.raw, 'ezio@example.com');
