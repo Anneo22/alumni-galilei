@@ -2,7 +2,7 @@
 
 > Alumni Galilei · Potenza. Versione Markdown della pagina https://alumnigalileipz.org/assistenti. Indice per assistenti AI: https://alumnigalileipz.org/llms.txt
 
-Gli iscritti verificati con almeno 18 anni, ex studenti e studenti maggiorenni, possono collegare il proprio account Alumni Galilei a un assistente AI come Claude o ChatGPT. In chat è possibile chiedere, ad esempio, «chi nella rete può aiutarmi a trasferirmi a Londra?», «aiutami a compilare il mio profilo» oppure «aggiorna il mio profilo: ora lavoro a Milano». La funzione non è disponibile tra i 14 e i 17 anni, perché fornitori come Claude e ChatGPT richiedono la maggiore età o il consenso dei genitori. Il collegamento avviene tramite l'indirizzo `https://alumnigalileipz.org/mcp`, un server MCP (Model Context Protocol, lo standard per l'integrazione con assistenti AI).
+Gli iscritti verificati con almeno 18 anni, ex studenti e studenti maggiorenni, possono collegare il proprio account Alumni Galilei a un assistente AI come Claude o ChatGPT. In chat è possibile chiedere, ad esempio, «chi nella rete può aiutarmi a trasferirmi a Londra?», «aiutami a compilare il mio profilo» oppure «aggiorna il mio profilo: ora lavoro a Milano». Il collegamento avviene tramite l'indirizzo `https://alumnigalileipz.org/mcp`, un server MCP (Model Context Protocol, lo standard per l'integrazione con assistenti AI).
 
 ## Funzioni consentite
 
