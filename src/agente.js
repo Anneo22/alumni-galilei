@@ -30,6 +30,7 @@ export function agentCard({extra = ''} = {}) {
     `<details class="agent-prompt-box"><summary>Leggi il prompt</summary><p class="agent-prompt" id="agent-prompt">${AGENT_PROMPT}</p></details>` +
     `<div class="agent-acts">` +
     `<a class="agent-btn" href="${CLAUDE_HREF}" target="_blank" rel="noopener noreferrer">${CLAUDE_MARK}<span>Apri in Claude</span></a>` +
+    `<a class="agent-btn" href="/assistenti#altri-client"><span>Configura Codex</span></a>` +
     `<button class="agent-btn" type="button" data-agent-copy="prompt">${COPY_ICO}<span>Copia il prompt</span></button>` +
     `<button class="agent-btn" type="button" data-agent-copy="mcp">${COPY_ICO}<span>Copia l’indirizzo MCP</span></button>` +
     `</div><p class="agent-hint">Con un prompt precompilato Claude può mostrare un avviso di cautela: è il comportamento previsto.</p>` +
@@ -37,7 +38,7 @@ export function agentCard({extra = ''} = {}) {
     `<p class="agent-conn"><span>Indirizzo MCP</span><code id="agent-mcp">${MCP_URL}</code></p>` +
     `<p class="agent-note">Il collegamento è riservato agli iscritti verificati dai 18 anni (ex studenti e studenti maggiorenni). Regolamento e modalità di iscrizione restano consultabili sul sito.</p>` +
     `<p class="agent-note agent-safe">${AGENT_DATA}</p>` +
-    `<p class="agent-links"><a href="/assistenti#altri-client">Codex, Antigravity, Gemini CLI e Visual Studio Code</a><a href="/assistenti#chatgpt">ChatGPT: configurazione manuale</a></p>` +
+    `<p class="agent-links"><a href="/assistenti#altri-client">Antigravity, Gemini CLI e Visual Studio Code</a><a href="/assistenti#gemini">Gemini sul web: stato del collegamento</a><a href="/assistenti#chatgpt">ChatGPT: configurazione manuale</a></p>` +
     `<p class="agent-hint">L’app Alumni non è ancora nel catalogo ChatGPT. La configurazione manuale richiede un account che consenta di aggiungere un server MCP personalizzato.</p>` +
     `<p class="agent-links"><a href="/assistenti">${LINK_ICO}<span>Guida passo passo</span></a>${extra}</p>` +
     `</div>`;

@@ -180,13 +180,17 @@ L’app Alumni Galilei non è ancora disponibile nel catalogo di ChatGPT. È pos
 4. Seleziona «I understand and want to continue», quindi «Create as a plugin». Alla richiesta di autenticazione di ChatGPT si apre il sito di Alumni Galilei: effettua l'accesso e conferma con «Consenti».
 5. Installa il plugin, avvia una nuova chat, digita @ e seleziona Alumni Galilei.
 
-### Codex, Antigravity e altri client {#altri-client}
+### Gemini sul web {#gemini}
+
+Google consente ad alcuni account di aggiungere server MCP da [App connesse di Gemini](https://gemini.google.com/apps), nella sezione «App personalizzate». È una funzione distinta da Gemini CLI e da Antigravity. Il collegamento ad Alumni da Gemini sul web non è ancora disponibile: l’accesso dopo il consenso usa un indirizzo di ritorno diverso da quello di Antigravity.
+
+### Configurazione di Codex e altri client {#altri-client}
 
 Questi programmi si configurano separatamente da ChatGPT e non richiedono l’app del catalogo. Il supporto MCP è documentato dai produttori; le configurazioni qui sotto non equivalgono a una verifica completa con Alumni Galilei.
 
-- **Codex CLI (OpenAI).** Incluso anche in ChatGPT Free, con limiti di utilizzo. Da terminale, esegui `codex mcp add alumni-galilei --url https://alumnigalileipz.org/mcp` e poi `codex mcp login alumni-galilei`. Il client apre l’autorizzazione Alumni nel browser. In Codex, `/mcp` mostra lo stato del collegamento.
+- **Codex (OpenAI).** Nell’app desktop apri **Impostazioni → Server MCP**, aggiungi un server HTTP con l’indirizzo qui sopra, poi seleziona **Autentica**. Codex è incluso anche in ChatGPT Free, con limiti di utilizzo. Da terminale, esegui `codex mcp add alumni-galilei --url https://alumnigalileipz.org/mcp` e poi `codex mcp login alumni-galilei`. Il client apre l’autorizzazione Alumni nel browser. In Codex, `/mcp` mostra lo stato del collegamento.
 - **Google Antigravity.** Google offre un piano gratuito con limiti e documenta il supporto MCP nell’app, nell’IDE e nel terminale. Nella CLI, esegui `agy mcp add --type http alumni-galilei https://alumnigalileipz.org/mcp`, quindi apri `/mcp` e scegli «Authenticate». Alumni accetta l’indirizzo di ritorno ufficiale dei client installati sul computer. Il collegamento dall’app di Google non è ancora verificato e la modalità Remote Agents non è supportata.
-- **Gemini.** Per gli account personali, Google indirizza gli utenti di Gemini CLI verso Antigravity CLI. Non è documentata qui una configurazione Alumni nell’app Gemini. Chi usa ancora Gemini CLI con un accesso supportato può configurare l’indirizzo come `httpUrl` e usare `/mcp auth alumni-galilei`.
+- **Gemini CLI.** Per gli account personali, Google indirizza gli utenti verso Antigravity CLI. Chi usa ancora Gemini CLI con un accesso supportato può configurare l’indirizzo come `httpUrl` e usare `/mcp auth alumni-galilei`.
 - **Visual Studio Code e altri client MCP.** Aggiungi un server remoto HTTP con lo stesso indirizzo. Il consenso può riportarti a Claude, ChatGPT, Google Antigravity, Visual Studio Code o a un’applicazione sul computer. Un client che richiede un altro indirizzo di ritorno sul web potrebbe non riuscire a collegarsi.
 
 ### Privacy e controllo

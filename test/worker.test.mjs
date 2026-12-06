@@ -2701,13 +2701,13 @@ await t(() => {
   assert.equal(new URL(AG.CLAUDE_HREF).origin + new URL(AG.CLAUDE_HREF).pathname, 'https://claude.ai/new');
   assert.equal(new URL(AG.CLAUDE_HREF).searchParams.get('q'), AG.AGENT_PROMPT);
   const card = AG.agentCard();
-  for (const label of ['Apri in Claude', 'Copia il prompt', 'Copia l’indirizzo MCP', 'Guida passo passo']) assert.ok(card.includes(`<span>${label}</span>`), label);
+  for (const label of ['Apri in Claude', 'Configura Codex', 'Copia il prompt', 'Copia l’indirizzo MCP', 'Guida passo passo']) assert.ok(card.includes(`<span>${label}</span>`), label);
   assert.match(card, /data-agent-copy="prompt"/); assert.match(card, /data-agent-copy="mcp"/);
   assert.match(card, /<code id="agent-mcp">https:\/\/alumnigalileipz\.org\/mcp<\/code>/);
   assert.match(card, /<a href="\/assistenti">/);
-  assert.doesNotMatch(card, /Apri in ChatGPT/);
+  assert.doesNotMatch(card, /Apri in (?:ChatGPT|Gemini|Codex)/);
   const guide = readFileSync(new URL('../public/assistenti.html', import.meta.url), 'utf8');
-  for (const id of ['chatgpt', 'altri-client']) {
+  for (const id of ['chatgpt', 'gemini', 'altri-client']) {
     assert.ok(card.includes(`href="/assistenti#${id}"`));
     assert.ok(guide.includes(`id="${id}"`));
   }
