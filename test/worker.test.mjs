@@ -1424,7 +1424,7 @@ await t(async () => {
   for (const h of [areaHtml, impAdult, impFounder, dashHtml, accediHtml]) {
     assert.match(h, /<\/main><footer class="foot">/);
     assert.deepEqual(legalLinks(h), legalLinks(homeHtml));
-    assert.match(h, /Rete indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo\./);
+    assert.match(h, /Rete indipendente di alumni e studenti del Liceo Galilei di Potenza\./);
     assert.match(h, /<p class="foot-by">A cura di <a href="\/contatti">Emanuele Russo e Vito Moliterni<\/a><\/p>/);
     assert.match(h, /<a href="\/contatti">Contatti<\/a><a href="\/llms\.txt">Per il tuo agente<\/a>/);
     assert.match(h, /<svg class="ig"[^>]*aria-hidden="true">[\s\S]*?<\/svg>Instagram<\/a>/);
@@ -1439,8 +1439,7 @@ await t(async () => {
   const chi = (homeHtml.match(/<section class="founders[\s\S]*?<figure/) || [''])[0];
   assert.doesNotMatch(chi, /Russo|Moliterni|class="people"/);
   // r27: the founders' approved anchor, impersonal; no «Siamo due», no «La portano avanti nel tempo libero…» line
-  assert.match(chi, /<p class="prose">Alumni Galilei · Potenza è un’<b>iniziativa volontaria<\/b> di ex studenti del Galilei, indipendente dal liceo e senza fini di lucro\.<\/p>\n      <\/div>/);
-  assert.doesNotMatch(chi, /Siamo due/);
+  assert.match(chi, /<p class="prose">Siamo due ex studenti del Galilei\. È un’<b>iniziativa volontaria<\/b>, indipendente dal liceo e senza fini di lucro\.<\/p>\n      <\/div>/);
   assert.doesNotMatch(chi, /tempo libero|La portano avanti/);
   assert.doesNotMatch(readFileSync(new URL('../public/index.md', import.meta.url), 'utf8'), /tempo libero|Ne rispondono/);
   for (const f of ['privacy', 'cookie', 'regole', 'segnalazioni', 'assistenti', 'contatti']) assert.match(readFileSync(new URL(`../public/${f}.html`, import.meta.url), 'utf8'), /<p class="foot by">A cura di <a href="contatti">Emanuele Russo e Vito Moliterni<\/a><\/p>/, f);

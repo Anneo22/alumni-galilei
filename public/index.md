@@ -4,11 +4,11 @@
 
 ## La rete del Galilei, di ieri e di oggi
 
-La rete mette in contatto ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza per condividere relazioni, competenze ed esperienze nel percorso di studio, professionale e culturale.
+Alumni Galilei nasce per tenere vivi i legami tra Alumni e studenti: mettere in comune relazioni, competenze ed esperienze, dagli anni di scuola a quelli dopo, e farne una rete attiva che aiuti a crescere nel lavoro e nella cultura.
 
 ## Chi siamo
 
-Alumni Galilei · Potenza è un'iniziativa volontaria di ex studenti del Galilei, indipendente dal liceo e senza fini di lucro.
+Siamo due ex studenti del Galilei. È un'iniziativa volontaria, indipendente dal liceo e senza fini di lucro.
 
 Contatti e responsabili: https://alumnigalileipz.org/contatti
 

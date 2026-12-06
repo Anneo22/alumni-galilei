@@ -328,6 +328,10 @@ await t('Antigravity: the official installed-client callback connects; lookalike
   assert.equal((await call('leggi_profilo', {}, {token: tokens.access_token})).json.result.structuredContent.nome, 'Mario Rossi');
   for (const uri of [callback + '?other=1', callback + '/other', 'https://antigravity.google.com/oauth/callback']) assert.equal(O.redirectInfo(uri), null);
 });
+await t('Gemini web: user_bound_custom-mcp callback is accepted; other googleusercontent paths are not', () => {
+  assert.deepEqual(O.redirectInfo('https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-ddd084cec65effc18bf05bc4'), {name: 'Gemini', provider: 'Google', loopback: false});
+  for (const uri of ['https://oauth-redirect.googleusercontent.com/r/other-app', 'https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc?x=1']) assert.equal(O.redirectInfo(uri), null);
+});
 await t('CIMD: ChatGPT (none among several methods) and Claude Code (loopback, any port, named by host)', async () => {
   const gpt = await fetchW(authQuery(cimd(CIMD_IDS.chatgpt, 'https://chatgpt.com/connector_platform_oauth_redirect'), pkce().challenge), {cookie: 'S-me'});
   assert.equal(gpt.status, 200); assert.match(await gpt.text(), /Collega ChatGPT/);

@@ -40,6 +40,7 @@ export const prmUrl = (env, url) => `${base(env, url)}/.well-known/oauth-protect
 // ---- Who may receive a code: hosted callbacks we know, plus loopback for local clients ----
 const HOSTED = [
   {re: /^https:\/\/antigravity\.google\/oauth-callback$/, name: 'Google Antigravity', provider: 'Google'},
+  {re: /^https:\/\/oauth-redirect\.googleusercontent\.com\/r\/user_bound_custom-mcp-[A-Za-z0-9_-]{1,128}$/, name: 'Gemini', provider: 'Google'},
   {re: /^https:\/\/claude\.ai\/api\/mcp\/auth_callback$/, name: 'Claude', provider: 'Anthropic'},
   {re: /^https:\/\/claude\.com\/api\/mcp\/auth_callback$/, name: 'Claude', provider: 'Anthropic'},
   {re: /^https:\/\/chatgpt\.com\/connector_platform_oauth_redirect$/, name: 'ChatGPT', provider: 'OpenAI'},

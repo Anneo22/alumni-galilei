@@ -41,7 +41,13 @@ L’app Alumni Galilei non è ancora disponibile nel catalogo di ChatGPT. È pos
 
 ## Gemini sul web
 
-Google consente ad alcuni account di aggiungere server MCP da [App connesse di Gemini](https://gemini.google.com/apps), nella sezione «App personalizzate». È una funzione distinta da Gemini CLI e da Antigravity. Il collegamento ad Alumni da Gemini sul web non è ancora disponibile: l’accesso dopo il consenso usa un indirizzo di ritorno diverso da quello di Antigravity.
+Se il tuo account Gemini supporta i connettori personalizzati, puoi collegare Alumni Galilei direttamente sul web (funzione distinta da Gemini CLI e da Antigravity):
+
+1. Apri [Connettori di Gemini](https://gemini.google.com/customize/connectors) e seleziona **«+ Custom»** (o **«App personalizzate»**).
+2. Incolla `https://alumnigalileipz.org/mcp` nel campo «MCP server URL» e seleziona **«Next»**.
+3. Alla richiesta di autenticazione si apre Alumni Galilei: accedi con il tuo account e conferma con **«Consenti»**.
+
+Gemini sul web non supporta link con prompt precompilato: una volta collegato il connettore, copia il prompt dall’area riservata e incollalo in una nuova chat.
 
 ## Configurazione di Codex, Antigravity e altri client
 

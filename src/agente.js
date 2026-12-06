@@ -21,7 +21,7 @@ export const CLAUDE_HREF = `https://claude.ai/new?q=${enc(AGENT_PROMPT)}`;
 export const AGENT_TITLE = 'Per il tuo agente';
 // What the connector never gives, said once so neither the member nor their assistant worries (the same words in /llms.txt).
 export const AGENT_DATA = 'Il connettore non trasmette mai indirizzi email, numeri di telefono o altri recapiti, né dati relativi agli studenti: restituisce esclusivamente i contenuti resi visibili da ciascun ex studente sulla propria scheda e solo a iscritti verificati maggiorenni autenticati (a uno studente solo le schede visibili anche agli studenti).';
-export const AGENT_INTRO = 'Collega Alumni Galilei a qualsiasi assistente compatibile con MCP (Claude, Codex, Google Antigravity e altri) per cercare iscritti nella rete e, per gli ex studenti, compilare o aggiornare il profilo.';
+export const AGENT_INTRO = 'Collega Alumni Galilei a qualsiasi assistente compatibile con MCP (Claude, Gemini, Codex, Google Antigravity e altri) per cercare iscritti nella rete e, per gli ex studenti, compilare o aggiornare il profilo.';
 
 // The card itself; `extra` adds links after «Guida passo passo» (in the area: «Assistenti collegati»).
 export function agentCard({extra = ''} = {}) {
@@ -38,7 +38,7 @@ export function agentCard({extra = ''} = {}) {
     `<p class="agent-conn"><span>Indirizzo MCP</span><code id="agent-mcp">${MCP_URL}</code></p>` +
     `<p class="agent-note">Il collegamento è riservato agli iscritti verificati dai 18 anni (ex studenti e studenti maggiorenni). Regolamento e modalità di iscrizione restano consultabili sul sito.</p>` +
     `<p class="agent-note agent-safe">${AGENT_DATA}</p>` +
-    `<p class="agent-links"><a href="/assistenti#altri-client">Codex, Google Antigravity, Gemini CLI e Visual Studio Code</a><a href="/assistenti#gemini">Gemini sul web: stato del collegamento</a><a href="/assistenti#chatgpt">ChatGPT: configurazione manuale</a></p>` +
+    `<p class="agent-links"><a href="/assistenti#gemini">Gemini sul web</a><a href="/assistenti#altri-client">Codex, Google Antigravity, Gemini CLI e Visual Studio Code</a><a href="/assistenti#chatgpt">ChatGPT: configurazione manuale</a></p>` +
     `<p class="agent-hint">L’app Alumni non è ancora nel catalogo ChatGPT. La configurazione manuale richiede un account che consenta di aggiungere un server MCP personalizzato.</p>` +
     `<p class="agent-links"><a href="/assistenti">${LINK_ICO}<span>Guida passo passo</span></a>${extra}</p>` +
     `</div>`;

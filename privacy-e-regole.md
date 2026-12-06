@@ -133,7 +133,7 @@ In situazioni di pericolo immediato non attendere risposta: chiama il 112. I min
 
 ## 6. Footer e modulo
 
-Footer (uniforme su sito pubblico, pagine legali e area riservata): «Rete indipendente di alumni e studenti del Liceo Galilei di Potenza, non gestita dal liceo.» e, sotto, «A cura di Emanuele Russo e Vito Moliterni» (collegamento alla pagina Contatti). Collegamenti: Privacy | Cookie | Regolamento | Segnalazioni | Contatti | Per il tuo agente (file /llms.txt per assistenti AI) | Instagram | Codice aperto.
+Footer (uniforme su sito pubblico, pagine legali e area riservata): «Rete indipendente di alumni e studenti del Liceo Galilei di Potenza.» e, sotto, «A cura di Emanuele Russo e Vito Moliterni» (collegamento alla pagina Contatti). Collegamenti: Privacy | Cookie | Regolamento | Segnalazioni | Contatti | Per il tuo agente (file /llms.txt per assistenti AI) | Instagram | Codice aperto.
 
 Modulo di iscrizione: «Ho letto l'informativa privacy» (presa visione, distinta dal consenso); «Ho letto e accetto il regolamento»; per gli studenti selezione obbligatoria «14–17 anni» o «18 anni o più» (non mostrata agli ex studenti). Accanto a ruolo, anno, sezione, età ed email è presente un pulsante informativo «i» con una frase esplicativa e il collegamento alla sezione pertinente dell'informativa. Quando il modulo è aperto da un link d'invito, viene indicato l'autore dell'invito. Casella facoltativa, separata e non preselezionata per gli aggiornamenti. Scheda facoltativa riservata agli ex studenti: attività, città, università, LinkedIn, ambiti di supporto e interessi, con opzione separata di visibilità; i recapiti e l'opzione «Mostra la mia scheda anche agli studenti» sono gestiti dal Profilo. Gli studenti conferiscono esclusivamente nome, anno, sezione, email ed età. Il pulsante «Iscriviti» attiva immediatamente un account «nuovo» in attesa di conferma.
 
@@ -182,7 +182,13 @@ L’app Alumni Galilei non è ancora disponibile nel catalogo di ChatGPT. È pos
 
 ### Gemini sul web {#gemini}
 
-Google consente ad alcuni account di aggiungere server MCP da [App connesse di Gemini](https://gemini.google.com/apps), nella sezione «App personalizzate». È una funzione distinta da Gemini CLI e da Antigravity. Il collegamento ad Alumni da Gemini sul web non è ancora disponibile: l’accesso dopo il consenso usa un indirizzo di ritorno diverso da quello di Antigravity.
+Se il tuo account Gemini supporta i connettori personalizzati, puoi collegare Alumni Galilei direttamente sul web (funzione distinta da Gemini CLI e da Antigravity):
+
+1. Apri [Connettori di Gemini](https://gemini.google.com/customize/connectors) e seleziona **«+ Custom»** (o **«App personalizzate»**).
+2. Incolla `https://alumnigalileipz.org/mcp` nel campo «MCP server URL» e seleziona **«Next»**.
+3. Alla richiesta di autenticazione si apre Alumni Galilei: accedi con il tuo account e conferma con **«Consenti»**.
+
+Gemini sul web non supporta link con prompt precompilato: una volta collegato il connettore, copia il prompt dall’area riservata e incollalo in una nuova chat.
 
 ### Configurazione di Codex, Antigravity e altri client {#altri-client}
 
