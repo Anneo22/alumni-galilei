@@ -2,7 +2,10 @@
 <html lang="it" data-theme-choice="system" data-page="home">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="chrome" content="nointentdetection">
+<link rel="stylesheet" href="/phone-frame.css">
+<script src="/phone-frame.js" defer></script>
 <meta name="description" content="La rete indipendente di ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza.">
 <title>AG · Alumni Galilei · Potenza</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -73,8 +76,8 @@ t.finished.finally(()=>{delete d.dataset.vtBack;delete d.dataset.vtSwap;names().
   }
 }
 *,*::before,*::after{box-sizing:border-box}
-html{scroll-behavior:auto;scrollbar-color:var(--act) var(--paper);touch-action:manipulation}
-a,button,summary,label,input,select,textarea{touch-action:manipulation}
+html{scroll-behavior:auto;scrollbar-color:var(--act) var(--paper)}
+button,summary,input,select,textarea{touch-action:manipulation}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 1.125rem/1.53 var(--serif)}
 ::selection{background:var(--gold-dark);color:var(--night)}
 :focus-visible{outline:2px solid var(--focus,var(--act));outline-offset:4px}
@@ -224,7 +227,7 @@ details[open] summary .vertical{display:none}
 .form .roles label:has(input:checked){border-color:var(--act);box-shadow:inset 0 0 0 1px var(--act)}
 .note{font:500 .875rem/1.45 var(--ui);color:var(--quiet);max-width:46ch}
 .form .lbl-row{display:flex;align-items:center;margin-bottom:7px}.form .lbl-row label:not(.check){margin-bottom:0}.form legend .tip{margin-left:0}.invite-note{margin:0 0 14px;padding:10px 12px;border-left:3px solid var(--act);background:color-mix(in srgb,var(--act) 8%,transparent);color:var(--ink)}
-.tip{position:relative;display:inline-flex;vertical-align:middle;margin:-8px 0 -8px 2px}.tip-btn{display:inline-grid;place-items:center;width:32px;height:32px;min-height:32px;padding:0;border:0;border-radius:50%;background:none;color:var(--q,var(--quiet));cursor:pointer;-webkit-tap-highlight-color:transparent}.tip-btn span{display:grid;place-items:center;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;font:italic 700 12px/1 Georgia,serif}.tip-btn[aria-expanded=true]{color:var(--a,var(--act))}.tip-btn:focus-visible{outline:2px solid var(--a,var(--act));outline-offset:1px}@media (hover:hover) and (pointer:fine){.tip-btn:hover{color:var(--a,var(--act))}}.tip-pop{position:absolute;z-index:30;top:calc(100% + 4px);left:50%;width:max-content;max-width:min(300px,calc(100vw - 32px));transform:translateX(calc(-50% + var(--dx,0px)));padding:10px 12px;border:1px solid var(--r,var(--rule));border-radius:8px;background:var(--c,var(--surface));color:var(--i,var(--ink));box-shadow:0 6px 20px rgb(0 0 0/.14);font:500 .875rem/1.45 Commissioner,system-ui,sans-serif;text-align:left;white-space:normal;text-transform:none;letter-spacing:normal}.tip-pop[hidden]{display:none}.tip-pop a{display:inline-block;margin-top:4px;color:var(--a,var(--act));font-weight:600}
+.tip{position:relative;display:inline-flex;vertical-align:middle;margin:-8px 0 -8px 2px}.tip-btn{display:inline-grid;place-items:center;width:32px;height:32px;min-height:32px;padding:0;border:0;border-radius:50%;background:none;color:var(--q,var(--quiet));cursor:pointer;-webkit-tap-highlight-color:transparent}.tip-btn span{display:grid;place-items:center;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;font:italic 700 12px/1 Georgia,serif}.tip-btn[aria-expanded=true]{color:var(--a,var(--act))}.tip-btn:focus-visible{outline:2px solid var(--a,var(--act));outline-offset:1px}@media (hover:hover) and (pointer:fine){.tip-btn:hover{color:var(--a,var(--act))}}.tip-pop{position:absolute;z-index:30;top:calc(100% + 4px);left:50%;width:max-content;max-width:min(300px,calc(100vw - 32px));transform:translateX(calc(-50% + var(--dx,0px)));padding:10px 12px;border:1px solid var(--r,var(--rule));border-radius:8px;background:var(--c,var(--surface));color:var(--i,var(--ink));box-shadow:0 6px 20px rgb(0 0 0/.14);font:500 .875rem/1.45 Commissioner,system-ui,sans-serif;text-align:left;white-space:normal;text-transform:none;letter-spacing:normal}.tip-pop[hidden]{display:none}.tip-pop a{color:var(--a,var(--act));font-weight:600}
 [hidden]{display:none!important}
 .status{margin-top:4px;border-top:1px solid var(--rule);padding-top:12px;font:580 .9375rem/1.45 var(--ui)}
 .status.fail{color:var(--act)}
@@ -968,7 +971,7 @@ t.addEventListener('focusout',e=>{const to=e.relatedTarget;if(to?!t.contains(to)
 t.addEventListener('mouseenter',()=>{if(hov.matches)show()});
 t.addEventListener('mouseleave',()=>{if(hov.matches&&!pinned&&!t.contains(document.activeElement))hide()});
 t.addEventListener('keydown',e=>{if(e.key==='Escape'&&!p.hidden){e.preventDefault();e.stopPropagation();hide();quiet=true;b.focus();quiet=false}})});
-if(!window.agTipsOn){window.agTipsOn=1;document.addEventListener('click',e=>{all().forEach(t=>{if(!t.contains(e.target)&&t.agTipHide)t.agTipHide()})})}}
+if(!window.agTipsOn){window.agTipsOn=1;window.addEventListener('click',e=>{all().forEach(t=>{if(!t.contains(e.target)&&t.agTipHide)t.agTipHide()})})}}
   agTips(form);
   // Opened from a personal invite link (/?invito=…): who invited, and whether the invite is for students only.
   const invite = {t: '', soloStudenti: false};

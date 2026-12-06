@@ -603,7 +603,7 @@ const DARK = `color-scheme:dark;--p:#11191E;--c:#18232A;--i:#E8E4DC;--q:#A2ABB0;
 // ---- «i» info tips: why a field is asked, one sentence and a link to the privacy page ----
 // A button with aria-describedby on the tip. Desktop: hover or focus shows it; touch: a tap toggles it; Esc closes it.
 // The homepage carries the same CSS and script (public/index.html, kept equal by a test).
-export const TIP_CSS = `.tip{position:relative;display:inline-flex;vertical-align:middle;margin:-8px 0 -8px 2px}.tip-btn{display:inline-grid;place-items:center;width:32px;height:32px;min-height:32px;padding:0;border:0;border-radius:50%;background:none;color:var(--q,var(--quiet));cursor:pointer;-webkit-tap-highlight-color:transparent}.tip-btn span{display:grid;place-items:center;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;font:italic 700 12px/1 Georgia,serif}.tip-btn[aria-expanded=true]{color:var(--a,var(--act))}.tip-btn:focus-visible{outline:2px solid var(--a,var(--act));outline-offset:1px}@media (hover:hover) and (pointer:fine){.tip-btn:hover{color:var(--a,var(--act))}}.tip-pop{position:absolute;z-index:30;top:calc(100% + 4px);left:50%;width:max-content;max-width:min(300px,calc(100vw - 32px));transform:translateX(calc(-50% + var(--dx,0px)));padding:10px 12px;border:1px solid var(--r,var(--rule));border-radius:8px;background:var(--c,var(--surface));color:var(--i,var(--ink));box-shadow:0 6px 20px rgb(0 0 0/.14);font:500 .875rem/1.45 Commissioner,system-ui,sans-serif;text-align:left;white-space:normal;text-transform:none;letter-spacing:normal}.tip-pop[hidden]{display:none}.tip-pop a{display:inline-block;margin-top:4px;color:var(--a,var(--act));font-weight:600}`;
+export const TIP_CSS = `.tip{position:relative;display:inline-flex;vertical-align:middle;margin:-8px 0 -8px 2px}.tip-btn{display:inline-grid;place-items:center;width:32px;height:32px;min-height:32px;padding:0;border:0;border-radius:50%;background:none;color:var(--q,var(--quiet));cursor:pointer;-webkit-tap-highlight-color:transparent}.tip-btn span{display:grid;place-items:center;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;font:italic 700 12px/1 Georgia,serif}.tip-btn[aria-expanded=true]{color:var(--a,var(--act))}.tip-btn:focus-visible{outline:2px solid var(--a,var(--act));outline-offset:1px}@media (hover:hover) and (pointer:fine){.tip-btn:hover{color:var(--a,var(--act))}}.tip-pop{position:absolute;z-index:30;top:calc(100% + 4px);left:50%;width:max-content;max-width:min(300px,calc(100vw - 32px));transform:translateX(calc(-50% + var(--dx,0px)));padding:10px 12px;border:1px solid var(--r,var(--rule));border-radius:8px;background:var(--c,var(--surface));color:var(--i,var(--ink));box-shadow:0 6px 20px rgb(0 0 0/.14);font:500 .875rem/1.45 Commissioner,system-ui,sans-serif;text-align:left;white-space:normal;text-transform:none;letter-spacing:normal}.tip-pop[hidden]{display:none}.tip-pop a{color:var(--a,var(--act));font-weight:600}`;
 export const TIP_JS = `function agTips(root){const hov=matchMedia('(hover:hover) and (pointer:fine)'),all=()=>document.querySelectorAll('.tip');
 (root||document).querySelectorAll('.tip').forEach(t=>{if(t.dataset.tipOn)return;t.dataset.tipOn='1';const b=t.querySelector('.tip-btn'),p=t.querySelector('.tip-pop');let pinned=false,quiet=false;
 const place=()=>{p.style.setProperty('--dx','0px');const r=p.getBoundingClientRect(),m=8;p.style.setProperty('--dx',(r.left<m?m-r.left:r.right>innerWidth-m?innerWidth-m-r.right:0)+'px')};
@@ -615,7 +615,7 @@ t.addEventListener('focusout',e=>{const to=e.relatedTarget;if(to?!t.contains(to)
 t.addEventListener('mouseenter',()=>{if(hov.matches)show()});
 t.addEventListener('mouseleave',()=>{if(hov.matches&&!pinned&&!t.contains(document.activeElement))hide()});
 t.addEventListener('keydown',e=>{if(e.key==='Escape'&&!p.hidden){e.preventDefault();e.stopPropagation();hide();quiet=true;b.focus();quiet=false}})});
-if(!window.agTipsOn){window.agTipsOn=1;document.addEventListener('click',e=>{all().forEach(t=>{if(!t.contains(e.target)&&t.agTipHide)t.agTipHide()})})}}`;
+if(!window.agTipsOn){window.agTipsOn=1;window.addEventListener('click',e=>{all().forEach(t=>{if(!t.contains(e.target)&&t.agTipHide)t.agTipHide()})})}}`;
 export const tipHtml = (id, label, text, anchor) => `<span class="tip"><button type="button" class="tip-btn" aria-label="${esc(label)}" aria-describedby="${id}" aria-expanded="false"><span aria-hidden="true">i</span></button><span class="tip-pop" id="${id}" role="tooltip" hidden>${esc(text)} <a href="/privacy#${anchor}">Perché lo chiediamo</a></span></span>`;
 // Profilo: one tip per contact row and one for the card audience.
 export const CONTACT_TIPS = {
@@ -805,8 +805,8 @@ ${TIP_CSS}
 .door{padding-top:40px}.door .name{gap:14px;font-size:clamp(1.9rem,9.8vw,2.4rem)}.door .name img{width:48px;height:48px}.box{padding:22px 18px}.flt-row{grid-template-columns:1fr}.ct-top{grid-template-columns:1fr}}
 @media(max-width:370px){:root{--gutter:16px}}
 @media(max-width:620px){:root{--gutter:min(16px,4.4vw)}}
-html{touch-action:manipulation}a,button,summary,label,input{-webkit-tap-highlight-color:transparent}
-a,button,summary,label,input,select,textarea{touch-action:manipulation}.grip{touch-action:none}
+a,button,summary,label,input{-webkit-tap-highlight-color:transparent}
+button,summary,input,select,textarea{touch-action:manipulation}.grip{touch-action:none}
 @media(hover:none),(pointer:coarse){input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:max(1rem,16px)!important}}
 @media(max-width:355px){.name{gap:6px;font-size:1.18rem}.name img{width:28px;height:28px}.tools{gap:0}.tools .icon{min-width:38px;width:38px;height:40px}.avatar-btn{width:42px;height:42px}.avatar{width:36px;height:36px}}
 /* Sections nav in the header, the homepage's: a box marks the section you are in; on phones a second row under the name. */
@@ -852,7 +852,7 @@ const RUN = `const bar=document.getElementById('progress');if(bar){const u=()=>{
 const post=(u,d)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||r.status),{j,status:r.status});return j});
 const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');const unb64u=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((s.length+3)%4)),c=>c.charCodeAt(0));
 {const theme=document.querySelector('[data-theme-toggle]');if(theme){const root=document.documentElement,modes=['light','dark','system'],lbl={light:'chiaro',dark:'scuro',system:'come il sistema'};const apply=c=>{if(c==='system')root.removeAttribute('data-theme');else root.dataset.theme=c;root.dataset.themeChoice=c;const next=modes[(modes.indexOf(c)+1)%modes.length];theme.setAttribute('aria-label','Tema: '+lbl[c]+'. Passa a: '+lbl[next]+'.');theme.title='Tema: '+lbl[c]};apply(root.dataset.themeChoice||'system');theme.addEventListener('click',()=>{const next=modes[(modes.indexOf(root.dataset.themeChoice||'system')+1)%modes.length];apply(next);try{if(next==='system')localStorage.removeItem('alumni-theme');else localStorage.setItem('alumni-theme',next)}catch{}})}}
-{const btn=document.getElementById('acct-btn'),menu=document.getElementById('acct-menu');if(btn&&menu){const close=()=>{menu.hidden=true;btn.setAttribute('aria-expanded','false')};btn.addEventListener('click',e=>{e.stopPropagation();const open=menu.hidden;menu.hidden=!open;btn.setAttribute('aria-expanded',String(open));if(open){const first=menu.querySelector('a,button');if(first)first.focus()}});document.addEventListener('click',e=>{if(!menu.hidden&&!e.target.closest('#acct'))close()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){close();btn.focus()}})}}`;
+{const btn=document.getElementById('acct-btn'),menu=document.getElementById('acct-menu');if(btn&&menu){const close=()=>{menu.hidden=true;btn.setAttribute('aria-expanded','false')};btn.addEventListener('click',e=>{e.stopPropagation();const open=menu.hidden;menu.hidden=!open;btn.setAttribute('aria-expanded',String(open));if(open){const first=menu.querySelector('a,button');if(first)first.focus()}});window.addEventListener('click',e=>{if(!menu.hidden&&!e.target.closest('#acct'))close()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){close();btn.focus()}})}}`;
 
 const NETS = {
   you: {nodes: [{x: 44, y: 52, s: 1}, {x: 70, y: 132, s: .95}, {x: 124, y: 30, s: 1.05}, {x: 256, y: 32, s: 1}, {x: 318, y: 78, s: 1.1}, {x: 276, y: 140, s: .95}, {x: 180, y: 90, s: 1.25, seat: 1},
@@ -1027,7 +1027,8 @@ export async function shell(title, body, {script = '', wide = false, door = fals
   h.set('Content-Type', 'text/html; charset=utf-8');
   h.set('X-Robots-Tag', 'noindex');
   for (const [k, v] of Object.entries(headers)) for (const x of [].concat(v)) h.append(k, x);
-  return new Response(`<!doctype html><html lang="it" data-theme-choice="system"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Alumni Galilei</title><link rel="icon" href="/favicon.svg">
+  return new Response(`<!doctype html><html lang="it" data-theme-choice="system"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="chrome" content="nointentdetection"><meta name="robots" content="noindex"><title>${esc(title)} · Alumni Galilei</title><link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/phone-frame.css"><script src="/phone-frame.js" defer></script>
 <link rel="preload" href="/fonts/wm-ebg.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/wm-ebgi.woff2" as="font" type="font/woff2" crossorigin><link rel="expect" href="#ag-logo" blocking="render">${head}
 <script>${headJs}</script>
 <style>${CSS}</style></head>
@@ -1162,7 +1163,7 @@ if(sd){
   const sf=document.getElementById('seg-form'),who=document.getElementById('seg-who'),nota=document.getElementById('seg-nota'),cnt=document.getElementById('seg-count'),st=document.getElementById('st-seg'),send=document.getElementById('seg-send'),cls=document.getElementById('seg-close');
   let cur=null;
   const close=()=>{if(sd.open)sd.close()};
-  document.addEventListener('click',e=>{const b=e.target.closest('[data-segnala]');if(!b||b.disabled)return;cur=b;who.textContent=b.dataset.nome;sf.reset();cnt.textContent='0/${store.REPORT_NOTE_MAX}';st.textContent='';send.hidden=false;send.disabled=false;cls.textContent='Annulla';sf.querySelectorAll('input,textarea').forEach(x=>x.disabled=false);sd.showModal()});
+  window.addEventListener('click',e=>{const b=e.target.closest('[data-segnala]');if(!b||b.disabled)return;cur=b;who.textContent=b.dataset.nome;sf.reset();cnt.textContent='0/${store.REPORT_NOTE_MAX}';st.textContent='';send.hidden=false;send.disabled=false;cls.textContent='Annulla';sf.querySelectorAll('input,textarea').forEach(x=>x.disabled=false);sd.showModal()});
   cls.addEventListener('click',close);
   sd.addEventListener('click',e=>{if(e.target===sd)close()});
   sd.addEventListener('close',()=>{if(cur)cur.focus()});
@@ -1522,11 +1523,11 @@ root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden){e.preven
 for(const type of ['pointerdown','mousedown'])panel.addEventListener(type,e=>{if(e.target.closest('button'))e.preventDefault()});
 // Collapsing on outside pointer blur would move the tapped control before its click lands.
 let outsidePress=false;
-document.addEventListener('pointerdown',e=>{outsidePress=!root.contains(e.target)},true);
-document.addEventListener('pointercancel',()=>{outsidePress=false},true);
+window.addEventListener('pointerdown',e=>{outsidePress=!root.contains(e.target)},true);
+window.addEventListener('pointercancel',()=>{outsidePress=false},true);
 document.addEventListener('keydown',()=>{outsidePress=false},true);
 root.addEventListener('focusout',e=>{const to=e.relatedTarget;if(!outsidePress&&to&&!root.contains(to)&&!to.contains(root))close()});
-document.addEventListener('click',e=>{outsidePress=false;if(!e.composedPath().includes(root))close()});
+window.addEventListener('click',e=>{outsidePress=false;if(!e.composedPath().includes(root))close()});
 add.onclick=()=>addTyped();
 draw();
 return{tags,addTyped,close,input,say,pending:()=>input.value.trim()};
@@ -1607,7 +1608,7 @@ const limitNote=document.getElementById('ct-limit');
 const updateAdd=()=>{addBtn.disabled=list.children.length>=${MAX_CONTACTS};limitNote.hidden=!addBtn.disabled};
 let openPop=null;
 const closePop=()=>{if(openPop){openPop.remove();openPop=null}};
-document.addEventListener('click',e=>{if(openPop&&!e.target.closest('.ct-val'))closePop()});
+window.addEventListener('click',e=>{if(openPop&&!e.target.closest('.ct-val'))closePop()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePop()});
 
 let contactRowId=0;

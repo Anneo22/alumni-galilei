@@ -3,7 +3,7 @@
 (() => {
   const say = (card, text) => { const st = card.querySelector('.agent-st'); if (st) st.textContent = text; };
   const select = el => { try { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } catch {} };
-  document.addEventListener('click', async e => {
+  window.addEventListener('click', async e => {
     const b = e.target.closest('[data-agent-copy]');
     if (!b) return;
     const card = b.closest('.agent-card'), prompt = b.dataset.agentCopy === 'prompt';

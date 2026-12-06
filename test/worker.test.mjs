@@ -1454,17 +1454,38 @@ await t(async () => {
     assert.doesNotMatch(readFileSync(new URL('../public/' + f, import.meta.url), 'utf8'), /noi due|uno di noi|loro due|i fondatori|dei fondatori|ai fondatori/i, f);
   assert.doesNotMatch(homeFooter, /La rete indipendente di ex studenti|Il Liceo Galilei non la gestisce/);
   assert.match(homeHtml, /<svg class="ig"[^>]*aria-hidden="true">[\s\S]*?<\/svg>Instagram<\/a>/);
-  assert.match(homeHtml, /touch-action:manipulation/);
+  // Double tap after pinch (same contract as castor-site / emanuelegrusso.com): no root touch-action:manipulation,
+  // Chrome's nointentdetection tag + viewport-fit=cover on every page, and zero click/mouse/pointer/touchend listeners on document/html/body/main.
+  assert.doesNotMatch(homeHtml, /html\{[^}]*touch-action:manipulation/);
+  assert.match(homeHtml, /button,summary,input,select,textarea\{touch-action:manipulation\}/);
+  assert.doesNotMatch(homeHtml, /\.tip-pop a\{[^}]*(?:inline-block|margin-top)/);
+  assert.doesNotMatch(areaHtml, /\.tip-pop a\{[^}]*(?:inline-block|margin-top)/);
+  const badListener = /\b(?:document|document\.documentElement|document\.body|documentElement|body|main)\s*\.\s*addEventListener\(\s*["'](?:click|dblclick|auxclick|mouse\w+|pointer\w+|touchend)["']/;
+  for (const f of ['index.html', '404.html', 'privacy.html', 'cookie.html', 'regole.html', 'segnalazioni.html', 'assistenti.html', 'contatti.html']) {
+    const html = readFileSync(new URL('../public/' + f, import.meta.url), 'utf8');
+    assert.match(html, /<meta name="chrome" content="nointentdetection">/, `${f}: nointentdetection`);
+    assert.match(html, /viewport-fit=cover/, `${f}: viewport-fit=cover`);
+    assert.doesNotMatch(html, /html\{[^}]*touch-action:manipulation/, `${f}: no root touch-action`);
+    assert.doesNotMatch(html, badListener, `${f}: no document/root click-type listener`);
+  }
+  for (const f of ['../public/agente.js', '../public/phone-frame.js', '../src/area.js', '../src/fondatori.js']) {
+    const src = readFileSync(new URL(f, import.meta.url), 'utf8');
+    assert.doesNotMatch(src, badListener, `${f}: no document/root click-type listener`);
+  }
+  assert.match(homeHtml, /\/phone-frame\.css/);
+  assert.match(homeHtml, /\/phone-frame\.js/);
+  assert.match(areaHtml, /\/phone-frame\.css/);
+  assert.match(areaHtml, /\/phone-frame\.js/);
   assert.doesNotMatch(impAdult, /Zona pericolosa/);
   assert.doesNotMatch(impAdult, /<script src="https:\/\/accounts\.google\.com\/gsi\/client"/);
 
-  // Founders' dashboard on phones: a drag handle per tile (only local touch-action:none), plus page manipulation, «Sposta su/giù», no double-tap handler, zoom never disabled
+  // Founders' dashboard on phones: a drag handle per tile (only local touch-action:none), controls manipulation only, «Sposta su/giù», no double-tap handler, zoom never disabled
   assert.match(dashHtml, /<button class="grip" type="button" id="grip-richieste" aria-label="Sposta riquadro: Nuovi iscritti" aria-expanded="false" aria-controls="mv-richieste"/);
   assert.match(dashHtml, /<div class="mv" id="mv-richieste" hidden><button type="button" class="b ghost sm" data-mv="-1">↑ Sposta su<\/button><button type="button" class="b ghost sm" data-mv="1">↓ Sposta giù<\/button><\/div>/);
   const dashCss = [...dashHtml.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.deepEqual([...dashCss.matchAll(/([^{}]*)\{[^{}]*touch-action:([a-z-]+)/g)].map(m => m[1].trim() + ':' + m[2]), ['.grip:none','html:manipulation','a,button,summary,label,input,select,textarea:manipulation','.grip:none']);
+  assert.deepEqual([...dashCss.matchAll(/([^{}]*)\{[^{}]*touch-action:([a-z-]+)/g)].map(m => m[1].trim() + ':' + m[2]), ['.grip:none','button,summary,input,select,textarea:manipulation','.grip:none']);
   assert.doesNotMatch(dashHtml, /dblclick|touchstart|touchend|visualViewport|user-scalable|maximum-scale/);
-  assert.match(dashHtml, /<meta name="viewport" content="width=device-width,initial-scale=1">/);
+  assert.match(dashHtml, /<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="chrome" content="nointentdetection">/);
   assert.match(dashHtml, /setPointerCapture/);
   // Phones: the tiles' text blocks reach the screen's edges (Safari's double tap then resolves to scale 1); fields never under 16px
   assert.match(dashCss, /@media\(max-width:620px\)\{\n#dash\{--bl:var\(--gutter\)\}/);
@@ -2701,7 +2722,8 @@ await t(() => {
   assert.equal(new URL(AG.CLAUDE_HREF).origin + new URL(AG.CLAUDE_HREF).pathname, 'https://claude.ai/new');
   assert.equal(new URL(AG.CLAUDE_HREF).searchParams.get('q'), AG.AGENT_PROMPT);
   const card = AG.agentCard();
-  for (const label of ['Apri in Claude', 'Configura Codex', 'Copia il prompt', 'Copia l’indirizzo MCP', 'Guida passo passo']) assert.ok(card.includes(`<span>${label}</span>`), label);
+  for (const label of ['Apri in Claude', 'Configura il tuo agente', 'Copia il prompt', 'Copia l’indirizzo MCP', 'Guida passo passo']) assert.ok(card.includes(`<span>${label}</span>`), label);
+  assert.match(card, /Codex, Google Antigravity, Gemini CLI e Visual Studio Code/);
   assert.match(card, /data-agent-copy="prompt"/); assert.match(card, /data-agent-copy="mcp"/);
   assert.match(card, /<code id="agent-mcp">https:\/\/alumnigalileipz\.org\/mcp<\/code>/);
   assert.match(card, /<a href="\/assistenti">/);

@@ -1,0 +1,21 @@
+/* Keep the masthead below the device inset and paint behind it in Telegram's iPhone webview. */
+.shell { padding-top: env(safe-area-inset-top, 0px); }
+[data-telegram-frame] { overscroll-behavior-y: none; }
+[data-telegram-fixed] body { padding-top: var(--telegram-mast-height); }
+[data-telegram-fixed] .shell { position: fixed; inset: 0 0 auto; z-index: 20; }
+@keyframes telegram-curtain { to { translate: 0 100000px; } }
+@supports (animation-timeline: scroll()) {
+  [data-telegram-frame] body { position: relative; }
+  [data-telegram-frame] body::before {
+    content: "";
+    position: absolute;
+    inset: -350px 0 auto;
+    height: calc(351px + env(safe-area-inset-top, 0px));
+    z-index: 12;
+    pointer-events: none;
+    background: var(--paper, var(--p));
+    animation: telegram-curtain linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0px 100000px;
+  }
+}
