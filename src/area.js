@@ -1578,8 +1578,7 @@ ${tagEditorHtml('pi', 'interessi')}
 </div>
 <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--r)">
 <label class="check"><input type="checkbox" id="p-vis"${me.visibile ? ' checked' : ''}><span>Mostra la mia scheda agli altri ex studenti nell’area riservata</span></label>
-<div class="ct-vis-wrap" style="margin-top:10px"><label class="check"><input type="checkbox" id="p-stud"${me.mostraStudenti && me.visibile ? ' checked' : ''}${me.visibile ? '' : ' disabled'} aria-describedby="p-stud-hint"><span>Mostra la mia scheda anche agli studenti</span></label>${tipHtml('tip-p-stud', 'Perché questa scelta', STUDENTS_TIP, 'scheda')}</div>
-<p class="hint" id="p-stud-hint" style="margin-top:4px">Con gli studenti si usano un tono formale e solo i canali indicati sulla scheda. Non è consentito scrivere per primi in privato a un minorenne né fissare incontri individuali.</p>
+<div class="ct-vis-wrap" style="margin-top:10px"><label class="check"><input type="checkbox" id="p-stud"${me.mostraStudenti && me.visibile ? ' checked' : ''}${me.visibile ? '' : ' disabled'}><span>Mostra la mia scheda anche agli studenti</span></label>${tipHtml('tip-p-stud', 'Perché questa scelta', STUDENTS_TIP, 'scheda')}</div>
 ${deps.profileAiField ? deps.profileAiField(me) : ''}
 </div>
 <button class="b" type="submit" style="margin-top:18px">Salva profilo</button>

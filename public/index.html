@@ -488,7 +488,8 @@ body > .pvhub-bar { margin: 0 !important; width: auto !important; }
           <div class="field ex-only"><label for="f-linkedin">Profilo LinkedIn <span class="opt">(facoltativo)</span></label><input id="f-linkedin" type="url" inputmode="url" maxlength="200" placeholder="https://www.linkedin.com/in/…" aria-describedby="e-linkedin"><p class="err" id="e-linkedin"></p></div>
           <div class="field ex-only"><label for="f-contact-tg">Username Telegram <span class="opt">(facoltativo)</span></label><input id="f-contact-tg" maxlength="120" autocomplete="off" placeholder="@utente" aria-describedby="e-contact-tg"><p class="err" id="e-contact-tg"></p></div>
           <div class="field ex-only"><label for="f-contact-tel">Telefono <span class="opt">(facoltativo)</span></label><input id="f-contact-tel" type="tel" maxlength="32" autocomplete="off" placeholder="+39 333 123 4567" aria-describedby="e-contact-tel"><p class="err" id="e-contact-tel"></p></div>
-          <label class="check"><input type="checkbox" id="f-presenta"><span>Mostra la mia scheda agli altri ex studenti nell’area riservata.</span></label>
+          <label class="check"><input type="checkbox" id="f-presenta" aria-describedby="f-presenta-hint"><span>Mostra la mia scheda agli ex studenti verificati.</span></label>
+          <p class="hint" id="f-presenta-hint">La visibilità agli studenti si attiva separatamente dal Profilo.</p>
         </fieldset>
         <div class="trap" aria-hidden="true"><label for="f-sito">Sito web</label><input id="f-sito" tabindex="-1" autocomplete="off"></div>
         <label class="check"><input type="checkbox" id="f-ok" aria-describedby="e-ok" required><span>Ho letto l’<a href="privacy" target="_blank">informativa privacy</a>.</span></label>
