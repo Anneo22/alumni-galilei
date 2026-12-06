@@ -320,6 +320,14 @@ await t('CIMD: consent, code and token with the URL as client_id, no registratio
   const other = await fetchW('/oauth/token', {method: 'POST', form: {grant_type: 'refresh_token', refresh_token: (await rf.json()).refresh_token, client_id: CIMD_IDS.chatgpt}});
   assert.equal((await other.json()).error, 'invalid_client');  // never consented with that client: unknown at the token endpoint
 });
+await t('Antigravity: the official installed-client callback connects; lookalikes and Remote Agents do not', async () => {
+  const id = 'https://antigravity.google/oauth/client-metadata.json';
+  const callback = 'https://antigravity.google/oauth-callback';
+  DOCS.set(id, jsonDoc({client_id: id, client_name: 'Google Antigravity', redirect_uris: [callback], token_endpoint_auth_method: 'none'}));
+  const tokens = await connect('me', cimd(id, callback));
+  assert.equal((await call('leggi_profilo', {}, {token: tokens.access_token})).json.result.structuredContent.nome, 'Mario Rossi');
+  for (const uri of [callback + '?other=1', callback + '/other', 'https://antigravity.google.com/oauth/callback']) assert.equal(O.redirectInfo(uri), null);
+});
 await t('CIMD: ChatGPT (none among several methods) and Claude Code (loopback, any port, named by host)', async () => {
   const gpt = await fetchW(authQuery(cimd(CIMD_IDS.chatgpt, 'https://chatgpt.com/connector_platform_oauth_redirect'), pkce().challenge), {cookie: 'S-me'});
   assert.equal(gpt.status, 200); assert.match(await gpt.text(), /Collega ChatGPT/);

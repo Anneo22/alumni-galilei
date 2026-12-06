@@ -3,7 +3,7 @@
 // contact, only the verified adults they can ask «Mi conosci?» and their personal confirmation link.
 // Verified adult ex students browse the directory, filter cards, manage their own optional card and contacts in Profilo,
 // and offer to collaborate. Current students (any age) have no card and never appear to other members; once verified
-// they see the cards of the adults who chose «Mostra la mia scheda anche agli studenti».
+// they see only cards explicitly shared with verified students.
 //
 // Persistence lives in Cloudflare D1 via src/store.js (EU jurisdiction, primary only; tokens stored hashed,
 // email lookups by HMAC-SHA256 with EMAIL_HMAC_KEY).
@@ -392,9 +392,10 @@ export async function createMember(env, v, {nuovo = false} = {}) {
     delete cleanV.linkedin;
   }
   if (!adult || cleanV.ruolo === 'studente') {  // minors and current students: no card at all
-    delete cleanV.settore; delete cleanV.citta; delete cleanV.universita; delete cleanV.aiuto; delete cleanV.aiutoTags; delete cleanV.interessi; delete cleanV.aiutoModo; delete cleanV.contatti; delete cleanV.presentabile;
+    delete cleanV.settore; delete cleanV.citta; delete cleanV.universita; delete cleanV.aiuto; delete cleanV.aiutoTags; delete cleanV.interessi; delete cleanV.aiutoModo; delete cleanV.contatti; delete cleanV.presentabile; delete cleanV.schedaPerIscritti;
   }
   const m = {id, v: cleanV, maggiorenne: adult, dal: new Date().toISOString(), visibile: adult && cleanV.ruolo === 'ex' && cleanV.presentabile === true, keys: []};
+  if (m.visibile && cleanV.schedaPerIscritti === true) m.mostraStudenti = true;
   if (nuovo) m.verificato = false;
   if (prev) {
     m.keys = prev.keys || [];
@@ -616,7 +617,7 @@ t.addEventListener('mouseleave',()=>{if(hov.matches&&!pinned&&!t.contains(docume
 t.addEventListener('keydown',e=>{if(e.key==='Escape'&&!p.hidden){e.preventDefault();e.stopPropagation();hide();quiet=true;b.focus();quiet=false}})});
 if(!window.agTipsOn){window.agTipsOn=1;document.addEventListener('click',e=>{all().forEach(t=>{if(!t.contains(e.target)&&t.agTipHide)t.agTipHide()})})}}`;
 export const tipHtml = (id, label, text, anchor) => `<span class="tip"><button type="button" class="tip-btn" aria-label="${esc(label)}" aria-describedby="${id}" aria-expanded="false"><span aria-hidden="true">i</span></button><span class="tip-pop" id="${id}" role="tooltip" hidden>${esc(text)} <a href="/privacy#${anchor}">Perché lo chiediamo</a></span></span>`;
-// Profilo: one tip per contact row (by type) and one for «Mostra la mia scheda anche agli studenti».
+// Profilo: one tip per contact row and one for the card audience.
 export const CONTACT_TIPS = {
   email: 'L’indirizzo email consente agli iscritti che visualizzano la scheda di contattarti; compare solo se reso visibile.',
   li: 'Il profilo LinkedIn consente agli iscritti che visualizzano la scheda di conoscere il tuo percorso; compare solo se reso visibile.',
@@ -624,7 +625,7 @@ export const CONTACT_TIPS = {
   tel: 'Il numero di telefono resta nascosto finché non viene attivata l’opzione «Mostra il numero sulla scheda».',
   custom: 'Eventuali altri recapiti (sito personale o profilo social) compaiono sulla scheda solo se resi visibili.',
 };
-export const STUDENTS_TIP = 'Attivando questa opzione, la scheda e i recapiti resi visibili diventano accessibili anche agli studenti verificati dai 14 anni.';
+export const STUDENTS_TIP = 'La scheda e i recapiti che scegli di mostrare sono visibili anche agli studenti verificati dai 14 anni.';
 
 const CSS = `@font-face{font-family:Source;src:url(/fonts/sourceserif4.woff2) format('woff2');font-weight:200 900;font-display:swap}@font-face{font-family:Source;src:url(/fonts/sourceserif4-italic.woff2) format('woff2');font-weight:200 900;font-style:italic;font-display:swap}@font-face{font-family:Commissioner;src:url(/fonts/commissioner.woff2) format('woff2');font-weight:100 900;font-display:swap}
 @font-face{font-family:Garamond;src:url(/fonts/wm-ebg.woff2) format('woff2');font-weight:500;font-display:swap}@font-face{font-family:Garamond;src:url(/fonts/wm-ebgi.woff2) format('woff2');font-weight:500;font-style:italic;font-display:swap}
@@ -952,7 +953,7 @@ function areaSearchItems(me, env, cards = []) {
   } else {
     items.push({t: 'Profilo', d: 'Profilo · Dati di iscrizione.', q: 'profilo dati iscrizione studente', h: '/area/profilo#profilo'});
   }
-  if (verified) items.push({t: 'Per il tuo agente', d: 'Area · Collegamento ad assistenti AI (Claude, ChatGPT, MCP): prompt e indirizzo del server.', q: 'agente assistente ai intelligenza artificiale claude chatgpt mcp prompt connettore collega', h: '/area#agente'});
+  if (verified) items.push({t: 'Per il tuo agente', d: 'Area · Collegamento ad assistenti AI: Claude, ChatGPT manuale, Codex, Antigravity e altri client MCP.', q: 'agente assistente ai intelligenza artificiale claude chatgpt codex antigravity gemini vscode mcp prompt connettore collega', h: '/area#agente'});
   items.push(
     {t: 'Password', d: 'Impostazioni · Aggiungi o modifica la password di accesso all’area riservata.', q: 'password accesso credenziali cambia imposta impostazioni', h: '/area/impostazioni#password'},
     {t: 'Passkey', d: 'Impostazioni · Gestisci le passkey registrate sull’account.', q: 'passkey chiave chiavi accesso impronta viso biometrico rimuovi impostazioni', h: '/area/impostazioni#passkey'},
@@ -1559,6 +1560,7 @@ function profiloPage(me, env, cards = [], deps = {}, required = 1) {
       {wide: true, home: '/area', script: diploma ? `document.getElementById('dip-form').onsubmit=async e=>{e.preventDefault();const st=document.getElementById('st-dip'),b=e.submitter||e.target.querySelector('button');b.disabled=true;try{await post('/api/area/diploma',{anno:Number(document.getElementById('dip-anno').value)});location.href='/area/profilo?diplomato=1#scheda'}catch(x){b.disabled=false;st.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Operazione non riuscita. Riprova.'}};` : '', search: {items: areaSearchItems(me, env), adult: false}});
   }
   const initialContacts = initialContactRows(me);
+  const legacyAudience = me.visibile && !me.mostraStudenti;
   const help = store.resolveMemberHelp(v);
   const identity = detailsList(cardIdentityRows({a: v.anno, s: v.sezione, r: v.ruolo === 'studente' ? 'st' : ''}));
   const fresh = deps.diplomato ? '<p class="newbar">Il profilo è stato aggiornato al ruolo di ex studente. La scheda resta nascosta finché non ne attivi la visibilità.</p>' : '';
@@ -1577,8 +1579,8 @@ ${tagEditorHtml('pi', 'interessi')}
 <p class="hint ct-add-note" id="ct-limit" hidden>Limite di ${MAX_CONTACTS} righe raggiunto. Modifica o rimuovi le righe non utilizzate.</p>
 </div>
 <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--r)">
-<label class="check"><input type="checkbox" id="p-vis"${me.visibile ? ' checked' : ''}><span>Mostra la mia scheda agli altri ex studenti nell’area riservata</span></label>
-<div class="ct-vis-wrap" style="margin-top:10px"><label class="check"><input type="checkbox" id="p-stud"${me.mostraStudenti && me.visibile ? ' checked' : ''}${me.visibile ? '' : ' disabled'}><span>Mostra la mia scheda anche agli studenti</span></label>${tipHtml('tip-p-stud', 'Perché questa scelta', STUDENTS_TIP, 'scheda')}</div>
+<div class="ct-vis-wrap"><label class="check"><input type="checkbox" id="p-vis"${me.visibile && me.mostraStudenti ? ' checked' : ''}><span>Mostra la mia scheda agli altri iscritti verificati</span></label>${tipHtml('tip-p-stud', 'Chi può vedere la scheda', STUDENTS_TIP, 'scheda')}</div>
+${legacyAudience ? '<div id="p-legacy-vis"><p class="hint">La scheda resta visibile ai soli ex studenti verificati finché non cambi questa scelta.</p><button type="button" class="b ghost sm" id="p-hide">Nascondi la scheda</button></div>' : ''}
 ${deps.profileAiField ? deps.profileAiField(me) : ''}
 </div>
 <button class="b" type="submit" style="margin-top:18px">Salva profilo</button>
@@ -1702,7 +1704,11 @@ function makeRow(item){
 }
 
 for(const c of ${jsJson(initialContacts)})makeRow(c);
-{const vis=document.getElementById('p-vis'),stud=document.getElementById('p-stud');vis.addEventListener('change',()=>{stud.disabled=!vis.checked;if(!vis.checked)stud.checked=false})}
+const cardVisibility=document.getElementById('p-vis'),legacyVis=document.getElementById('p-legacy-vis');
+let visibilityEdited=false;
+const editVisibility=()=>{visibilityEdited=true;if(legacyVis)legacyVis.hidden=true};
+cardVisibility.addEventListener('change',editVisibility);
+document.getElementById('p-hide')?.addEventListener('click',()=>{editVisibility();cardVisibility.focus();st.textContent='Salva il profilo per nascondere la scheda.'});
 addBtn.addEventListener('click',()=>{if(list.children.length<${MAX_CONTACTS})makeRow({t:'custom',v:''}).focus()});
 document.getElementById('prof').onsubmit=async e=>{
   e.preventDefault();st.textContent='';
@@ -1711,9 +1717,9 @@ document.getElementById('prof').onsubmit=async e=>{
   const b=e.submitter||e.target.querySelector('button[type=submit]');
   b.disabled=true;b.setAttribute('aria-busy','true');
   try{
-    await post('/api/area/profilo',{settore:document.getElementById('p-set').value,citta:document.getElementById('p-cit').value,universita:document.getElementById('p-uni').value,...(tagsEdited?{aiutoTags:picker.tags}:{}),...(interestsEdited?{interessi:interests.tags}:{}),contatti,visibile:document.getElementById('p-vis').checked,studenti:document.getElementById('p-vis').checked&&document.getElementById('p-stud').checked,...(document.getElementById('p-ai')?{trovabileAI:document.getElementById('p-ai').checked}:{})});
+    await post('/api/area/profilo',{settore:document.getElementById('p-set').value,citta:document.getElementById('p-cit').value,universita:document.getElementById('p-uni').value,...(tagsEdited?{aiutoTags:picker.tags}:{}),...(interestsEdited?{interessi:interests.tags}:{}),contatti,...(visibilityEdited?{visibile:cardVisibility.checked,studenti:cardVisibility.checked}:{}),...(document.getElementById('p-ai')?{trovabileAI:document.getElementById('p-ai').checked}:{})});
     st.textContent='Salvato.';
-    const chi=document.getElementById('scheda-chi');if(chi&&${verified ? 'true' : 'false'}){const v=document.getElementById('p-vis').checked,s2=v&&document.getElementById('p-stud').checked;chi.textContent=v?(s2?${jsJson(AUDIENCE.studenti)}:${jsJson(AUDIENCE.ex)}):${jsJson(AUDIENCE.nascosta)}}
+    const chi=document.getElementById('scheda-chi');if(chi&&visibilityEdited&&${verified ? 'true' : 'false'})chi.textContent=cardVisibility.checked?${jsJson(AUDIENCE.studenti)}:${jsJson(AUDIENCE.nascosta)};
   }catch(x){
     const msg={linkedin:'Il link LinkedIn deve iniziare con https://www.linkedin.com/in/',email:'Inserisci un indirizzo email valido.',tel:'Numero di telefono non valido: controlla prefisso e cifre.',tg:'Lo username Telegram deve avere 5–32 caratteri (lettere, cifre o _).',contatto:'Uno dei recapiti non è valido: controlla tipo e formato.',custom:'Per il recapito personalizzato inserisci un nome breve e un link HTTPS o uno username.',contatti_troppi:'Puoi salvare fino a ${MAX_CONTACTS} recapiti.',...${jsJson(TAG_ERRORS)},troppe:'Troppi tentativi: riprova tra un minuto.'};
     st.textContent=msg[x.message]||'Salvataggio non riuscito. Riprova.';

@@ -2695,17 +2695,22 @@ await t(() => {
 // ---- «Per il tuo agente», the area's header sections, directory chips and the WhatsApp approval list (r21) ----
 const AG = await import(new URL('../src/agente.js', import.meta.url).href);
 await t(() => {
-  // The prompt names the MCP address and the five tools; the two links open a chat with exactly that prompt.
+  // The prompt names the five tools. ChatGPT manual setup is not a catalog or one-click action.
   for (const tool of ['leggi_regolamento', 'spiega_iscrizione', 'leggi_profilo', 'modifica_profilo', 'cerca_persone']) assert.match(AG.AGENT_PROMPT, new RegExp(`\\b${tool}\\b`));
   assert.ok(AG.AGENT_PROMPT.includes('https://alumnigalileipz.org/mcp'));
-  assert.equal(new URL(AG.CHATGPT_HREF).searchParams.get('q'), AG.AGENT_PROMPT);
   assert.equal(new URL(AG.CLAUDE_HREF).origin + new URL(AG.CLAUDE_HREF).pathname, 'https://claude.ai/new');
   assert.equal(new URL(AG.CLAUDE_HREF).searchParams.get('q'), AG.AGENT_PROMPT);
   const card = AG.agentCard();
-  for (const label of ['Apri in ChatGPT', 'Apri in Claude', 'Copia il prompt', 'Copia l’indirizzo MCP', 'Guida passo passo']) assert.ok(card.includes(`<span>${label}</span>`), label);
+  for (const label of ['Apri in Claude', 'Copia il prompt', 'Copia l’indirizzo MCP', 'Guida passo passo']) assert.ok(card.includes(`<span>${label}</span>`), label);
   assert.match(card, /data-agent-copy="prompt"/); assert.match(card, /data-agent-copy="mcp"/);
   assert.match(card, /<code id="agent-mcp">https:\/\/alumnigalileipz\.org\/mcp<\/code>/);
   assert.match(card, /<a href="\/assistenti">/);
+  assert.doesNotMatch(card, /Apri in ChatGPT/);
+  const guide = readFileSync(new URL('../public/assistenti.html', import.meta.url), 'utf8');
+  for (const id of ['chatgpt', 'altri-client']) {
+    assert.ok(card.includes(`href="/assistenti#${id}"`));
+    assert.ok(guide.includes(`id="${id}"`));
+  }
   // r23: every /mcp request needs sign-in, so the card no longer promises anonymous use; Claude's prefill caution is explained.
   assert.match(card, /riservato agli iscritti verificati dai 18 anni \(ex studenti e studenti maggiorenni\)\. Regolamento e modalità di iscrizione restano consultabili sul sito/);
   assert.doesNotMatch(card, /senza account/);
@@ -3233,11 +3238,29 @@ await t(async () => {
   const id = await f.member('Vera Visibile', {}, {cookie: 'VV'});
   const get = async () => (await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'VV'}), f.e, ctx)).text()).match(/id="scheda-chi"[^>]*>([^<]+)</)[1];
   assert.equal(await get(), 'Visibile agli altri ex studenti verificati.');
+  const legacy = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'VV'}), f.e, ctx)).text();
+  assert.match(legacy, /id="p-vis"><span>Mostra la mia scheda agli altri iscritti verificati<\/span>/);
+  assert.match(legacy, /id="p-hide">Nascondi la scheda/);
+  assert.doesNotMatch(legacy, /id="p-stud"/);
+  assert.match(legacy, /visibilityEdited\?\{visibile:cardVisibility.checked,studenti:cardVisibility.checked\}:\{\}/);
+  await api(f.e, '/api/area/profilo', 'VV', {citta: 'Potenza'});
+  assert.equal(await get(), 'Visibile agli altri ex studenti verificati.', 'unrelated save never widens the audience');
   await api(f.e, '/api/area/profilo', 'VV', {visibile: true, studenti: true});
   assert.equal(await get(), 'Visibile agli altri ex studenti verificati e agli studenti verificati.');
   await api(f.e, '/api/area/profilo', 'VV', {visibile: false});
   assert.equal(await get(), 'Nascosta: non è visibile agli altri iscritti.');
   assert.ok(id);
+});
+
+await t(async () => {
+  const f = await joinFixture();
+  const old = await f.member('Scelta Precedente', {presentabile: true});
+  const fresh = await f.member('Scelta Esplicita', {presentabile: true, schedaPerIscritti: true});
+  const oldCard = await S.getMember(f.e, old), freshCard = await S.getMember(f.e, fresh);
+  assert.equal(oldCard.visibile, true);
+  assert.notEqual(oldCard.mostraStudenti, true, 'cached signup cannot grant wider audience');
+  assert.equal(freshCard.visibile, true);
+  assert.equal(freshCard.mostraStudenti, true);
 });
 
 // «i» tips: a button with aria-describedby on a hidden tooltip, one sentence and «Perché lo chiediamo» to a real anchor

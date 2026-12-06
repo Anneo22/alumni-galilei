@@ -38,11 +38,11 @@ Gli ex studenti possono scegliere se mostrare la propria scheda, a chi renderla 
 
 ### Come ci si mette in contatto?
 
-Non esiste alcun elenco pubblico. Nell'area riservata gli ex studenti verificati consultano le schede rese visibili e contattano direttamente chi ha scelto di condividere un recapito (email, LinkedIn, Telegram o telefono). Gli studenti vedono solo le schede degli ex studenti che hanno attivato «Mostra la mia scheda anche agli studenti». Il telefono resta nascosto finché l'ex studente non decide di mostrarlo.
+Non esiste alcun elenco pubblico. Nell'area riservata gli ex studenti verificati consultano le schede rese visibili e contattano direttamente chi ha scelto di condividere un recapito (email, LinkedIn, Telegram o telefono). Gli studenti vedono solo le schede che gli ex studenti hanno scelto di mostrare anche a loro. Il telefono resta nascosto finché l'ex studente non decide di mostrarlo.
 
 ### È possibile collegare un assistente AI?
 
-Sì, per gli iscritti verificati con almeno 18 anni (ex studenti e studenti maggiorenni). Collegando l'account a Claude o ChatGPT è possibile cercare nella rete chi può offrire supporto; gli ex studenti possono anche farsi aiutare a compilare il profilo la prima volta e ad aggiornarlo. L'assistente accede esclusivamente ai contenuti della scheda: **nessun indirizzo email, numero di telefono o altro recapito viene mai condiviso**, né alcun dato relativo agli studenti. Per gli studenti maggiorenni la ricerca è limitata alle schede visibili anche agli studenti.
+Sì, per gli iscritti verificati con almeno 18 anni (ex studenti e studenti maggiorenni). Collegando l'account a un assistente compatibile è possibile cercare nella rete chi può offrire supporto; gli ex studenti possono anche farsi aiutare a compilare il profilo la prima volta e ad aggiornarlo. L'assistente accede esclusivamente ai contenuti della scheda: **nessun indirizzo email, numero di telefono o altro recapito viene mai condiviso**, né alcun dato relativo agli studenti. Per gli studenti maggiorenni la ricerca è limitata alle schede visibili anche agli studenti.
 
 Il collegamento è revocabile in qualsiasi momento dalle Impostazioni. Istruzioni complete: https://alumnigalileipz.org/assistenti
 

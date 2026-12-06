@@ -47,7 +47,9 @@ def body(text):
             continue
         lines = b.splitlines()
         if b.startswith('### '):
-            out.append(f'<h2>{inline(b[4:])}</h2>')
+            anchor = ANCHOR.search(b)
+            attr = f' id="{anchor.group(1)}"' if anchor else ''
+            out.append(f'<h2{attr}>{inline(ANCHOR.sub("", b[4:]))}</h2>')
         elif all(re.match(r'\d+\. ', l) for l in lines):
             out.append('<ol>' + ''.join(f'<li>{inline(l.split(". ", 1)[1])}</li>' for l in lines) + '</ol>')
         elif all(l.startswith('- ') for l in lines):

@@ -78,7 +78,8 @@ export function validate(d, now = new Date()) {
         if (contacts.length) profilo.contatti = contacts;
       }
     }
-    if (d.presentabile === true) profilo.presentabile = true;
+    if (d.presentabile === true || d.schedaPerIscritti === true) profilo.presentabile = true;
+    if (d.schedaPerIscritti === true) profilo.schedaPerIscritti = true;
     const tags = store.parseProfileTags(d);  // the same validator as Profilo (/api/area/profilo)
     if (!tags.ok) errors.push(tags.error);
     else {
@@ -155,7 +156,7 @@ export function profileRows(v) {
     v.aiutoModo && store.HELP_MODES[v.aiutoModo] ? ['Come preferisce aiutare', store.HELP_MODES[v.aiutoModo]] : null,
     v.aiuto ? ['Come può aiutare', v.aiuto] : null,
     v.linkedin ? ['LinkedIn', v.linkedin] : null,
-    v.ruolo === 'ex' ? ['Scheda visibile', v.presentabile ? 'sì, agli altri ex studenti' : 'no'] : null,
+    v.ruolo === 'ex' ? ['Scheda visibile', v.schedaPerIscritti === true ? 'sì, agli altri iscritti verificati' : v.presentabile ? 'sì, agli altri ex studenti' : 'no'] : null,
   ].filter(Boolean);
 }
 

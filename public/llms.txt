@@ -4,7 +4,7 @@
 
 Questo documento consente agli assistenti AI di rispondere a domande su chi può iscriversi, modalità di accesso, trattamento dei dati personali, regolamento dei gruppi, segnalazioni e collegamento del connettore MCP. L'iscrizione si effettua esclusivamente tramite il modulo sul sito: non è possibile iscrivere terzi.
 
-Trattamento dei dati: il presente file e le pagine collegate sono pubblici e privi di dati personali degli iscritti. Non esistono elenchi pubblici. Le schede sono facoltative, riservate agli ex studenti e consultabili solo nell'area riservata dagli ex studenti verificati (e dagli studenti solo tramite attivazione separata). Gli studenti non dispongono di una scheda.
+Trattamento dei dati: il presente file e le pagine collegate sono pubblici e privi di dati personali degli iscritti. Non esistono elenchi pubblici. Le schede sono facoltative, riservate agli ex studenti e consultabili solo nell'area riservata dagli iscritti verificati secondo la visibilità scelta da ciascun ex studente. Gli studenti non dispongono di una scheda.
 
 Ogni pagina pubblica dispone di una copia in Markdown al medesimo indirizzo con estensione `.md` (per la home: `/index.md`).
 
@@ -28,7 +28,7 @@ L'iscrizione è aperta agli ex studenti e agli studenti attuali del Liceo Galile
 
 ## Connettore per assistenti AI (iscritti verificati dai 18 anni)
 
-- [Guida: usa Alumni Galilei dal tuo assistente AI](https://alumnigalileipz.org/assistenti.md): configurazione passo per passo su Claude, ChatGPT e altri client compatibili con MCP, funzioni consentite e limiti
+- [Guida: usa Alumni Galilei dal tuo assistente AI](https://alumnigalileipz.org/assistenti.md): configurazione in Claude, ChatGPT manuale, Codex, Antigravity, Gemini CLI e altri client MCP, funzioni consentite e limiti
 - Indirizzo del server MCP remoto: https://alumnigalileipz.org/mcp (Streamable HTTP). Ogni richiesta richiede autenticazione OAuth con l'account del sito, riservata agli iscritti verificati con almeno 18 anni (ex studenti e studenti maggiorenni). Non è accessibile agli account non confermati né agli iscritti di età compresa tra 14 e 17 anni.
 - Strumenti: `leggi_regolamento` (regolamento della rete), `spiega_iscrizione` (modalità di iscrizione), `leggi_profilo` (lettura del proprio profilo), `modifica_profilo` (compilazione iniziale o aggiornamento di settore, città, università, tag di supporto e interessi su richiesta; riservato agli ex studenti, poiché gli studenti non dispongono di una scheda), `cerca_persone` (ricerca tra gli ex studenti verificati con scheda visibile e opzione «Gli altri iscritti possono trovarmi con il loro assistente AI» attiva, fino a 10 risultati per ricerca; per uno studente, solo tra le schede visibili anche agli studenti).
 - Dati mai trasmessi: il connettore non trasmette mai indirizzi email, numeri di telefono o altri recapiti, né dati relativi agli studenti: restituisce esclusivamente i contenuti resi visibili da ciascun ex studente sulla propria scheda e solo a iscritti verificati maggiorenni autenticati (a uno studente solo le schede visibili anche agli studenti). Per contattare un iscritto occorre aprire la sua scheda sul sito. Il collegamento è revocabile in qualsiasi momento da Impostazioni › Assistenti collegati.
