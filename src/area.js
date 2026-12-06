@@ -1294,7 +1294,7 @@ function areaPage(me, cards, env, {inbox = [], people = [], sent = [], link = ''
   const sections = [...new Set(cards.map(({c}) => c.s).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
   const cities = [...new Set(cards.map(({c}) => c.cit).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
   const filterBar = cards.length ? `<div class="filters" id="flt"><div class="flt-row">
-    <div><label for="f-q">Cerca</label><input id="f-q" type="search" placeholder="Nome, città, università, tag…" autocomplete="off"></div>
+    <div><label for="f-q">Cerca</label><input id="f-q" type="search" placeholder="Es. spazio, medicina, Londra, nome…" autocomplete="off"></div>
     <div><label for="f-anno">Anno di diploma</label><select id="f-anno"><option value="">Tutti</option>${years.map(y => `<option value="${esc(y)}">${esc(y)}</option>`).join('')}</select></div>
     <div><label for="f-sez">Sezione</label><select id="f-sez"><option value="">Tutte</option>${sections.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div>
     <div><label for="f-cit">Città</label><select id="f-cit"><option value="">Tutte</option>${cities.map(ci => `<option value="${esc(ci)}">${esc(ci)}</option>`).join('')}</select></div>
@@ -1345,15 +1345,20 @@ if(grid){
   // A chip filter: {kind:'tag'|'int', key, label}. «Può aiutare» and «Interessi» share it; the URL hash keeps it (#aiuta=… or #interesse=…).
   const KIND={tag:['Può aiutare','aiuta'],int:['Interessi','interesse']};
   const chips=items.map(li=>[li,[...li.querySelectorAll('button[data-tag],button[data-int]')]]);
+  const idOf=li=>{try{return decodeURIComponent(li.id.slice(7))}catch{return li.id.slice(7)}};
   const keyOf=b=>b.dataset.tag!=null?['tag',b.dataset.tag]:['int',b.dataset.int];
-  let pick=null;
+  let pick=null,semQ='',semRank=null,semTimer=0,semSeq=0;
   const hit=b=>{if(!pick)return false;const[k,v]=keyOf(b);return k===pick.kind&&v===pick.key};
   const apply=()=>{
     const qv=norm(q.value),av=fa.value,sv=fs.value,cv=norm(fc.value);
     const active=Boolean(qv||av||sv||cv||pick);
+    const rank=qv&&qv===semQ?semRank:null;
+    const order=rank?[...chips].sort((a,b)=>(rank.get(idOf(a[0]))??1e9)-(rank.get(idOf(b[0]))??1e9)):chips;
+    for(const [li] of order)grid.appendChild(li);
     let shown=0;
-    for(const [li,buttons] of chips){
-      const ok=(!av||li.dataset.anno===av)&&(!sv||li.dataset.sez===sv)&&(!cv||norm(li.dataset.cit)===cv)&&(!qv||norm(li.dataset.q).includes(qv))&&(!pick||buttons.some(hit));
+    for(const [li,buttons] of order){
+      const textOk=!qv||norm(li.dataset.q).includes(qv)||(rank&&rank.has(idOf(li)));
+      const ok=(!av||li.dataset.anno===av)&&(!sv||li.dataset.sez===sv)&&(!cv||norm(li.dataset.cit)===cv)&&textOk&&(!pick||buttons.some(hit));
       for(const b of buttons)b.setAttribute('aria-pressed',String(hit(b)));
       li.hidden=!ok;if(ok)shown++;
     }
@@ -1363,10 +1368,24 @@ if(grid){
     emp.hidden=shown>0;
     cnt.textContent=shown===1?'1 scheda visibile':shown+' schede visibili';
   };
+  const runSearch=()=>{
+    clearTimeout(semTimer);
+    const raw=q.value.trim(),qv=norm(raw);
+    if(qv.length<3){semQ='';semRank=null;apply();return}
+    apply();
+    const seq=++semSeq;
+    semTimer=setTimeout(async()=>{
+      try{
+        const r=await post('/api/area/cerca',{q:raw.slice(0,200)});
+        if(seq!==semSeq)return;
+        semQ=qv;semRank=new Map((r.ids||[]).map((id,i)=>[id,i]));apply();
+      }catch{}
+    },260);
+  };
   const writeHash=()=>{const h=pick?'#'+KIND[pick.kind][1]+'='+encodeURIComponent(pick.key):'';if(location.hash!==h)history.replaceState(null,'',h||location.pathname+location.search)};
   const setPick=p=>{pick=p;apply();writeHash()};
-  const clear=()=>{q.value='';fa.value='';fs.value='';fc.value='';setPick(null)};
-  q.addEventListener('input',apply);fa.addEventListener('change',apply);fs.addEventListener('change',apply);fc.addEventListener('change',apply);
+  const clear=()=>{clearTimeout(semTimer);semSeq++;semQ='';semRank=null;q.value='';fa.value='';fs.value='';fc.value='';setPick(null)};
+  q.addEventListener('input',runSearch);fa.addEventListener('change',apply);fs.addEventListener('change',apply);fc.addEventListener('change',apply);
   rst.addEventListener('click',()=>{clear();q.focus()});if(er)er.addEventListener('click',()=>{clear();q.focus()});
   tagClear.addEventListener('click',()=>{setPick(null);q.focus()});
   grid.addEventListener('click',e=>{
@@ -2342,6 +2361,15 @@ export async function handle(request, env, ctx, url, deps) {
     }
 
     return json({ok: false, error: 'not found'}, 404);
+  }
+
+  // In-site hybrid search (lexical + stemming + related words + bge-m3 embeddings) for any verified member who can browse cards (students 14+ included).
+  if (p === '/api/area/cerca') {
+    if (!isVerified(me) || !(isStudent(me) || isAdult(me))) return json({ok: false, error: 'accesso'}, 403);
+    const q = typeof data?.q === 'string' ? data.q.trim().slice(0, 200) : '';
+    if (!q) return json({ok: true, ids: [], semantic: false});
+    const res = await search.search(env, me.id, {testo: q}, {forStudents: isStudent(me), includeSelf: true, requireAiSearch: false});
+    return json({ok: true, ids: res.hits.map(h => h.row.id), semantic: res.semantic});
   }
 
   // «Segnala» on a card the member can see: verified members, students included (they see the cards shown to students).

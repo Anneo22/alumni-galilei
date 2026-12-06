@@ -3424,4 +3424,29 @@ await t(async () => {
   assert.equal(left.find(r => r.target === 'Ugo Segnalato').targetId, null);
   assert.match(await (await W.default.fetch(req('/fondatori', {method: 'GET', cookie: 'SFR'}), e, ctx)).text(), /<strong>Ugo Segnalato \(non è più iscritto\)<\/strong>/);
 });
+
+// In-site hybrid search (/api/area/cerca): available to verified adults and students 14+, respects student visibility and unverified/demo boundaries.
+await t(async () => {
+  const f = await joinFixture();
+  const aeroAll = await f.member('Vito Spazio', {settore: 'Ingegnere aerospaziale', citta: 'Torino', presentabile: true, mostraStudenti: true}, {cookie: 'VS'});
+  const aeroAdults = await f.member('Ada SoloAdulti', {settore: 'Ingegnere aerospaziale', citta: 'Milano', presentabile: true, mostraStudenti: false}, {cookie: 'AS'});
+  f.raw.prepare('UPDATE members SET ai_search = 0, students_visible = 1 WHERE id = ?').run(aeroAll);
+  f.raw.prepare('UPDATE members SET students_visible = 0 WHERE id = ?').run(aeroAdults);
+  await f.member('Leo Studente', {ruolo: 'studente', eta: '14', anno: 2024}, {cookie: 'LS'});
+  await f.member('Nino Nuovo', {}, {nuovo: true, cookie: 'NN'});
+
+  const unv = await api(f.e, '/api/area/cerca', 'NN', {q: 'spazio'});
+  assert.equal(unv.status, 403);
+
+  const adultRes = await api(f.e, '/api/area/cerca', 'AS', {q: 'mi piace lo spazio'});
+  assert.equal(adultRes.status, 200);
+  const adultIds = (await adultRes.json()).ids;
+  assert.ok(adultIds.includes(aeroAll), 'adult finds ai_search=0 visible card via Italian related words');
+  assert.ok(adultIds.includes(aeroAdults), 'adult finds own card too');
+
+  const studRes = await api(f.e, '/api/area/cerca', 'LS', {q: 'mi piace lo spazio'});
+  assert.equal(studRes.status, 200);
+  const studIds = (await studRes.json()).ids;
+  assert.deepEqual(studIds, [aeroAll], 'student 14-17 sees only student-visible cards');
+});
 console.log(`${n} checks pass`);
