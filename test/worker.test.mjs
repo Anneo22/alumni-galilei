@@ -3357,7 +3357,7 @@ await t(async () => {
   const cardOf = id => html.split(`id="scheda-${id}"`)[1].split('</li>')[0];
   assert.match(cardOf(targetId), /<div class="card-foot"><button type="button" class="seg-btn" data-segnala="[^"]+" data-nome="Ugo Segnalato" aria-haspopup="dialog" aria-label="Segnala Ugo Segnalato">[\s\S]*?<span>Segnala<\/span><\/button><\/div>$/);
   assert.doesNotMatch(cardOf(meId), /data-segnala/);
-  assert.match(html, /<dialog class="report" id="seg-dlg"[\s\S]*?value="falso"><span>Non ha frequentato il Galilei o profilo falso<\/span>[\s\S]*?value="comportamento"><span>Comportamento scorretto<\/span>[\s\S]*?<textarea id="seg-nota" maxlength="300"/);
+  assert.match(html, /<dialog class="report" id="seg-dlg"[\s\S]*?value="falso"><span>Non ha frequentato il Galilei o profilo falso<\/span>[\s\S]*?value="spam"><span>Spam o messaggi indesiderati<\/span>[\s\S]*?value="comportamento"><span>Comportamento scorretto<\/span>[\s\S]*?<textarea id="seg-nota" maxlength="300"/);
   assert.match(html, /La segnalazione è visibile solo ai responsabili della rete\. L’identità di chi segnala resta riservata\./);
   // Demo accounts see their own world without the control, and the API refuses them: nothing reaches the founders.
   const demoHtml = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SDEMO'}), e, ctx)).text();

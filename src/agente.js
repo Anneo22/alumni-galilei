@@ -21,7 +21,7 @@ export const CLAUDE_HREF = `https://claude.ai/new?q=${enc(AGENT_PROMPT)}`;
 export const AGENT_TITLE = 'Per il tuo agente';
 // What the connector never gives, said once so neither the member nor their assistant worries (the same words in /llms.txt).
 export const AGENT_DATA = 'Il connettore non trasmette mai indirizzi email, numeri di telefono o altri recapiti, né dati relativi agli studenti: restituisce esclusivamente i contenuti resi visibili da ciascun ex studente sulla propria scheda e solo a iscritti verificati maggiorenni autenticati (a uno studente solo le schede visibili anche agli studenti).';
-export const AGENT_INTRO = 'Collega Alumni Galilei al tuo assistente per cercare iscritti nella rete e, per gli ex studenti, compilare o aggiornare il profilo.';
+export const AGENT_INTRO = 'Collega Alumni Galilei a qualsiasi assistente compatibile con MCP (Claude, Codex, Google Antigravity e altri) per cercare iscritti nella rete e, per gli ex studenti, compilare o aggiornare il profilo.';
 
 // The card itself; `extra` adds links after «Guida passo passo» (in the area: «Assistenti collegati»).
 export function agentCard({extra = ''} = {}) {

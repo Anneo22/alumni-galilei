@@ -851,7 +851,7 @@ export async function setAiSearch(env, memberId, on) {
 
 // ---- Scheduled expired-row cleanup ----
 // ---- Member reports («Segnala» on a directory card, migration 0010) ----
-export const REPORT_REASONS = Object.freeze({falso: 'Non ha frequentato il Galilei o profilo falso', comportamento: 'Comportamento scorretto'});
+export const REPORT_REASONS = Object.freeze({falso: 'Non ha frequentato il Galilei o profilo falso', spam: 'Spam o messaggi indesiderati', comportamento: 'Comportamento scorretto'});
 export const REPORT_NOTE_MAX = 300, REPORTS_PER_DAY = 5, REPORT_KEEP = 365 * DAY;
 
 // The member a reporter may report: someone else whose card the reporter can see, in the reporter's own world (demo or real).
