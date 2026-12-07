@@ -90,6 +90,7 @@ h1,h2,h3,p,figure,ol,ul{margin:0}
 h1,h2,h3{font-weight:480;line-height:1.04;letter-spacing:-.036em}
 h2{font-size:clamp(2.6rem,6.1vw,5.75rem)}
 svg{display:block}
+main,footer.base{overflow-x:clip}
 .frame{width:min(100%,var(--max));margin-inline:auto;padding-inline:var(--gutter)}
 section[id],#top{scroll-margin-top:var(--head)}
 details[id]{scroll-margin-top:calc(var(--head) + 12px)}
@@ -529,8 +530,11 @@ body > .pvhub-bar { margin: 0 !important; width: auto !important; }
 </dialog>
 <script src="/tag-aiuto.js"></script>
 <script>
-// Signed in (ag_in, set beside the session cookie): «Accedi» becomes «La tua area».
-if (/(^|; )ag_in=1/.test(document.cookie)) document.querySelectorAll('.tool-login').forEach(a => { a.textContent = 'La tua area'; a.href = '/area'; });
+// Signed in (ag_in, set beside the session cookie): replace «Accedi» + «Unisciti» with a single «La tua area» button.
+if (/(^|; )ag_in=1/.test(document.cookie)) {
+  document.querySelectorAll('.tool-login').forEach(a => { a.hidden = true; });
+  document.querySelectorAll('.tool-join').forEach(a => { a.textContent = 'La tua area'; a.href = '/area'; });
+}
 // Where the join requests go. Empty: the page shows the confirmation and nothing leaves it.
 // When set, the fields are sent there as JSON with a POST.
 const ENDPOINT = '/api/iscrizione';

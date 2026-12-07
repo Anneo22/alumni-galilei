@@ -34,6 +34,20 @@ const bad = (where, what) => fails.push(`${where}: ${what}`);
         const a = head.items[i], z = head.items[j];
         if (a.l < z.r - .5 && z.l < a.r - .5 && a.t < z.b - .5 && z.t < a.b - .5) bad(`${at} /`, `«${a.n}» overlaps «${z.n}»`);
       }
+      // Signed-in header (ag_in=1): «Unisciti» is replaced by «La tua area», zero horizontal overflow or overlap.
+      await c.addCookies([{name: 'ag_in', value: '1', url: U}]);
+      await p.goto(U + '/', {waitUntil: 'networkidle'});
+      const signedHead = await p.evaluate(() => {
+        const vis = e => e && e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden';
+        const box = e => { const r = e.getBoundingClientRect(); return {l: r.left, r: r.right, t: r.top, b: r.bottom, n: (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 20)}; };
+        const items = [...document.querySelectorAll('.mast .name, .tools > *, .seg a, .seg-login')].filter(vis).map(box);
+        return {items, sw: document.documentElement.scrollWidth - innerWidth, iw: innerWidth, hasUnisciti: items.some(x => x.n === 'Unisciti')};
+      });
+      if (signedHead.sw > 0) bad(`${at} / (signed in)`, `scrolls sideways by ${signedHead.sw}px`);
+      if (signedHead.hasUnisciti) bad(`${at} / (signed in)`, '«Unisciti» still visible while signed in');
+      for (const it of signedHead.items) if (it.l < 0 || it.r > signedHead.iw + .5) bad(`${at} / (signed in)`, `«${it.n}» leaves the screen (${Math.round(it.l)}–${Math.round(it.r)})`);
+      await c.clearCookies();
+      await p.goto(U + '/', {waitUntil: 'networkidle'});
       for (const tab of ['chi-siamo', 'domande', 'chi-siamo']) {
         await p.tap(`.seg a[href="#${tab}"]`); await p.waitForTimeout(1700);
         const r = await p.evaluate(id => {
