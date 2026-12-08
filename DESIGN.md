@@ -11,7 +11,7 @@ Una rete di persone. Ex studenti e studenti del Galilei collegati da fili, diseg
 - Nel testo si scrive **Alumni Galilei · Potenza**, o semplicemente **la rete**. Non «AG»: le due lettere vivono solo dentro il logo.
 - Nel logo il nome si scrive «Alumni *Galilei*», con Galilei in corsivo.
 - Bio: «La rete del Galilei, di ieri e di oggi. / Rete indipendente di Alumni e studenti / Liceo Scientifico G. Galilei · Potenza»
-- Frase di apertura: «Alumni Galilei nasce per tenere vivi i legami nati al Galilei: mettere in comune relazioni, competenze ed esperienze e farne una rete attiva che aiuti a crescere nel lavoro e nella cultura.»
+- Frase di apertura: «Alumni Galilei nasce per tenere vivi i legami nati a scuola: mettere in comune relazioni, competenze ed esperienze e farne una rete attiva che aiuti a crescere nel lavoro e nella cultura.»
 
 ## Logo
 
@@ -110,5 +110,5 @@ Tutti a licenza libera (OFL), si scaricano completi da Google Fonts. Titoli in S
 
 ## Le email
 
-Arrivano solo alla casella della rete: richieste d'iscrizione, candidature, segnalazioni, richieste di verifica della maggiore età e di nuovo link d'accesso. Stessa impaginazione per tutte: il logo in alto, su un suo riquadro chiaro (così resta leggibile anche quando Gmail inverte i colori in modalità scura), una scheda bianca con un titolo che dice chi e cosa («Mario Rossi chiede di entrare»), i dati in righe, al massimo due pulsanti (quello principale petrolio, l'altro solo bordato), una nota piccola sotto. In modalità scura la scheda diventa notte e il pulsante principale oro. Il codice è in `sito/src/worker.js` (`letter`).
+Arrivano solo alla casella della rete: richieste d'iscrizione, candidature, segnalazioni, richieste di verifica della maggiore età e di verifica di chi non conosce altri iscritti. Il nuovo link d'accesso chiesto da Accedi va invece direttamente all'iscritto. Stessa impaginazione per tutte: il logo in alto, su un suo riquadro chiaro (così resta leggibile anche quando Gmail inverte i colori in modalità scura), una scheda bianca con un titolo che dice chi e cosa («Mario Rossi chiede di entrare»), i dati in righe, al massimo due pulsanti (quello principale petrolio, l'altro solo bordato), una nota piccola sotto. In modalità scura la scheda diventa notte e il pulsante principale oro. Il codice è in `sito/src/worker.js` (`letter`).
 

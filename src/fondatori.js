@@ -275,7 +275,7 @@ export function page({pending = [], regola = {verified: 0, required: 1, counts: 
 
   const recReqBlock = `<div class="subsec" id="richieste-recupero"><h3>Richieste di recupero accesso</h3>${pendingRecovery.length
     ? `<ul class="rows" id="rec-list">${pendingRecovery.map(r => `<li class="r r-col" id="rec-row-${esc(r.id)}"><div class="r-main"><strong>${esc(r.nome)}</strong><span>${esc(r.email)}${r.at ? ` · ${esc(when(r.at))}` : ''}</span></div><div class="acts"><button type="button" class="b ghost" id="rec-nuovo-${esc(r.id)}" data-member-act="nuovo" data-member-id="${esc(r.id)}" data-scope="rec" aria-label="Crea nuovo link d’accesso per ${esc(r.nome)}">Crea nuovo link</button></div><p class="st" id="st-rec-${esc(r.id)}" role="status"></p><div class="draft-out" id="draft-rec-${esc(r.id)}" hidden></div></li>`).join('')}</ul>`
-    : '<p class="q">Le richieste di recupero accesso arrivano nella casella della rete (qui compaiono solo quelle dell’ultima ora).</p>'}<p class="q"><a id="inbox-search-recupero" href="${INBOX_SEARCH_REC}" target="_blank" rel="noopener noreferrer">Cerca richieste «Accesso» nella casella Gmail</a></p></div>`;
+    : '<p class="q">Il nuovo link d’accesso chiesto da Accedi arriva direttamente all’iscritto: qui non serve fare nulla.</p>'}<p class="q"><a id="inbox-search-recupero" href="${INBOX_SEARCH_REC}" target="_blank" rel="noopener noreferrer">Cerca richieste «Accesso» nella casella Gmail</a></p></div>`;
 
   // 3. Members tile (searchable + inline actions + Telegram join reset)
   const memberRows = members.map(m => {

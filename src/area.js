@@ -680,7 +680,7 @@ h1{font:450 clamp(2.25rem,6vw,3rem)/1.04 Source,Georgia,serif;letter-spacing:-.0
 h2{font:480 clamp(1.6rem,2.6vw,2.35rem)/1.08 Source,Georgia,serif;letter-spacing:-.03em;margin:0 0 12px}
 h3{font:600 1.125rem/1.3 Source,Georgia,serif;margin:0 0 8px}
 p{margin:0 0 12px;color:var(--q)}
-.hello{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);gap:clamp(32px,6vw,96px);align-items:center}.hello p{max-width:50ch;font-size:clamp(1.0625rem,1.3vw,1.25rem);line-height:1.5}.hello .empty{margin-top:24px;font-size:1rem}
+.hello{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);gap:clamp(32px,6vw,96px);align-items:center}.hello p{max-width:50ch;font-size:clamp(1.0625rem,1.3vw,1.25rem);line-height:1.5}.hello .empty{margin-top:24px;font-size:1rem}.hello .pk-tip{margin-top:14px;font:500 .9375rem/1.45 Commissioner,system-ui,sans-serif;color:var(--q)}.pk-tip a{color:var(--a)}
 .crumb{display:inline-flex;align-items:center;gap:6px;min-height:40px;margin-bottom:10px;font:560 .9375rem Commissioner,system-ui,sans-serif;color:var(--q);text-decoration:none}@media (hover:hover) and (pointer:fine){.crumb:hover{color:var(--i)}}
 .part{display:grid;grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr);gap:clamp(32px,8vw,120px);align-items:start;margin-top:clamp(56px,7vw,108px)}.part.first{margin-top:clamp(24px,3vw,40px)}.part>header{position:sticky;top:112px}.part>header p{max-width:34ch}.part>div{max-width:640px;min-width:0}
 .box{background:var(--c);border:1px solid var(--r);border-radius:10px;padding:28px 24px}.box+.box{margin-top:18px}
@@ -956,7 +956,7 @@ function areaSearchItems(me, env, cards = []) {
   if (verified) items.push({t: 'Per il tuo agente', d: 'Area · Collegamento ad assistenti AI: Claude, ChatGPT, Codex, Antigravity e altri client MCP.', q: 'agente assistente ai intelligenza artificiale claude chatgpt codex antigravity gemini vscode mcp prompt connettore collega', h: '/area#agente'});
   items.push(
     {t: 'Password', d: 'Impostazioni · Aggiungi o modifica la password di accesso all’area riservata.', q: 'password accesso credenziali cambia imposta impostazioni', h: '/area/impostazioni#password'},
-    {t: 'Passkey', d: 'Impostazioni · Gestisci le passkey registrate sull’account.', q: 'passkey chiave chiavi accesso impronta viso biometrico rimuovi impostazioni', h: '/area/impostazioni#passkey'},
+    {t: 'Passkey', d: 'Impostazioni · Aggiungi una passkey o gestisci quelle registrate sull’account.', q: 'passkey chiave chiavi accesso impronta viso biometrico rimuovi impostazioni', h: '/area/impostazioni#passkey'},
     {t: 'Sessioni attive', d: 'Impostazioni · Dispositivi autenticati negli ultimi 30 giorni e chiusura delle altre sessioni.', q: 'sessioni attive dispositivi browser chiudi revoca sicurezza impostazioni', h: '/area/impostazioni#sessioni'},
   );
   if (!adult) {
@@ -1047,10 +1047,10 @@ go.onclick=async()=>{st.textContent='';if(!window.PublicKeyCredential){st.textCo
 try{const o=await post('/api/chiave/inizio',{t});const cred=await navigator.credentials.create({publicKey:{challenge:unb64u(o.c),rp:{id:location.hostname,name:'Alumni Galilei'},user:{id:unb64u(o.uid),name:o.name,displayName:o.name},pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{residentKey:'required',userVerification:'preferred'},attestation:'none',timeout:120000}});
 const r=cred.response;if(!r.getPublicKey){st.textContent=${jsJson(NOKEY)};return}
 await post('/api/chiave/fine',{t,c:o.c,id:b64u(cred.rawId),cd:b64u(r.clientDataJSON),spki:b64u(r.getPublicKey()),alg:r.getPublicKeyAlgorithm()});location.href='/area'}
-catch(e){st.textContent=e.message==='scaduto'?'Questo link è scaduto o è già stato utilizzato. Scrivi a info@alumnigalileipz.org per richiederne uno nuovo.':'Operazione non riuscita. Riprova oppure imposta una password qui sotto.'}go.removeAttribute('aria-busy')};
+catch(e){st.textContent=e.message==='scaduto'?'Questo link è scaduto o è già stato utilizzato. Richiedine uno nuovo dalla pagina Accedi, in «Recupero dell’accesso».':'Operazione non riuscita. Riprova oppure imposta una password qui sotto.'}go.removeAttribute('aria-busy')};
 document.getElementById('pw').onsubmit=async e=>{e.preventDefault();const s2=document.getElementById('st2'),a=document.getElementById('p1').value,b=document.getElementById('p2').value;
 if(a.length<10){s2.textContent='La password deve contenere almeno 10 caratteri.';return}if(a!==b){s2.textContent='Le password inserite non coincidono.';return}
-try{await post('/api/chiave/password',{t,pw:a});location.href='/area'}catch(x){s2.textContent=x.message==='scaduto'?'Questo link è scaduto o è già stato utilizzato. Scrivi a info@alumnigalileipz.org per richiederne uno nuovo.':'Operazione non riuscita. Riprova.'}}`, door: true, referrer: 'no-referrer'});
+try{await post('/api/chiave/password',{t,pw:a});location.href='/area'}catch(x){s2.textContent=x.message==='scaduto'?'Questo link è scaduto o è già stato utilizzato. Richiedine uno nuovo dalla pagina Accedi, in «Recupero dell’accesso».':'Operazione non riuscita. Riprova.'}}`, door: true, referrer: 'no-referrer'});
 }
 
 export function founderConfirmPage({title, summary, extraForm = '', buttonLabel, needReauthNote = '', info, env, back = '<a href="/fondatori">Torna alla Dashboard fondatori</a>', status = 200, referrer = 'no-referrer'}) {
@@ -1076,7 +1076,7 @@ function loginPage(googleId, next = '/area') {
   const google = googleId ? `<div id="gbtn" class="gbtn"></div><p class="hint google-note">Google può usare cookie tecnici propri per l’accesso. <a href="/cookie">Cookie</a></p><p class="st" id="st3" role="status"></p>` : '';
   return shell('Accedi', {main: `<h1>Accedi</h1><div class="box"><button class="b wide" id="go">Accedi con la passkey</button><p class="st" id="st" role="status"></p>${google}
 <p class="or"><span>oppure con email e password</span></p><form id="pw"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required><label for="pp">Password</label><input id="pp" type="password" autocomplete="current-password" required><button class="b ghost wide" style="margin-top:16px">Accedi con la password</button><p class="st" id="st2" role="status"></p></form></div>
-<details class="help"><summary>Recupero dell’accesso</summary><form id="aiuto"><p>Inserisci l’indirizzo email di iscrizione: la richiesta viene inoltrata ai responsabili della rete per l’invio di un nuovo link di accesso.</p><label for="ae">Email</label><input id="ae" type="email" autocomplete="email" required><button class="b ghost" style="margin-top:14px">Richiedi un nuovo link</button><p class="st" id="st4" role="status"></p></form></details>`},
+<details class="help"><summary>Recupero dell’accesso</summary><form id="aiuto"><p>Inserisci l’indirizzo email di iscrizione: riceverai subito un nuovo link di accesso.</p><label for="ae">Email</label><input id="ae" type="email" autocomplete="email" required><button class="b ghost" style="margin-top:14px">Richiedi un nuovo link</button><p class="st" id="st4" role="status"></p></form></details>`},
     {script: `const NEXT=${jsJson(dest)},st=document.getElementById('st'),go=document.getElementById('go');
 go.onclick=async()=>{st.textContent='';if(!window.PublicKeyCredential){st.textContent=${jsJson(NOKEY)};return}go.setAttribute('aria-busy','true');
 try{const o=await post('/api/chiave/sfida',{});const a=await navigator.credentials.get({publicKey:{challenge:unb64u(o.c),rpId:location.hostname,userVerification:'preferred',timeout:120000}});const r=a.response;
@@ -1085,7 +1085,7 @@ catch(e){st.textContent='Accesso non riuscito. In caso di cambio dispositivo, ut
 document.getElementById('pw').onsubmit=async e=>{e.preventDefault();const s2=document.getElementById('st2');
 try{await post('/api/chiave/entra-password',{email:document.getElementById('em').value.trim(),pw:document.getElementById('pp').value});location.href=NEXT}catch(x){s2.textContent=x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Email o password non corrette.'}};
 document.getElementById('aiuto').onsubmit=async e=>{e.preventDefault();const s4=document.getElementById('st4'),b=e.target.querySelector('button');b.setAttribute('aria-busy','true');
-try{await post('/api/chiave/aiuto',{email:document.getElementById('ae').value.trim()});s4.textContent='Richiesta inviata. Se l’indirizzo corrisponde a un iscritto, verrà inviato un nuovo link di accesso.';b.disabled=true}catch(x){s4.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Invio non riuscito. Riprova.'}b.removeAttribute('aria-busy')};
+try{await post('/api/chiave/aiuto',{email:document.getElementById('ae').value.trim()});s4.textContent='Se l’indirizzo corrisponde a un iscritto, a breve riceverai un’email con il nuovo link. Controlla anche lo spam.';b.disabled=true}catch(x){s4.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Invio non riuscito. Riprova.'}b.removeAttribute('aria-busy')};
 ${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('gbtn');google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{const s3=document.getElementById('st3');s3.textContent='';try{await post('/api/chiave/google',{credential:r.credential});location.href=NEXT}catch(x){s3.textContent='Questo account Google non corrisponde ad alcun iscritto. Utilizza l’indirizzo email di iscrizione.'}}});
 google.accounts.id.renderButton(el,{type:'standard',theme:(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',size:'large',text:'signin_with',shape:'rectangular',logo_alignment:'center',width:Math.min(400,Math.round(el.clientWidth)),locale:'it'})};` : ''}`, door: true, google: Boolean(googleId)});
 }
@@ -1293,7 +1293,8 @@ catch(x){card.querySelectorAll('button').forEach(y=>y.disabled=false);st.textCon
 function areaPage(me, cards, env, {inbox = [], people = [], sent = [], link = '', required = 1, invite = null} = {}) {
   const wa = env.WHATSAPP_URL || '', hasTg = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
   const adult = isAdult(me), v = me.v, student = isStudent(me), verified = isVerified(me), showTg = adult && hasTg;
-  const hello = text => `<section class="hello"><div><h1>Area riservata</h1>${text}</div><svg class="net" id="net-you" viewBox="0 0 360 170" aria-hidden="true">${STARS.you}</svg></section>`;
+  const pkTip = me.demo || me.keys?.length ? '' : '<p class="pk-tip">Consiglio: <a href="/area/impostazioni#passkey">aggiungi una passkey</a> per entrare con impronta, volto o codice del dispositivo, senza password.</p>';
+  const hello = text => `<section class="hello"><div><h1>Area riservata</h1>${text}${pkTip}</div><svg class="net" id="net-you" viewBox="0 0 360 170" aria-hidden="true">${STARS.you}</svg></section>`;
   if (!verified) {
     const paused = conferme.state(me).paused;
     const main = paused ? pausedMain(me, link)
@@ -1773,9 +1774,12 @@ function impostazioniPage(me, curSid, env, sessions = [], cards = [], assistants
   const hasPw = Boolean(me.pw);
   const canRemoveKey = (me.keys?.length || 0) > 1 || hasPw || hasGoogle;
 
-  const reauthUi = !hasPw ? `<div class="reauth-box" id="reauth-box"><p style="margin:0;color:var(--i)"><strong>Conferma la tua identità prima di aggiungere una password</strong></p><p class="hint">Per motivi di sicurezza è richiesta una verifica recente dell’identità prima di modificare le credenziali.</p><div class="reauth-acts">${hasPasskey ? '<button type="button" class="b ghost sm" id="ra-pk" data-ra-pk>Conferma con la passkey</button>' : ''}${hasGoogle ? '<div id="ra-g" class="gbtn" style="margin-top:0"></div>' : ''}</div><p class="st" id="st-ra" role="status"></p></div>` : '';
+  const reauthUi = !hasPw ? `<div class="reauth-box" id="reauth-box"><p style="margin:0;color:var(--i)"><strong>Conferma la tua identità</strong></p><p class="hint">Per motivi di sicurezza, prima di aggiungere una passkey o una password è richiesta una verifica recente dell’identità.</p><div class="reauth-acts">${hasPasskey ? '<button type="button" class="b ghost sm" id="ra-pk" data-ra-pk>Conferma con la passkey</button>' : ''}${hasGoogle ? '<div id="ra-g" class="gbtn" style="margin-top:0"></div>' : ''}</div><p class="st" id="st-ra" role="status"></p></div>` : '';
 
-  const pwSection = `<section class="part first" id="password"><header><h2>Accesso e password</h2><p>${hasPasskey || hasGoogle ? 'La password è facoltativa in caso di accesso tramite passkey (chiave di accesso) o Google.' : 'Lunghezza minima: 10 caratteri.'}</p><p class="hint">In caso di cambio dispositivo o smarrimento della password è possibile richiedere un nuovo link di accesso dalla pagina <a href="/accedi">Accedi</a>.</p></header><div><div class="box"${hasPasskey ? '' : ' id="passkey"'}>${reauthUi}<form id="npw">
+  // The passkey is the recommended way in: it can be added at any time, also after signing in with Google or a password.
+  const passkeyBox = `<div class="box" id="passkey"><h3>Passkey</h3><p class="hint" style="margin-top:0">Il metodo di accesso consigliato: niente password da ricordare, si entra con impronta, volto o codice del dispositivo. Puoi salvarla sul telefono, sul computer o nel tuo gestore di password.</p>${hasPasskey ? `<p class="hint">${me.keys.length === 1 ? '1 passkey registrata' : `${me.keys.length} passkey registrate`} su questo account.</p><ul class="rows">${me.keys.map((k, idx) => `<li><div><strong>Passkey ${idx + 1}</strong><span>Aggiunta: ${esc(formatWhen(k.at))}</span></div>${canRemoveKey ? `<button type="button" class="b ghost sm" data-del-key="${esc(k.id)}">Rimuovi</button>` : ''}</li>`).join('')}</ul>` : ''}${me.keys?.length >= 5 ? '' : `${hasPw ? '<label for="pk-cpw">Password attuale, per confermare la tua identità</label><input id="pk-cpw" type="password" autocomplete="current-password">' : ''}<button type="button" class="b" id="pk-add" style="margin-top:14px">${hasPasskey ? 'Aggiungi un’altra passkey' : 'Aggiungi una passkey'}</button>`}<p class="st" id="st-key" role="status"></p></div>`;
+
+  const pwSection = `<section class="part first" id="password"><header><h2>Accesso e password</h2><p>${hasPasskey || hasGoogle ? 'La password è facoltativa in caso di accesso tramite passkey (chiave di accesso) o Google.' : 'Lunghezza minima: 10 caratteri.'}</p><p class="hint">In caso di cambio dispositivo o smarrimento della password è possibile richiedere un nuovo link di accesso dalla pagina <a href="/accedi">Accedi</a>.</p></header><div>${reauthUi ? `<div class="box">${reauthUi}</div>` : ''}${passkeyBox}<div class="box"><form id="npw">
 ${hasPw ? '<label for="cpw">Password attuale</label><input id="cpw" type="password" autocomplete="current-password" required>' : ''}
 <label for="n1">${hasPw ? 'Nuova password' : 'Imposta password (facoltativa)'} (almeno 10 caratteri)</label>
 <input id="n1" type="password" autocomplete="new-password" minlength="10" required>
@@ -1783,7 +1787,6 @@ ${hasPw ? '<label for="cpw">Password attuale</label><input id="cpw" type="passwo
 <input id="n2" type="password" autocomplete="new-password" minlength="10" required>
 <button class="b" style="margin-top:16px">${hasPw ? 'Aggiorna la password' : 'Aggiungi password'}</button>
 <p class="st" id="st-pw" role="status"></p></form></div>
-${hasPasskey ? `<div class="box" id="passkey"><h3>Passkey</h3><p class="hint" style="margin-top:0">${me.keys.length === 1 ? '1 passkey registrata' : `${me.keys.length} passkey registrate`} su questo account.</p><ul class="rows">${me.keys.map((k, idx) => `<li><div><strong>Passkey ${idx + 1}</strong><span>Aggiunta: ${esc(formatWhen(k.at))}</span></div>${canRemoveKey ? `<button type="button" class="b ghost sm" data-del-key="${esc(k.id)}">Rimuovi</button>` : ''}</li>`).join('')}</ul><p class="st" id="st-key" role="status"></p></div>` : ''}
 </div></section>`;
 
   const sessSection = `<section class="part" id="sessioni"><header><h2>Sessioni attive</h2><p>Dispositivi autenticati negli ultimi 30 giorni. Le altre sessioni possono essere chiuse in qualsiasi momento.</p></header><div><div class="box">${sessions.length ? `<ul class="rows" id="ses-list">${sessions.map(s => `<li><div><strong>${esc(s.label || 'Browser')}${s.sid === curSid ? '<span class="badge">Questa sessione</span>' : ''}</strong><span>Accesso: ${esc(formatWhen(s.at))}</span></div>${s.sid && s.sid !== curSid ? `<button type="button" class="b ghost sm" data-rev-ses="${esc(s.sid)}">Chiudi</button>` : ''}</li>`).join('')}</ul>` : '<p style="margin:0">Questa sessione è attiva.</p>'}${otherSessions.length ? '<p style="margin:16px 0 0"><button type="button" class="b ghost sm" id="rev-all">Chiudi tutte le altre sessioni</button></p>' : ''}<p class="st" id="st-ses" role="status"></p></div></div></section>`;
@@ -1814,6 +1817,13 @@ document.querySelectorAll('[data-rev-ses]').forEach(b=>b.onclick=async()=>{b.dis
 const revAll=document.getElementById('rev-all');
 if(revAll){revAll.onclick=async()=>{revAll.disabled=true;try{await post('/api/area/sessioni/revoca',{altre:true});document.querySelectorAll('[data-rev-ses]').forEach(b=>b.closest('li').remove());revAll.remove();say('st-ses','Tutte le altre sessioni sono state chiuse.')}catch(x){revAll.disabled=false;say('st-ses','Operazione non riuscita. Riprova.')}}}
 document.querySelectorAll('[data-del-key]').forEach(b=>b.onclick=async()=>{if(!confirm('Rimuovere questa passkey?'))return;b.disabled=true;try{await post('/api/area/chiave/rimuovi',{id:b.dataset.delKey});b.closest('li').remove();say('st-key','Passkey rimossa.')}catch(x){b.disabled=false;say('st-key',x.message==='riautentica'?'Conferma prima la tua identità o inserisci la password attuale.':x.message==='ultima'?'Non è possibile rimuovere l’unico metodo di accesso attivo.':'Operazione non riuscita. Riprova.')}});
+const pkAdd=document.getElementById('pk-add');
+if(pkAdd){pkAdd.onclick=async()=>{say('st-key','');if(!window.PublicKeyCredential){say('st-key',${jsJson(NOKEY)});return}pkAdd.setAttribute('aria-busy','true');
+try{const cp=document.getElementById('pk-cpw');const o=await post('/api/area/chiave/nuova',cp&&cp.value?{currentPw:cp.value}:{});
+const cred=await navigator.credentials.create({publicKey:{challenge:unb64u(o.c),rp:{id:location.hostname,name:'Alumni Galilei'},user:{id:unb64u(o.uid),name:o.email,displayName:o.name},pubKeyCredParams:[{type:'public-key',alg:-7}],excludeCredentials:o.ex.map(id=>({type:'public-key',id:unb64u(id)})),authenticatorSelection:{residentKey:'required',userVerification:'preferred'},attestation:'none',timeout:120000}});
+const r=cred.response;if(!r.getPublicKey){say('st-key',${jsJson(NOKEY)});pkAdd.removeAttribute('aria-busy');return}
+await post('/api/area/chiave/aggiungi',{c:o.c,id:b64u(cred.rawId),cd:b64u(r.clientDataJSON),spki:b64u(r.getPublicKey()),alg:r.getPublicKeyAlgorithm()});say('st-key','Passkey aggiunta.');location.hash='passkey';location.reload()}
+catch(x){say('st-key',x.message==='riautentica'?${jsJson(hasPw ? 'Inserisci la password attuale per confermare la tua identità.' : 'Conferma prima la tua identità qui sopra, poi riprova.')}:x.message==='bloccato'?'Troppi tentativi: riprova tra 15 minuti.':x.name==='InvalidStateError'?'Su questo dispositivo o gestore c’è già una passkey per il tuo account.':x.name==='NotAllowedError'?'Operazione annullata.':'Operazione non riuscita. Riprova.')}pkAdd.removeAttribute('aria-busy')}}
 const askA=document.getElementById('ask-adult');
 if(askA){askA.onclick=async()=>{askA.setAttribute('aria-busy','true');try{await post('/api/area/maggiorenne',{});askA.disabled=true;say('st-adult','Richiesta inviata: riceverai un’email a verifica completata.')}catch(x){say('st-adult','Invio non riuscito. Riprova tra un minuto.')}askA.removeAttribute('aria-busy')}}
 const lok=document.getElementById('leave-ok'),lgo=document.getElementById('leave-go'),lpw=document.getElementById('leave-pw');
@@ -1993,9 +2003,10 @@ export async function handle(request, env, ctx, url, deps) {
     if (!b.ok) return b.error;
     const email = String(data.email || '').trim().toLowerCase().slice(0, 200);
     const m = email && await store.getMemberByEmail(env, email);
-    if (m && !m.demo && !(await store.getThrottle(env, `aiuto:${m.id}`))) {  // a demo account never writes to the founders
-      await store.setThrottle(env, {key: `aiuto:${m.id}`, memberId: m.id, ttl: 3600});
-      await deps.queue(env, ctx, deps.mails.recupero(m.v, new Date().toISOString(), await deps.link(env, '/api/accesso', {id: m.id, a: 'nuovo'})), false);
+    // The new one-use link goes straight to the address the member signed up with, at most once every 15 minutes.
+    if (m && !m.demo && !(await store.getThrottle(env, `link:${m.id}`))) {
+      await store.setThrottle(env, {key: `link:${m.id}`, memberId: m.id, ttl: 900});
+      await deps.infoQueue(env, ctx, deps.accessLinkMail(m.v, await invite(env, m.id, origin)));
       await b.commit();
     }
     return json({ok: true});
@@ -2148,6 +2159,24 @@ export async function handle(request, env, ctx, url, deps) {
     const deletedHash = await store.deleteSessionBySid(env, me.id, sid);
     if (!deletedHash) return json({ok: false, error: 'sessione'}, 404);
     if (deletedHash === info.tokenHash) return json({ok: true}, 200, {'Set-Cookie': LOGOUT});
+    return json({ok: true});
+  }
+
+  // Add a passkey from Impostazioni: a registration challenge bound to this member, issued only after a recent identity check.
+  if (p === '/api/area/chiave/nuova') {
+    const ra = await requireReauth();
+    if (!ra.ok) return ra.res;
+    const keys = Array.isArray(me.keys) ? me.keys : [];
+    if (keys.length >= 5) return json({ok: false, error: 'limite'}, 400);
+    return json({ok: true, c: await newChallenge(env, {kind: 'reg', id: me.id}), uid: b64u(enc.encode(me.id)), name: me.v.nome, email: me.v.email, ex: keys.map(k => k.id)});
+  }
+  if (p === '/api/area/chiave/aggiungi') {
+    const ch = await takeChallenge(env, data.c);
+    if (!ch || ch.kind !== 'reg' || ch.id !== me.id) return json({ok: false, error: 'scaduto'}, 410);
+    if (data.alg !== -7 || typeof data.id !== 'string' || !data.id || !checkClient(unb64u(data.cd), 'webauthn.create', data.c, origin)) return json({ok: false, error: 'chiave'}, 400);
+    try { await crypto.subtle.importKey('spki', unb64u(data.spki), {name: 'ECDSA', namedCurve: 'P-256'}, false, ['verify']); } catch { return json({ok: false, error: 'chiave'}, 400); }
+    me.keys = [...(me.keys || []).filter(k => k.id !== data.id), {id: data.id.slice(0, 200), spki: data.spki, at: new Date().toISOString(), signCount: 0}].slice(-5);
+    await saveMember(env, me);
     return json({ok: true});
   }
 

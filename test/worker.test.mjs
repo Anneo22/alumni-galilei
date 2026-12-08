@@ -656,16 +656,59 @@ await t(async () => {
   assert.equal((await W.default.fetch(req('/area', {method: 'GET', cookie: s1}), e, ctx)).headers.get('Location'), '/accedi');
 });
 
+// ---- Impostazioni: add a passkey after signing in with Google (or a password) ----
+await t(async () => {
+  const {db} = mkD1(), {kv} = mkKv(), e = {...env, AREA: '1', GOOGLE_CLIENT_ID: 'CID', DB: db, MESSAGGI: kv, MAIL: {send: async () => {}}};
+  const id = await A.createMember(e, {...v}), other = await A.createMember(e, {...v, email: 'o@x.it', nome: 'Olga Altra'});
+  await seedSession(e, 'GG', id); await seedSession(e, 'OO', other);
+  const deps = {readJson: async r => ({data: await r.json()}), queue: async () => {}, mails, link, googleKeys: async () => [gjwk]};
+  const call = (path, body, c = 'GG') => A.handle(req(path, {body, cookie: c}), e, ctx, new URL('https://alumnigalileipz.org' + path), deps);
+  const get = async path => (await W.default.fetch(req(path, {method: 'GET', cookie: 'GG'}), e, ctx)).text();
+  // No passkey yet: the home suggests one, Impostazioni offers it (Google re-auth, no password field).
+  assert.match(await get('/area'), /class="pk-tip">Consiglio: <a href="\/area\/impostazioni#passkey">aggiungi una passkey<\/a>/);
+  const imp = await get('/area/impostazioni');
+  assert.match(imp, /<div class="box" id="passkey"><h3>Passkey<\/h3><p class="hint"[^>]*>Il metodo di accesso consigliato/);
+  assert.match(imp, /id="pk-add"[^>]*>Aggiungi una passkey</); assert.doesNotMatch(imp, /id="pk-cpw"/);
+  assert.match(imp, /<strong>Conferma la tua identità<\/strong>/); assert.match(imp, /id="ra-g"/);
+  // A challenge only after a recent identity check.
+  assert.equal((await call('/api/area/chiave/nuova', {})).status, 403);
+  assert.equal((await call('/api/area/riautentica', {credential: await mkGoogleTok()})).status, 200);
+  const o = await (await call('/api/area/chiave/nuova', {})).json();
+  assert.equal(o.email, 'm@x.it'); assert.deepEqual(o.ex, []); assert.equal(Buffer.from(o.uid, 'base64url').toString(), id);
+  const cd = c => Buffer.from(JSON.stringify({type: 'webauthn.create', challenge: c, origin: 'https://alumnigalileipz.org'})).toString('base64url');
+  const body = c => ({c, id: 'pkNew', cd: cd(c), spki: Buffer.from(spki).toString('base64url'), alg: -7});
+  // Bound to this member: another session cannot use it.
+  assert.equal((await call('/api/area/chiave/aggiungi', body(o.c), 'OO')).status, 410);
+  const o2 = await (await call('/api/area/chiave/nuova', {})).json();
+  assert.equal((await call('/api/area/chiave/aggiungi', {...body(o2.c), alg: -257})).status, 400);
+  const o3 = await (await call('/api/area/chiave/nuova', {})).json();
+  assert.equal((await call('/api/area/chiave/aggiungi', body(o3.c))).status, 200);
+  assert.equal((await call('/api/area/chiave/aggiungi', body(o3.c))).status, 410);  // single use
+  assert.deepEqual((await S.getMember(e, id)).keys.map(k => k.id), ['pkNew']); assert.equal((await S.getMember(e, other)).keys.length, 0);
+  assert.doesNotMatch(await get('/area'), /class="pk-tip"/);
+  assert.match(await get('/area/impostazioni'), /1 passkey registrata[\s\S]*>Aggiungi un’altra passkey</);
+  // With a password: the current password confirms it in the same step.
+  const m = await S.getMember(e, other); m.pw = await A.hashPassword('password di olga 1'); await S.saveMember(e, m);
+  assert.match((await (await W.default.fetch(req('/area/impostazioni', {method: 'GET', cookie: 'OO'}), e, ctx)).text()), /id="pk-cpw"/);
+  assert.equal((await call('/api/area/chiave/nuova', {currentPw: 'sbagliata 12345'}, 'OO')).status, 403);
+  assert.equal((await call('/api/area/chiave/nuova', {currentPw: 'password di olga 1'}, 'OO')).status, 200);
+});
+
 // ---- forgotten access ----
 await t(async () => {
   const {db} = mkD1(), {kv} = mkKv(), e = {...env, DB: db, MESSAGGI: kv}, sent = [];
   const id = await A.createMember(e, {...v});
-  const deps = {readJson: async r => ({data: await r.json()}), queue: async (_e, _c, m) => sent.push(m), mails, link};
+  // The new one-use link goes straight to the member (from info@), with no founder in between; the founders' inbox gets nothing.
+  const founders = [];
+  const deps = {readJson: async r => ({data: await r.json()}), queue: async (_e, _c, m) => founders.push(m), infoQueue: async (_e, _c, m) => sent.push(m), accessLinkMail: W.accessLinkMail, mails, link};
   const ask = email => A.handle(new Request('https://alumnigalileipz.org/api/chiave/aiuto', {method: 'POST', body: JSON.stringify({email})}), e, {}, new URL('https://alumnigalileipz.org/api/chiave/aiuto'), deps);
   assert.equal((await ask('nessuno@x.it')).status, 200); assert.equal(sent.length, 0);
-  assert.equal((await ask('M@x.it')).status, 200); assert.equal(sent.length, 1);
-  assert.match(sent[0].subject, /^Accesso: Mario Rossi/); assert.match(sent[0].text, new RegExp(`/api/accesso\\?id=${id}&a=nuovo&exp=\\d+&s=`)); assert.equal(sent[0].replyTo, 'm@x.it');
-  await ask('m@x.it'); assert.equal(sent.length, 1);
+  assert.equal((await ask('M@x.it')).status, 200); assert.equal(sent.length, 1); assert.equal(founders.length, 0);
+  assert.equal(sent[0].to, 'm@x.it'); assert.equal(sent[0].subject, 'Nuovo link di accesso all’area riservata');
+  assert.match(sent[0].text, /^Gentile Mario Rossi,[\s\S]*monouso e valido per 30 giorni[\s\S]*Se non l’hai richiesto tu, ignora questa email/);
+  const t0 = sent[0].text.match(/\/attiva\?t=(\S+)/)[1];
+  assert.equal(await S.peekInvite(e, t0), id);
+  await ask('m@x.it'); assert.equal(sent.length, 1);  // once every 15 minutes
 });
 
 // ---- founders' dashboard (synthetic identities only) ----

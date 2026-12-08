@@ -230,6 +230,10 @@ export async function telegramInvite(env, v, fetcher = fetch, ttl = 30 * DAY) {
   return (await telegramInviteWithLabel(env, v, fetcher, ttl)).link;
 }
 
+// A new access link the member asked for from Accedi, sent from info@ to the sign-up address.
+export const accessLinkMail = (v, inv) => ({to: v.email, subject: 'Nuovo link di accesso all’area riservata',
+  text: `Gentile ${v.nome},\n\necco il nuovo link di accesso all’area riservata: ${inv}\nIl link è monouso e valido per 30 giorni: consente di creare una passkey o di impostare una password.\n\nSe non l’hai richiesto tu, ignora questa email: il tuo accesso resta invariato.${FIRMA}`});
+
 // The welcome, sent from info@ at sign-up: the access link, then how to get confirmed. Groups open only once verified.
 export function welcome(v, {invito = '', link: personale = '', required = 1, invitato = ''} = {}) {
   const chi = required > 1 ? 'due iscritti verificati confermano' : 'un iscritto verificato conferma';
@@ -324,11 +328,6 @@ export const mails = {
     const foot = `Arrivata il ${when(at)} dalle Impostazioni dell’area riservata. Verificate che abbia compiuto 18 anni prima di confermare: la conferma apre l’invito al gruppo Telegram.`;
     return {subject: `Maggiorenne: ${v.nome}`, replyTo: v.email, text: `${title}\n${lead}\n${v.email}\n\nConferma maggiore età: ${conferma}\n\n${foot}`,
       html: letter({title, preview: 'Richiesta di passaggio alle funzionalità per maggiorenni.', lead, rows: [['Email', v.email]], buttons: [{href: conferma, label: 'Conferma maggiore età'}], foot})};
-  },
-  recupero: (v, at, nuovo) => {
-    const title = `${v.nome} chiede un nuovo link d’accesso`, foot = `Arrivata il ${when(at)} dalla pagina Accedi: password dimenticata o telefono nuovo. Il link d’accesso va solo all’email con cui è iscritto. Il pulsante crea il link e prepara il messaggio in Gmail.`;
-    return {subject: `Accesso: ${v.nome}`, replyTo: v.email, text: `${title}\n${v.email}\n\nCrea il nuovo link: ${nuovo}\n\n${foot}`,
-      html: letter({title, preview: 'Ha chiesto un nuovo link per entrare nell’area riservata.', lead: v.email, buttons: [{href: nuovo, label: 'Crea il nuovo link'}], foot})};
   },
   // «Segnala» on a directory card: the report is already in the dashboard; this only tells the inbox.
   segnala: (r, at) => {
@@ -648,7 +647,7 @@ export default {
       // AI assistants: the MCP server (src/mcp.js) and its OAuth sign-in (src/oauth.js).
       const ai = await mcp.handle(request, env, ctx, url) || await oauth.handle(request, env, url);
       if (ai) return ai;
-      const r = await area.handle(request, env, ctx, url, {readJson, queue, infoQueue, askNotice, mails, LINKEDIN, link, kvBudget, telegramInvite, telegramInviteWithLabel, tgApi, TG_WEBHOOK_URL, performMemberAction, sendFromInfo: mailOut.sendFromInfo, ...oauth.areaDeps});
+      const r = await area.handle(request, env, ctx, url, {readJson, queue, infoQueue, accessLinkMail, askNotice, mails, LINKEDIN, link, kvBudget, telegramInvite, telegramInviteWithLabel, tgApi, TG_WEBHOOK_URL, performMemberAction, sendFromInfo: mailOut.sendFromInfo, ...oauth.areaDeps});
       if (r) return r;
     }
     if (p === '/api/segnalazione') return segnalazione(request, env, ctx);

@@ -4,7 +4,7 @@
 
 ## La rete del Galilei, di ieri e di oggi
 
-Alumni Galilei nasce per tenere vivi i legami nati al Galilei: mettere in comune relazioni, competenze ed esperienze e farne una rete attiva che aiuti a crescere nel lavoro e nella cultura.
+Alumni Galilei nasce per tenere vivi i legami nati a scuola: mettere in comune relazioni, competenze ed esperienze e farne una rete attiva che aiuti a crescere nel lavoro e nella cultura.
 
 ## Chi siamo
 
