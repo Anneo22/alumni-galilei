@@ -306,6 +306,14 @@ export const mails = {
       html: letter({title, preview: v.come ? v.come.slice(0, 90) : 'Si è candidato dalla sezione Collabora.', lead, text: v.come || 'Non ha scritto un messaggio.',
         buttons: [{href: gmail(reachOut(v), env.TO), label: `Scrivi a ${first(v.nome)}`}], foot})};
   },
+  // «Chiedi una verifica»: a new member who knows nobody on the site asks the founders (once per account).
+  aiuto: (v, at) => {
+    const title = `${v.nome} chiede una verifica`, lead = `${RUOLO[v.ruolo]} · ${annoLabel(v)} ${v.anno} · sezione ${v.sezione}`, dash = `${SITE}/fondatori#tile-richieste`;
+    const foot = `Arrivata il ${when(at)}, dall’area riservata: dichiara di non conoscere altri iscritti. Rispondi a questa email per scrivergli; dalla Dashboard: «Verifica» manuale.`;
+    return {subject: `Verifica richiesta: ${v.nome} · ${RUOLO[v.ruolo]} ${v.anno} ${v.sezione}`, replyTo: v.email,
+      text: `${title}\n${lead}\n${v.email}\n\nDashboard: ${dash}\n\n${foot}`,
+      html: letter({title, preview: 'Non conosce altri iscritti e chiede una verifica.', lead, buttons: [{href: dash, label: 'Apri la dashboard'}], foot})};
+  },
   uscita: (v, at) => {
     const title = `${v.nome} è uscito dalla rete`, foot = `Il ${when(at)}, dall’area riservata. I suoi dati sul sito sono già cancellati. Entro 30 giorni: rimuovetelo dai gruppi e cancellate le sue email dalla casella.`;
     return {subject: `Uscita: ${v.nome}`, replyTo: v.email, text: `${title}\n${v.email}\n\n${foot}`,

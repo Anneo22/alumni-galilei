@@ -2955,6 +2955,28 @@ await t(async () => {
   assert.match(imp, /id="nuovo-banner"/);
 });
 
+// «Chiedi una verifica»: a new member who knows nobody asks the founders once; verified members cannot; the date replaces the button
+await t(async () => {
+  const f = await joinFixture();
+  await f.member('Vera Verificata', {}, {cookie: 'VV'});
+  const nuovo = await f.member('Nora Nessuno', {}, {nuovo: true, cookie: 'NN'});
+  f.e.MAIL = {send: async () => { throw new Error('offline'); }};  // keep the notice in the outbox to read it
+  const page0 = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'NN'}), f.e, ctx)).text();
+  assert.match(page0, /<button type="button" class="b ghost" id="aiuto"[^>]*>Chiedi una verifica<\/button>/);
+  assert.doesNotMatch(page0, /mailto:info@alumnigalileipz\.org\?subject/);
+  const r1 = await api(f.e, '/api/area/aiuto', 'NN', {});
+  assert.equal(r1.status, 200); assert.equal((await r1.json()).gia, false);
+  assert.ok(f.raw.prepare('SELECT help_asked FROM members WHERE id = ?').get(nuovo).help_asked > 0);
+  const subjects = f.raw.prepare('SELECT msg FROM outbox').all().map(r => JSON.parse(r.msg).subject);
+  assert.equal(subjects.filter(x => /^Verifica richiesta: Nora Nessuno/.test(x)).length, 1);
+  const r2 = await api(f.e, '/api/area/aiuto', 'NN', {});
+  assert.equal(r2.status, 200); assert.equal((await r2.json()).gia, true);
+  assert.equal(f.raw.prepare('SELECT msg FROM outbox').all().filter(r => /^Verifica richiesta/.test(JSON.parse(r.msg).subject)).length, 1);
+  const page1 = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'NN'}), f.e, ctx)).text();
+  assert.doesNotMatch(page1, /id="aiuto"/); assert.match(page1, /Richiesta di verifica inviata (?:il \d|l’(?:8|11) )/); assert.doesNotMatch(page1, /il (?:8|11) [a-z]/);
+  assert.equal((await api(f.e, '/api/area/aiuto', 'VV', {})).status, 403);
+});
+
 // «Mi conosci?»: at most 5 open requests; the «Da confermare» list; answering verifies and clears the requests
 await t(async () => {
   const f = await joinFixture();
@@ -3040,7 +3062,7 @@ await t(async () => {
   const p = await f.member('Paola Pausa', {}, {nuovo: true, cookie: 'PP'});
   f.raw.prepare('UPDATE members SET new_since = ? WHERE id = ?').run(S.nowSec() - 15 * DAYS, p);
   const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'PP'}), f.e, ctx)).text();
-  assert.match(html, /Account sospeso/); assert.match(html, /mailto:info@alumnigalileipz\.org/); assert.doesNotMatch(html, /Anna Attiva/);
+  assert.match(html, /Account sospeso/); assert.match(html, /<button type="button" class="b" id="aiuto">Chiedi una verifica<\/button>/); assert.doesNotMatch(html, /Anna Attiva/);
   assert.equal((await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'PP'}), f.e, ctx)).headers.get('Location'), '/area');
   assert.equal((await api(f.e, '/api/area/mi-conosci', 'PP', {id: anna})).status, 403);
   // a confirmation through the link still reactivates the account

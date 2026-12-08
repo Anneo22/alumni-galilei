@@ -1182,6 +1182,8 @@ if(sd){
 }`;
 
 const dayFmt = sec => new Intl.DateTimeFormat('it-IT', {dateStyle: 'long', timeZone: 'Europe/Rome'}).format(new Date(sec * 1000));
+// «il 3 marzo», but «l’8 marzo» and «l’11 marzo».
+const onDay = sec => { const d = dayFmt(sec); return (/^(8|11) /.test(d) ? 'l’' : 'il ') + d; };
 const shortDay = sec => new Intl.DateTimeFormat('it-IT', {dateStyle: 'medium', timeZone: 'Europe/Rome'}).format(new Date(sec * 1000));
 const chiConferma = required => required > 1 ? 'due iscritti verificati confermano' : 'un iscritto verificato conferma';
 
@@ -1217,7 +1219,7 @@ function newMain(me, {people = [], sent = [], link = '', required = 1}) {
   return `${newBanner(me, required, true)}
 <section class="part first" id="mi-conosci"><header><h2>Mi conosci?</h2><p>Iscritti verificati a cui chiedere la conferma; di ciascuno sono visibili solo nome, anno di diploma e sezione. Invia richieste solo a persone che ti conoscono direttamente. Limite di ${conferme.OPEN_REQUESTS} richieste aperte${open ? ` (${open} attive)` : ''}.</p></header><div><div class="box">${filters}${rows}<p class="st" id="st-ask" role="status"></p></div>${sentList}</div></section>
 ${linkSection(link)}
-<section class="part" id="nessuno"><header><h2>Non conosci altri iscritti?</h2><p>Scrivi a info@alumnigalileipz.org indicando anno e sezione: i responsabili della rete esamineranno la richiesta.</p></header><div><div class="box"><p style="margin:0">In assenza di conferma, l’account viene sospeso il ${esc(dayFmt(st.pauseAt))} e cancellato integralmente il ${esc(dayFmt(st.deleteAt))}.</p><a class="b ghost" style="margin-top:16px" href="mailto:info@alumnigalileipz.org?subject=${encodeURIComponent('Conferma della mia iscrizione')}">Scrivi a info@</a></div></div></section>`;
+<section class="part" id="nessuno"><header><h2>Non conosci altri iscritti?</h2><p>Chiedi una verifica ai responsabili della rete: riceveranno nome, ruolo, anno e sezione e ti contatteranno via email.</p></header><div><div class="box"><p style="margin:0">In assenza di conferma, l’account viene sospeso ${esc(onDay(st.pauseAt))} e cancellato integralmente ${esc(onDay(st.deleteAt))}.</p>${helpButton(me, true)}</div></div></section>`;
 }
 const ASK_JS = `{const list=document.getElementById('ask-list');if(list){const q=document.getElementById('a-q'),fa=document.getElementById('a-anno'),fs=document.getElementById('a-sez'),cnt=document.getElementById('a-count'),emp=document.getElementById('a-empty'),st=document.getElementById('st-ask');
 const apply=()=>{const qv=q.value.trim().toLowerCase(),av=fa.value,sv=fs.value;let n=0;for(const li of list.children){const ok=(!av||li.dataset.anno===av)&&(!sv||li.dataset.sez===sv)&&(!qv||li.dataset.q.includes(qv));li.hidden=!ok;if(ok)n++}cnt.textContent=n===1?'1 iscritto':n+' iscritti';emp.hidden=n>0};
@@ -1226,12 +1228,20 @@ list.addEventListener('click',async e=>{const b=e.target.closest('[data-ask]');i
 try{await post('/api/area/mi-conosci',{id:b.dataset.ask});const badge=document.createElement('span');badge.className='badge';badge.textContent='Richiesta inviata';b.replaceWith(badge);st.textContent='Richiesta inviata a '+b.dataset.nome+'. È visibile nella sua area riservata.'}
 catch(x){b.disabled=false;st.textContent=x.message==='limite'?'Limite di ${conferme.OPEN_REQUESTS} richieste aperte raggiunto: attendi una risposta prima di inviarne altre.':x.message==='gia-chiesto'?'Richiesta già inviata a questa persona.':x.message==='pausa'?'Account sospeso: utilizza il tuo link personale di conferma.':x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Invio non riuscito. Riprova tra un minuto.'}b.removeAttribute('aria-busy')})}}`;
 
-// Day 14 without a confirmation: only this page, the personal link and «Scrivi a info@».
+// «Chiedi una verifica»: one request per account to the founders (POST /api/area/aiuto); after it, the date.
+const helpButton = (me, ghost) => me.aiutoChiesto
+  ? `<p class="hint" style="margin:${ghost ? '16px 0 0' : '0'}">Richiesta di verifica inviata ${esc(onDay(me.aiutoChiesto))}: i responsabili della rete ti contatteranno via email.</p>`
+  : `<button type="button" class="b${ghost ? ' ghost' : ''}" id="aiuto"${ghost ? ' style="margin-top:16px"' : ''}>Chiedi una verifica</button><p class="st" id="st-aiuto" role="status"></p>`;
+const AIUTO_JS = `{const b=document.getElementById('aiuto');if(b)b.onclick=async()=>{b.disabled=true;b.setAttribute('aria-busy','true');const st=document.getElementById('st-aiuto');st.textContent='';
+try{await post('/api/area/aiuto',{});st.textContent='Richiesta inviata: i responsabili della rete ti contatteranno via email.';b.hidden=true}
+catch(x){b.disabled=false;st.textContent=x.message==='troppe'?'Troppi tentativi: riprova tra un minuto.':'Invio non riuscito. Riprova tra un minuto.'}b.removeAttribute('aria-busy')}}`;
+
+// Day 14 without a confirmation: only this page, the personal link and «Chiedi una verifica».
 function pausedMain(me, link) {
   const st = conferme.state(me);
-  return `<section class="hello"><div><h1>Account sospeso</h1><p>Sono trascorsi 14 giorni senza conferma: l’account è sospeso ed è accessibile solo questa pagina. L’account viene riattivato appena un iscritto verificato conferma la tua appartenenza tramite il link personale.</p><p>In assenza di conferma, l’account e i relativi dati vengono cancellati integralmente il ${esc(dayFmt(st.deleteAt))}.</p></div></section>
+  return `<section class="hello"><div><h1>Account sospeso</h1><p>Sono trascorsi 14 giorni senza conferma: l’account è sospeso ed è accessibile solo questa pagina. L’account viene riattivato appena un iscritto verificato conferma la tua appartenenza tramite il link personale.</p><p>In assenza di conferma, l’account e i relativi dati vengono cancellati integralmente ${esc(onDay(st.deleteAt))}.</p></div></section>
 ${linkSection(link)}
-<section class="part" id="nessuno"><header><h2>Non conosci altri iscritti?</h2><p>Scrivi a info@alumnigalileipz.org indicando anno e sezione: i responsabili della rete esamineranno la richiesta.</p></header><div><div class="box"><a class="b" href="mailto:info@alumnigalileipz.org?subject=${encodeURIComponent('Conferma della mia iscrizione')}">Scrivi a info@</a></div></div></section>`;
+<section class="part" id="nessuno"><header><h2>Non conosci altri iscritti?</h2><p>Chiedi una verifica ai responsabili della rete: riceveranno nome, ruolo, anno e sezione e ti contatteranno via email.</p></header><div><div class="box">${helpButton(me, false)}</div></div></section>`;
 }
 
 // «Da confermare»: who asked this verified member «Mi conosci?».
@@ -1288,7 +1298,7 @@ function areaPage(me, cards, env, {inbox = [], people = [], sent = [], link = ''
     const paused = conferme.state(me).paused;
     const main = paused ? pausedMain(me, link)
       : `${hello(`<p>Per completare l’iscrizione chiedi la conferma con «Mi conosci?» oppure invia il tuo link personale a chi ti conosce.</p>`)}${newMain(me, {people, sent, link, required})}`;
-    return shell(paused ? 'Account sospeso' : 'Area riservata', {nav: accountNav(me, 'area'), seg: paused ? '' : areaSections(me, env, true), main}, {wide: true, home: '/area', nets: paused ? '' : YOUJS, script: LINK_JS + (paused ? '' : ASK_JS), search: paused ? null : {items: areaSearchItems(me, env), adult: false}});
+    return shell(paused ? 'Account sospeso' : 'Area riservata', {nav: accountNav(me, 'area'), seg: paused ? '' : areaSections(me, env, true), main}, {wide: true, home: '/area', nets: paused ? '' : YOUJS, script: LINK_JS + AIUTO_JS + (paused ? '' : ASK_JS), search: paused ? null : {items: areaSearchItems(me, env), adult: false}});
   }
   const years = [...new Set(cards.filter(({c}) => c.r !== 'st' && c.a).map(({c}) => String(c.a)))].sort((a, b) => Number(b) - Number(a));
   const sections = [...new Set(cards.map(({c}) => c.s).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
@@ -2017,6 +2027,15 @@ export async function handle(request, env, ctx, url, deps) {
   const info = await sessionInfo(request, env);
   if (!info) return json({ok: false, error: 'accesso'}, 401);
   const {me, ses, tok} = info;
+
+  // «Chiedi una verifica»: an unverified member (paused too) who knows nobody asks the founders, once per account.
+  if (p === '/api/area/aiuto') {
+    if (isVerified(me)) return json({ok: false, error: 'gia-verificato'}, 403);
+    const at = store.nowSec();
+    const r = await env.DB.prepare('UPDATE members SET help_asked = ? WHERE id = ? AND help_asked IS NULL').bind(at, me.id).run();
+    if (r.meta?.changes && !me.demo && deps.queue && deps.mails?.aiuto) await deps.queue(env, ctx, deps.mails.aiuto(me.v, new Date(at * 1000).toISOString()), false);
+    return json({ok: true, gia: !r.meta?.changes});
+  }
 
   // «Mi conosci?»: an unverified member asks a verified adult; the notice goes from info@ (the welcome's channel).
   if (p === '/api/area/mi-conosci') {

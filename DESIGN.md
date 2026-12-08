@@ -11,7 +11,7 @@ Una rete di persone. Ex studenti e studenti del Galilei collegati da fili, diseg
 - Nel testo si scrive **Alumni Galilei · Potenza**, o semplicemente **la rete**. Non «AG»: le due lettere vivono solo dentro il logo.
 - Nel logo il nome si scrive «Alumni *Galilei*», con Galilei in corsivo.
 - Bio: «La rete del Galilei, di ieri e di oggi. / Rete indipendente di Alumni e studenti / Liceo Scientifico G. Galilei · Potenza»
-- Frase di apertura: «La rete nasce per tenere vivi i legami tra Alumni e studenti: mettere in comune relazioni, competenze ed esperienze, dagli anni di scuola a quelli dopo, e farne una rete attiva che aiuti a crescere nel lavoro e nella cultura.»
+- Frase di apertura: «Alumni Galilei nasce per tenere vivi i legami nati al Galilei: mettere in comune relazioni, competenze ed esperienze e farne una rete attiva che aiuti a crescere nel lavoro e nella cultura.»
 
 ## Logo
 

@@ -4,7 +4,7 @@
 
 ## La rete del Galilei, di ieri e di oggi
 
-Alumni Galilei nasce per tenere vivi i legami tra ex studenti e studenti: mettere in comune relazioni, competenze ed esperienze, dagli anni di scuola a quelli dopo, e farne una rete attiva che aiuti a crescere nel lavoro e nella cultura.
+Alumni Galilei nasce per tenere vivi i legami nati al Galilei: mettere in comune relazioni, competenze ed esperienze e farne una rete attiva che aiuti a crescere nel lavoro e nella cultura.
 
 ## Chi siamo
 
@@ -26,9 +26,9 @@ Possono iscriversi gli ex studenti del Liceo Galilei di Potenza e gli studenti c
 
 Dopo aver compilato il modulo, ricevi un’email con il link per accedere all’area riservata. Per sbloccare le schede e i gruppi, un iscritto già verificato deve confermare di conoscerti e che hai frequentato o frequenti il Galilei.
 
-Puoi chiedere la conferma nella sezione «Mi conosci?» dell’area riservata oppure condividere il tuo link personale di conferma. Se ti iscrivi tramite un invito personale valido, l’invito vale già come prima conferma. Fino al 28 febbraio 2027 ne basta una; dal 1° marzo ne servono due, da iscritti verificati da almeno 30 giorni. Gli studenti possono confermare soltanto altri studenti.
+Puoi chiedere la conferma nella sezione «Mi conosci?» dell’area riservata oppure condividere il tuo link personale di conferma. Se ti iscrivi tramite un invito personale valido, l’invito vale già come prima conferma. Fino al 28 febbraio 2027 ne basta una; dal 1° marzo ne serviranno due, da iscritti verificati da almeno 30 giorni. Gli studenti possono confermare soltanto altri studenti.
 
-Se non conosci nessun iscritto, scrivi a info@alumnigalileipz.org. Senza conferma l’account viene sospeso dopo 14 giorni e cancellato dopo 60 giorni.
+Se non conosci nessun iscritto, usa il pulsante «Chiedi una verifica» nell’area riservata. Senza conferma l’account viene sospeso dopo 14 giorni e cancellato dopo 60 giorni.
 
 ### Come vengono trattati i dati personali?
 
@@ -48,7 +48,7 @@ Il collegamento è revocabile in qualsiasi momento dalle Impostazioni. Istruzion
 
 ### Come si lascia la rete o si cancellano i dati?
 
-Dall'area riservata, nelle Impostazioni tramite «Esci dalla rete», oppure scrivendo a info@alumnigalileipz.org. I dati presenti sul sito sono cancellati immediatamente; la rimozione dai gruppi e dalla casella email avviene entro 30 giorni, salvi obblighi di legge.
+Dall'area riservata, nelle Impostazioni tramite «Esci dalla rete», oppure scrivendo a info@alumnigalileipz.org. I dati presenti sul sito sono cancellati immediatamente; la rimozione dai gruppi e dalla casella email avviene entro 30 giorni, salvo obblighi di legge.
 
 ### Dove si trovano i gruppi della rete?
 

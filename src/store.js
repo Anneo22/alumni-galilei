@@ -174,6 +174,7 @@ function hydrateMember(row, contacts = [], passkeys = [], tgJoined = false) {
   m.verificato = row.verified !== 0;
   if (row.verified_at) m.verificatoIl = row.verified_at;
   if (row.verified === 0) m.nuovoDal = row.new_since || row.created_at;
+  if (row.help_asked) m.aiutoChiesto = row.help_asked;  // «Chiedi una verifica» (migration 0014)
   if (row.confirm_banned_until) m.sospesoFino = row.confirm_banned_until;
   if (row.fakes_confirmed) m.falsi = row.fakes_confirmed;
   m.mostraStudenti = row.students_visible === 1;  // «Mostra la mia scheda anche agli studenti»

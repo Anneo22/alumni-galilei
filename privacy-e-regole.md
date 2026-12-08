@@ -66,7 +66,7 @@ Cloudflare, Google e WhatsApp aderiscono all'EU-U.S. Data Privacy Framework, ric
 - Link d'invito: eliminati alla scadenza (30 giorni) o all'uscita di chi li ha generati o utilizzati.
 - Registro delle conferme (autore, destinatario, data e modalità): conservato finché entrambe le parti fanno parte della rete e per 12 mesi dopo l'uscita di una di esse.
 - Dati degli iscritti, scheda e aggiornamenti: conservati fino all'uscita dalla rete o alla revoca del consenso. Con cadenza annuale i responsabili della rete eseguono una verifica dell'elenco e contattano gli studenti diplomati per accertarne la permanenza come ex studenti.
-- Uscita dalla rete: ==il comando «Esci dalla rete» cancella immediatamente i dati presenti sul sito==; la rimozione dai gruppi e dalla casella email avviene entro 30 giorni, salvi obblighi di legge o segnalazioni aperte a tutela delle persone.
+- Uscita dalla rete: ==il comando «Esci dalla rete» cancella immediatamente i dati presenti sul sito==; la rimozione dai gruppi e dalla casella email avviene entro 30 giorni, salvo obblighi di legge o segnalazioni aperte a tutela delle persone.
 - Sessioni di accesso: durata massima di 30 giorni.
 - Assistenti AI: il collegamento resta attivo fino a revoca e decade automaticamente dopo 30 giorni di inattività. Il registro degli usi è conservato per 90 giorni, anche in caso di uscita dalla rete, esclusivamente per finalità di sicurezza.
 - Segnalazioni (incluse quelle inviate tramite «Segnala»): conservate per 12 mesi dalla chiusura o dall'archiviazione, anche se una delle parti lascia la rete; la conservazione si protrae solo se necessaria per la tutela delle persone o per obblighi di legge. Candidature: 12 mesi.
