@@ -170,15 +170,15 @@ Secondo la documentazione Anthropic verificata il 4 dicembre 2026, i connettori 
 
 Il pulsante «Apri in Claude» avvia una chat con un prompt precompilato: Claude può mostrare un avviso di cautela. Una volta configurato, il connettore è utilizzabile anche nell'app mobile di Claude. Da Claude Code è disponibile il comando `claude mcp add --transport http alumni-galilei https://alumnigalileipz.org/mcp`.
 
-### ChatGPT: configurazione manuale {#chatgpt}
+### Collegamento con ChatGPT {#chatgpt}
 
-L’app Alumni Galilei non è ancora disponibile nel catalogo di ChatGPT. È possibile collegare lo stesso servizio manualmente, ma solo se in ChatGPT sul web compare l’opzione per aggiungere un server MCP personalizzato. Il collegamento è riuscito in una prova su un account Free, ma non è garantito per tutti gli account Free, Go o Plus. OpenAI documenta il supporto completo per Business ed Enterprise/Edu, secondo i permessi dell’area di lavoro. Se l’opzione non compare, usa Claude o prova uno dei client qui sotto.
+Alumni Galilei Potenza è disponibile nel catalogo dei plugin di ChatGPT.
 
-1. Su chatgpt.com apri Plugins, seleziona «+» e scegli «Add custom MCP server».
-2. Inserisci un nome (ad esempio Alumni Galilei) e, nel campo «Connection», incolla `https://alumnigalileipz.org/mcp`.
-3. Seleziona OAuth come metodo di autenticazione e mantieni invariate le altre impostazioni.
-4. Seleziona «I understand and want to continue», quindi «Create as a plugin». Alla richiesta di autenticazione di ChatGPT si apre il sito di Alumni Galilei: effettua l'accesso e conferma con «Consenti».
-5. Installa il plugin, avvia una nuova chat, digita @ e seleziona Alumni Galilei.
+1. Apri la [pagina del plugin Alumni Galilei Potenza](https://chatgpt.com/plugins/plugin_asdk_app_6b1325138b748191b7b5cc41258cf699) e seleziona «Install plugin».
+2. Alla richiesta di autenticazione si apre il sito di Alumni Galilei: effettua l'accesso e conferma con «Consenti».
+3. Avvia una nuova chat, digita @ e seleziona Alumni Galilei Potenza.
+
+Il pulsante «Apri in ChatGPT» nell’area riservata porta alla stessa pagina. Il collegamento è elencato in Impostazioni › Assistenti collegati.
 
 ### Gemini sul web {#gemini}
 
@@ -192,7 +192,7 @@ Gemini sul web non supporta link con prompt precompilato: una volta collegato il
 
 ### Configurazione di Codex, Antigravity e altri client {#altri-client}
 
-Questi programmi si configurano separatamente da ChatGPT e non richiedono l’app del catalogo. Il supporto MCP è documentato dai produttori; le configurazioni qui sotto non equivalgono a una verifica completa con Alumni Galilei.
+Questi programmi si configurano separatamente da ChatGPT e non richiedono il plugin del catalogo. Il supporto MCP è documentato dai produttori; le configurazioni qui sotto non equivalgono a una verifica completa con Alumni Galilei.
 
 - **Codex (OpenAI).** Nell’app desktop apri **Impostazioni → Server MCP**, aggiungi un server HTTP con l’indirizzo qui sopra, poi seleziona **Autentica**. Codex è incluso anche in ChatGPT Free, con limiti di utilizzo. Da terminale, esegui `codex mcp add alumni-galilei --url https://alumnigalileipz.org/mcp` e poi `codex mcp login alumni-galilei`. Il client apre l’autorizzazione Alumni nel browser. In Codex, `/mcp` mostra lo stato del collegamento.
 - **Google Antigravity.** Google offre un piano gratuito con limiti e documenta il supporto MCP nell’app, nell’IDE e nel terminale. Nella CLI, esegui `agy mcp add --type http alumni-galilei https://alumnigalileipz.org/mcp`, quindi apri `/mcp` e scegli «Authenticate». Alumni accetta l’indirizzo di ritorno ufficiale dei client installati sul computer. Il collegamento dall’app di Google non è ancora verificato e la modalità Remote Agents non è supportata.

@@ -953,7 +953,7 @@ function areaSearchItems(me, env, cards = []) {
   } else {
     items.push({t: 'Profilo', d: 'Profilo · Dati di iscrizione.', q: 'profilo dati iscrizione studente', h: '/area/profilo#profilo'});
   }
-  if (verified) items.push({t: 'Per il tuo agente', d: 'Area · Collegamento ad assistenti AI: Claude, ChatGPT manuale, Codex, Antigravity e altri client MCP.', q: 'agente assistente ai intelligenza artificiale claude chatgpt codex antigravity gemini vscode mcp prompt connettore collega', h: '/area#agente'});
+  if (verified) items.push({t: 'Per il tuo agente', d: 'Area · Collegamento ad assistenti AI: Claude, ChatGPT, Codex, Antigravity e altri client MCP.', q: 'agente assistente ai intelligenza artificiale claude chatgpt codex antigravity gemini vscode mcp prompt connettore collega', h: '/area#agente'});
   items.push(
     {t: 'Password', d: 'Impostazioni · Aggiungi o modifica la password di accesso all’area riservata.', q: 'password accesso credenziali cambia imposta impostazioni', h: '/area/impostazioni#password'},
     {t: 'Passkey', d: 'Impostazioni · Gestisci le passkey registrate sull’account.', q: 'passkey chiave chiavi accesso impronta viso biometrico rimuovi impostazioni', h: '/area/impostazioni#passkey'},

@@ -19,6 +19,9 @@ const LINK_ICO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const enc = s => encodeURIComponent(s);
 export const CLAUDE_HREF = `https://claude.ai/new?q=${enc(AGENT_PROMPT)}`;
 
+// The plugin's page in ChatGPT's directory (published 8 Dec 2026): «Install plugin», then the site's sign-in.
+export const CHATGPT_HREF = 'https://chatgpt.com/plugins/plugin_asdk_app_6b1325138b748191b7b5cc41258cf699';
+
 export const AGENT_TITLE = 'Per il tuo agente';
 // What the connector never gives, said once so neither the member nor their assistant worries (the same words in /llms.txt).
 export const AGENT_DATA = 'Il connettore non trasmette mai indirizzi email, numeri di telefono o altri recapiti, né dati relativi agli studenti: restituisce esclusivamente i contenuti resi visibili da ciascun ex studente sulla propria scheda.';
@@ -31,14 +34,14 @@ export function agentCard({extra = ''} = {}) {
     `<details class="agent-prompt-box"><summary>Leggi il prompt</summary><p class="agent-prompt" id="agent-prompt">${AGENT_PROMPT}</p></details>` +
     `<div class="agent-acts">` +
     `<a class="agent-btn" href="${CLAUDE_HREF}" target="_blank" rel="noopener noreferrer">${CLAUDE_MARK}<span>Apri in Claude</span></a>` +
-    `<a class="agent-btn" href="/assistenti"><span class="agent-marks">${OPENAI_MARK}${GOOGLE_MARK}</span><span>Configura il tuo agente preferito</span></a>` +
+    `<a class="agent-btn" href="${CHATGPT_HREF}" target="_blank" rel="noopener noreferrer">${OPENAI_MARK}<span>Apri in ChatGPT</span></a>` +
+    `<a class="agent-btn" href="/assistenti"><span class="agent-marks">${GOOGLE_MARK}</span><span>Configura il tuo agente preferito</span></a>` +
     `<button class="agent-btn" type="button" data-agent-copy="prompt">${COPY_ICO}<span>Copia il prompt</span></button>` +
     `<button class="agent-btn" type="button" data-agent-copy="mcp">${COPY_ICO}<span>Copia l’indirizzo MCP</span></button>` +
     `</div><p class="agent-hint">Con un prompt precompilato Claude può mostrare un avviso di cautela.</p>` +
     `<p class="agent-st" id="agent-st" role="status" aria-live="polite"></p>` +
     `<p class="agent-conn"><span>Indirizzo MCP</span><code id="agent-mcp">${MCP_URL}</code></p>` +
     `<p class="agent-note agent-safe">${AGENT_DATA}</p>` +
-    `<p class="agent-hint">L’app Alumni su ChatGPT è in fase di approvazione.</p>` +
     `<p class="agent-links"><a href="/assistenti">${LINK_ICO}<span>Guida passo passo</span></a>${extra}</p>` +
     `</div>`;
 }

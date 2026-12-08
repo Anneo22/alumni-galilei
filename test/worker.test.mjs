@@ -2721,13 +2721,15 @@ await t(() => {
   assert.equal(new URL(AG.CLAUDE_HREF).origin + new URL(AG.CLAUDE_HREF).pathname, 'https://claude.ai/new');
   assert.equal(new URL(AG.CLAUDE_HREF).searchParams.get('q'), AG.AGENT_PROMPT);
   const card = AG.agentCard();
-  for (const label of ['Apri in Claude', 'Configura il tuo agente preferito', 'Copia il prompt', 'Copia l’indirizzo MCP', 'Guida passo passo']) assert.ok(card.includes(`<span>${label}</span>`), label);
+  for (const label of ['Apri in Claude', 'Apri in ChatGPT', 'Configura il tuo agente preferito', 'Copia il prompt', 'Copia l’indirizzo MCP', 'Guida passo passo']) assert.ok(card.includes(`<span>${label}</span>`), label);
   assert.match(card, /class="agent-marks"/);
   assert.match(card, /data-agent-copy="prompt"/); assert.match(card, /data-agent-copy="mcp"/);
   assert.match(card, /<code id="agent-mcp">https:\/\/alumnigalileipz\.org\/mcp<\/code>/);
   assert.match(card, /<a href="\/assistenti">/);
-  assert.doesNotMatch(card, /Apri in (?:ChatGPT|Gemini|Codex)/);
-  assert.match(card, /L’app Alumni su ChatGPT è in fase di approvazione\./);
+  // r32: the plugin is in ChatGPT's directory (8 Dec 2026): the button opens its page, no more «in approval» note.
+  assert.ok(card.includes('href="https://chatgpt.com/plugins/plugin_asdk_app_6b1325138b748191b7b5cc41258cf699"'));
+  assert.doesNotMatch(card, /Apri in (?:Gemini|Codex)/);
+  assert.doesNotMatch(card, /fase di approvazione/);
   const guide = readFileSync(new URL('../public/assistenti.html', import.meta.url), 'utf8');
   for (const id of ['chatgpt', 'gemini', 'altri-client']) assert.ok(guide.includes(`id="${id}"`));
   // r23: every /mcp request needs sign-in, so the card no longer promises anonymous use; Claude's prefill caution is explained.
