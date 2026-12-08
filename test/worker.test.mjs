@@ -2919,6 +2919,12 @@ await t(async () => {
   // next calendar month: allowed again
   const next = new Date(); next.setUTCMonth(next.getUTCMonth() + 1, 2);
   assert.equal(await C.blocker(f.e, f.raw.prepare('SELECT * FROM members WHERE id = ?').get(anna), f.raw.prepare('SELECT * FROM members WHERE id = ?').get(eleventh), await C.rules(f.e), Math.floor(next / 1000)), '');
+  // founders have no monthly cap and no seniority rule, even after the launch window
+  f.raw.prepare('UPDATE members SET founder = 1 WHERE id = ?').run(anna);
+  assert.equal((await C.confirm(f.e, anna, eleventh, 'link')).ok, true);
+  const after = {...f.e, LAUNCH_END: '2000-01-01'};
+  f.raw.prepare('UPDATE members SET verified_at = ? WHERE id = ?').run(S.nowSec(), anna);
+  assert.equal(await C.blocker(after, f.raw.prepare('SELECT * FROM members WHERE id = ?').get(anna), f.raw.prepare('SELECT * FROM members WHERE id = ?').get(await f.member('Dodicesimo', {}, {nuovo: true})), await C.rules(after)), '');
   // a loop: Bruno confirmed Carla; Bruno goes back to «nuovo»; Carla cannot confirm Bruno
   const bruno = await f.member('Bruno Ciclo'), carla = await f.member('Carla Ciclo', {}, {nuovo: true});
   assert.equal((await C.confirm(f.e, bruno, carla, 'link')).verified, true);

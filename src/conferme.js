@@ -8,7 +8,7 @@
 //   member. After it: two, from members verified for at least 30 days (the switch is automatic, by date);
 // - a personal invite link (member_invites, migration 0013) counts as the inviter's confirmation of whoever signs up
 //   through it, with the same rules (students invite only students, the monthly budget, the fake-removal chain);
-// - at most MONTH_CAP confirmations per member per calendar month (UTC), and never back to someone who confirmed you;
+// - at most MONTH_CAP confirmations per member per calendar month (UTC; founders: no cap, no seniority), and never back to someone who confirmed you;
 // - a member removed as a fake profile: their confirmations stop counting, whoever still needed them goes back to «nuovo»
 //   (clock restarted), and whoever confirmed the fake cannot confirm for 6 months, for good the second time;
 // - unverified: paused at day 14 (only the page on how to get confirmed), deleted by the cron at day 60.
@@ -54,7 +54,7 @@ export const monthStart = (now = store.nowSec()) => {
   return Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000);
 };
 
-const PERSON = 'SELECT id, nome, email, ruolo, anno, sezione, adult, verified, verified_at, demo, confirm_banned_until, fakes_confirmed FROM members WHERE id = ?';
+const PERSON = 'SELECT id, nome, email, ruolo, anno, sezione, adult, verified, verified_at, demo, founder, confirm_banned_until, fakes_confirmed FROM members WHERE id = ?';
 const person = (env, id) => id ? env.DB.prepare(PERSON).bind(id).first() : null;
 const banned = (p, now) => Number(p.fakes_confirmed || 0) >= 2 || Number(p.confirm_banned_until || 0) > now;
 
@@ -114,7 +114,9 @@ export async function blocker(env, c, t, r, now = store.nowSec()) {
   if (t.verified === 1) return 'gia-verificato';
   if (banned(c, now)) return 'sospeso';
   if (c.ruolo === 'studente' && t.ruolo !== 'studente') return 'solo-studenti';
-  if (r.seniority && Number(c.verified_at || 0) > now - r.seniority) return 'anzianita';
+  // Founders: no seniority rule, no monthly cap, no open-invite limit.
+  const founder = Number(c.founder) === 1;
+  if (!founder && r.seniority && Number(c.verified_at || 0) > now - r.seniority) return 'anzianita';
   const [loop, done, month] = await env.DB.batch([
     env.DB.prepare('SELECT 1 AS x FROM confirmations WHERE member_id = ? AND confirmer_id = ?').bind(c.id, t.id),
     env.DB.prepare('SELECT 1 AS x FROM confirmations WHERE member_id = ? AND confirmer_id = ? AND active = 1').bind(t.id, c.id),
@@ -122,7 +124,7 @@ export async function blocker(env, c, t, r, now = store.nowSec()) {
   ]);
   if (loop.results?.length) return 'ciclo';
   if (done.results?.length) return 'gia';
-  if (Number(month.results?.[0]?.n || 0) >= MONTH_CAP) return 'limite-mese';
+  if (!founder && Number(month.results?.[0]?.n || 0) >= MONTH_CAP) return 'limite-mese';
   return '';
 }
 
@@ -200,9 +202,11 @@ export async function inviteBlocker(env, me, now = store.nowSec()) {
   if (c.verified !== 1) return 'non-verificato';
   if (banned(c, now)) return 'sospeso';
   const r = await rules(env, now);
-  if (r.seniority && Number(c.verified_at || 0) > now - r.seniority) return 'anzianita';
+  // Founders: no seniority rule, no monthly cap, no open-invite limit.
+  const founder = Number(c.founder) === 1;
+  if (!founder && r.seniority && Number(c.verified_at || 0) > now - r.seniority) return 'anzianita';
   const open = Number(await env.DB.prepare('SELECT COUNT(*) AS n FROM member_invites WHERE inviter_id = ? AND used_by IS NULL AND expires > ?').bind(c.id, now).first('n') || 0);
-  if (open >= OPEN_INVITES) return 'troppi-inviti';
+  if (!founder && open >= OPEN_INVITES) return 'troppi-inviti';
   return '';
 }
 
