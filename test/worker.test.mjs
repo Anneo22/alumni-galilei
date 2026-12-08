@@ -689,7 +689,8 @@ await t(async () => {
   assert.match(await get('/area/impostazioni'), /1 passkey registrata[\s\S]*>Aggiungi un’altra passkey</);
   // With a password: the current password confirms it in the same step.
   const m = await S.getMember(e, other); m.pw = await A.hashPassword('password di olga 1'); await S.saveMember(e, m);
-  assert.match((await (await W.default.fetch(req('/area/impostazioni', {method: 'GET', cookie: 'OO'}), e, ctx)).text()), /id="pk-cpw"/);
+  const impPw = await (await W.default.fetch(req('/area/impostazioni', {method: 'GET', cookie: 'OO'}), e, ctx)).text();
+  assert.match(impPw, /id="ra-g"[\s\S]*>Oppure conferma con la password attuale<\/label><input id="pk-cpw"/);  // Google stays available with a password too
   assert.equal((await call('/api/area/chiave/nuova', {currentPw: 'sbagliata 12345'}, 'OO')).status, 403);
   assert.equal((await call('/api/area/chiave/nuova', {currentPw: 'password di olga 1'}, 'OO')).status, 200);
 });
