@@ -2721,9 +2721,9 @@ await t(() => {
   assert.equal(new URL(AG.CLAUDE_HREF).origin + new URL(AG.CLAUDE_HREF).pathname, 'https://claude.ai/new');
   assert.equal(new URL(AG.CLAUDE_HREF).searchParams.get('q'), AG.AGENT_PROMPT);
   const card = AG.agentCard();
-  for (const label of ['Apri in Claude', 'Apri in ChatGPT', 'Configura il tuo agente preferito', 'Copia il prompt', 'Copia l’indirizzo MCP', 'Guida passo passo']) assert.ok(card.includes(`<span>${label}</span>`), label);
+  for (const label of ['Apri in Claude', 'Apri in ChatGPT', 'Configura il tuo agente preferito', 'Copia il prompt', 'Guida passo passo']) assert.ok(card.includes(`<span>${label}</span>`), label);
   assert.match(card, /class="agent-marks"/);
-  assert.match(card, /data-agent-copy="prompt"/); assert.match(card, /data-agent-copy="mcp"/);
+  assert.match(card, /data-agent-copy="prompt"/); assert.match(card, /<code id="agent-mcp">[^<]*<\/code><button class="agent-copy" type="button" data-agent-copy="mcp" aria-label="Copia l’indirizzo MCP"/); assert.doesNotMatch(card, /<span>Copia l’indirizzo MCP<\/span>/);
   assert.match(card, /<code id="agent-mcp">https:\/\/alumnigalileipz\.org\/mcp<\/code>/);
   assert.match(card, /<a href="\/assistenti">/);
   // r32: the plugin is in ChatGPT's directory (8 Dec 2026): the button opens its page, no more «in approval» note.

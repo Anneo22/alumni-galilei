@@ -37,10 +37,9 @@ export function agentCard({extra = ''} = {}) {
     `<a class="agent-btn" href="${CHATGPT_HREF}" target="_blank" rel="noopener noreferrer">${OPENAI_MARK}<span>Apri in ChatGPT</span></a>` +
     `<a class="agent-btn" href="/assistenti"><span class="agent-marks">${GOOGLE_MARK}</span><span>Configura il tuo agente preferito</span></a>` +
     `<button class="agent-btn" type="button" data-agent-copy="prompt">${COPY_ICO}<span>Copia il prompt</span></button>` +
-    `<button class="agent-btn" type="button" data-agent-copy="mcp">${COPY_ICO}<span>Copia l’indirizzo MCP</span></button>` +
     `</div><p class="agent-hint">Con un prompt precompilato Claude può mostrare un avviso di cautela.</p>` +
     `<p class="agent-st" id="agent-st" role="status" aria-live="polite"></p>` +
-    `<p class="agent-conn"><span>Indirizzo MCP</span><code id="agent-mcp">${MCP_URL}</code></p>` +
+    `<div class="agent-conn"><span>Indirizzo MCP</span><div class="agent-mcp-row"><code id="agent-mcp">${MCP_URL}</code><button class="agent-copy" type="button" data-agent-copy="mcp" aria-label="Copia l’indirizzo MCP" title="Copia">${COPY_ICO}</button></div></div>` +
     `<p class="agent-note agent-safe">${AGENT_DATA}</p>` +
     `<p class="agent-links"><a href="/assistenti">${LINK_ICO}<span>Guida passo passo</span></a>${extra}</p>` +
     `</div>`;
@@ -58,9 +57,11 @@ export const AGENT_CSS = `.agent-card{--ag-i:var(--ink,var(--i));--ag-q:var(--qu
 .agent-hint{margin-top:8px!important;font:500 .8125rem/1.45 Commissioner,system-ui,sans-serif;color:var(--ag-q)}
 .agent-st{min-height:1.4em;margin-top:4px!important;font:500 .875rem/1.4 Commissioner,system-ui,sans-serif;color:var(--ag-i)}
 .agent-conn{display:grid;gap:6px;margin-top:2px!important;padding-top:14px;border-top:1px solid var(--ag-r)}.agent-conn span{font:600 .8125rem/1.3 Commissioner,system-ui,sans-serif;color:var(--ag-q)}
-.agent-conn code{display:block;padding:9px 12px;background:var(--ag-p);border:1px solid var(--ag-r);border-radius:6px;font:500 .9375rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ag-i);overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
+.agent-mcp-row{display:flex;gap:6px;align-items:stretch}.agent-copy{flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;min-height:44px;border:1px solid var(--ag-r);border-radius:6px;background:var(--ag-p);color:var(--ag-i);cursor:pointer}.agent-copy svg{width:18px;height:18px}
+@media (hover:hover) and (pointer:fine){.agent-copy:hover{border-color:var(--ag-a)}}
+.agent-conn code{flex:1;min-width:0;display:flex;align-items:center;padding:9px 12px;background:var(--ag-p);border:1px solid var(--ag-r);border-radius:6px;font:500 .9375rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ag-i);overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
 .agent-note{margin-top:14px!important;font:500 .875rem/1.5 Commissioner,system-ui,sans-serif;color:var(--ag-q)}
 .agent-note.agent-safe{margin-top:6px!important;color:var(--ag-i)}
 .agent-links{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:8px!important}.agent-links a{display:inline-flex;align-items:center;gap:7px;min-height:44px;font:600 .9375rem/1.2 Commissioner,system-ui,sans-serif;color:var(--ag-a);text-decoration:underline;text-underline-offset:3px}.agent-links svg{width:17px;height:17px;flex:none}
-@container (max-width:440px){.agent-acts{grid-template-columns:1fr}}
+@container (max-width:440px){.agent-acts{grid-template-columns:1fr}.agent-conn code{padding:9px 10px;font-size:.78125rem}}
 @media(prefers-reduced-motion:reduce){.agent-prompt-box summary::before{transition:none}}`;
