@@ -2911,12 +2911,12 @@ await t(async () => {
   assert.equal(end, Math.floor(Date.parse('2027-02-28T23:59:59+01:00') / 1000));
   assert.equal(C.launchEnd({LAUNCH_END: '2026-12-31'}), Math.floor(Date.parse('2026-12-31T23:59:59+01:00') / 1000));
   assert.equal(C.launchEnd({LAUNCH_END: 'not a date'}), end);  // a broken value falls back to the default
-  assert.deepEqual(await C.rules(f.e, end), {verified: 1, launch: true, launchEnd: end, required: 1, seniority: 0});
-  assert.deepEqual(await C.rules(f.e, end + 1), {verified: 1, launch: false, launchEnd: end, required: 2, seniority: 30 * DAYS});
+  assert.deepEqual(await C.rules(f.e, end), {verified: 1, launch: true, launchEnd: end, required: 1, seniority: 0, caps: true, capsFrom: C.capsFrom({})});
+  assert.deepEqual(await C.rules(f.e, end + 1), {verified: 1, launch: false, launchEnd: end, required: 2, seniority: 30 * DAYS, caps: true, capsFrom: C.capsFrom({})});
   // inside the window the number of verified members does not matter: with 100 of them one confirmation still suffices
   const base = f.raw.prepare('SELECT * FROM members LIMIT 0').columns().map(c => c.name);
   for (let i = 0; i < 99; i++) f.raw.prepare(`INSERT INTO members (${base.join(', ')}) SELECT ${base.map(c => c === 'id' ? '?' : c === 'email' ? '?' : c === 'email_hmac' ? '?' : c).join(', ')} FROM members WHERE id = ?`).run(`fill-${i}`, `fill${i}@x.it`, `h${i}`, anna);
-  assert.deepEqual(await C.rules(f.e), {verified: 100, launch: true, launchEnd: end, required: 1, seniority: 0});
+  assert.deepEqual(await C.rules(f.e), {verified: 100, launch: true, launchEnd: end, required: 1, seniority: 0, caps: C.capsOn(f.e), capsFrom: C.capsFrom(f.e)});
   assert.equal(await f.isVer(nuovo), false);
   const r = await C.confirm(f.e, anna, nuovo, 'link');
   assert.equal(r.ok, true); assert.equal(r.verified, true);
@@ -2933,7 +2933,7 @@ await t(async () => {
 await t(async () => {
   const f = await joinFixture();
   f.e.LAUNCH_END = new Date(Date.now() - 2 * DAYS * 1000).toISOString();  // the window closed two days ago
-  assert.deepEqual(await C.rules(f.e), {verified: 0, launch: false, launchEnd: C.launchEnd(f.e), required: 2, seniority: 30 * DAYS});
+  assert.deepEqual(await C.rules(f.e), {verified: 0, launch: false, launchEnd: C.launchEnd(f.e), required: 2, seniority: 30 * DAYS, caps: C.capsOn(f.e), capsFrom: C.capsFrom(f.e)});
   const young = await f.member('Giovane Verificato'), old1 = await f.member('Primo Anziano'), old2 = await f.member('Secondo Anziano');
   f.verifiedAgo(old1, 31); f.verifiedAgo(old2, 40); f.verifiedAgo(young, 29);
   const nuovo = await f.member('Nadia Nuova', {}, {nuovo: true});
@@ -2952,10 +2952,22 @@ await t(async () => {
   assert.equal((await C.confirm(inside, young, late, 'link')).verified, true);
 });
 
+// Before CAPS_FROM nobody has a monthly budget or an open-invite limit
+await t(async () => {
+  const f = await joinFixture();
+  f.e.CAPS_FROM = '2999-01-01';
+  const anna = await f.member('Anna Libera', {}, {cookie: 'AL'});
+  for (let i = 0; i < 11; i++) assert.equal((await C.confirm(f.e, anna, await f.member('Libero ' + i, {}, {nuovo: true}), 'link')).ok, true);
+  for (let i = 0; i < 11; i++) assert.equal((await api(f.e, '/api/area/invito', 'AL', {})).status, 200);
+  assert.equal(C.capsOn({CAPS_FROM: '2027-01-10'}, Math.floor(Date.parse('2027-01-09T23:59:59+01:00') / 1000)), false);
+  assert.equal(C.capsOn({CAPS_FROM: '2027-01-10'}, Math.floor(Date.parse('2027-01-10T00:00:00+01:00') / 1000)), true);
+});
+
 // At most 10 confirmations a month each (the founders' «Verifica» does not count); never back in a loop
 await t(async () => {
   const f = await joinFixture();
   const anna = await f.member('Anna Conferma');
+  f.e.CAPS_FROM = '2000-01-01';  // the limits are on
   for (let i = 0; i < 10; i++) assert.equal((await C.confirm(f.e, anna, await f.member('Nuovo ' + i, {}, {nuovo: true}), 'link')).ok, true);
   const eleventh = await f.member('Undicesimo', {}, {nuovo: true});
   const over = await C.confirm(f.e, anna, eleventh, 'link');
@@ -3249,7 +3261,8 @@ await t(async () => {
   // a student uses it: verified
   await signUp(f.e, {nome: 'Stella Studente', email: 'stella@example.com', ruolo: 'studente', anno: studentStartYear, almeno14: true, invito: sInv.t});
   assert.equal(byEmail(f.raw, 'stella@example.com').verified, 1);
-  // the budget: nine confirmations this month, the tenth through an invite, the eleventh refused
+  // the budget (limits on): nine confirmations this month, the tenth through an invite, the eleventh refused
+  f.e.CAPS_FROM = '2000-01-01';
   const anna = await f.member('Anna Budget', {}, {cookie: 'AB'});
   for (let i = 0; i < 9; i++) assert.equal((await C.confirm(f.e, anna, await f.member('Conf ' + i, {}, {nuovo: true}), 'link')).ok, true);
   const tenth = await inviteToken(f.e, 'AB'), eleventh = await inviteToken(f.e, 'AB');

@@ -29,6 +29,8 @@ TELEGRAM_CHAT_ID = "-1005607554704"
 # Launch window (src/conferme.js): until this date, included, one confirmation from any verified member is enough;
 # after it, two, from members verified for at least 30 days. An ISO date (or a full ISO time).
 LAUNCH_END = "2027-02-28"
+# From this date (first second, included): at most 10 confirmations a month and 10 unused invites per member; before it, no limits.
+CAPS_FROM = "2027-01-10"
 # Reserved area (src/area.js): on. Google sign-in appears once GOOGLE_CLIENT_ID (a public OAuth web client ID) is set.
 AREA = "1"
 # Client del progetto Google Cloud «alumni-galilei» (account dell'associazione), app «In produzione» dal 3 dicembre: solo email e profilo, nessuna verifica Google.

@@ -8,7 +8,8 @@
 //   member. After it: two, from members verified for at least 30 days (the switch is automatic, by date);
 // - a personal invite link (member_invites, migration 0013) counts as the inviter's confirmation of whoever signs up
 //   through it, with the same rules (students invite only students, the monthly budget, the fake-removal chain);
-// - at most MONTH_CAP confirmations per member per calendar month (UTC; founders: no cap, no seniority), and never back to someone who confirmed you;
+// - from CAPS_FROM (a date in wrangler.toml): at most MONTH_CAP confirmations per member per calendar month (UTC) and
+//   OPEN_INVITES unused invites; before it, no limits (founders: never a cap, never seniority); never back to someone who confirmed you;
 // - a member removed as a fake profile: their confirmations stop counting, whoever still needed them goes back to «nuovo»
 //   (clock restarted), and whoever confirmed the fake cannot confirm for 6 months, for good the second time;
 // - unverified: paused at day 14 (only the page on how to get confirmed), deleted by the cron at day 60.
@@ -42,11 +43,20 @@ export function launchEnd(env) {
 }
 export const inLaunch = (env, now = store.nowSec()) => now <= launchEnd(env);
 
+// The monthly budget and the open-invite limit start on CAPS_FROM (a date, its first second, Italian winter time).
+export const CAPS_FROM = '2027-01-10';  // default; env.CAPS_FROM overrides it
+export function capsFrom(env) {
+  const raw = String(env?.CAPS_FROM || CAPS_FROM).trim();
+  const ms = /T/.test(raw) ? Date.parse(raw) : Date.parse(`${raw}T00:00:00+01:00`);
+  return Math.floor((Number.isFinite(ms) ? ms : Date.parse(`${CAPS_FROM}T00:00:00+01:00`)) / 1000);
+}
+export const capsOn = (env, now = store.nowSec()) => now >= capsFrom(env);
+
 // The rule in force now: it depends only on the date. The count of verified members is for the founders' dashboard.
 export async function rules(env, now = store.nowSec()) {
   const n = Number(await env.DB.prepare('SELECT COUNT(*) AS n FROM members WHERE verified = 1 AND demo = 0').first('n') || 0);
   const launch = inLaunch(env, now);
-  return {verified: n, launch, launchEnd: launchEnd(env), required: launch ? 1 : 2, seniority: launch ? 0 : SENIORITY};
+  return {verified: n, launch, launchEnd: launchEnd(env), required: launch ? 1 : 2, seniority: launch ? 0 : SENIORITY, caps: capsOn(env, now), capsFrom: capsFrom(env)};
 }
 
 export const monthStart = (now = store.nowSec()) => {
@@ -124,7 +134,7 @@ export async function blocker(env, c, t, r, now = store.nowSec()) {
   ]);
   if (loop.results?.length) return 'ciclo';
   if (done.results?.length) return 'gia';
-  if (!founder && Number(month.results?.[0]?.n || 0) >= MONTH_CAP) return 'limite-mese';
+  if (!founder && capsOn(env, now) && Number(month.results?.[0]?.n || 0) >= MONTH_CAP) return 'limite-mese';
   return '';
 }
 
@@ -206,7 +216,7 @@ export async function inviteBlocker(env, me, now = store.nowSec()) {
   const founder = Number(c.founder) === 1;
   if (!founder && r.seniority && Number(c.verified_at || 0) > now - r.seniority) return 'anzianita';
   const open = Number(await env.DB.prepare('SELECT COUNT(*) AS n FROM member_invites WHERE inviter_id = ? AND used_by IS NULL AND expires > ?').bind(c.id, now).first('n') || 0);
-  if (!founder && open >= OPEN_INVITES) return 'troppi-inviti';
+  if (!founder && capsOn(env, now) && open >= OPEN_INVITES) return 'troppi-inviti';
   return '';
 }
 

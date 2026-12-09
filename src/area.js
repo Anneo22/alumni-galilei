@@ -1250,11 +1250,11 @@ function inboxSection(rows) {
   return `<section class="part" id="da-confermare"><header><h2>Da confermare <span class="count-dot" aria-label="${rows.length} in attesa">${rows.length}</span></h2><p>Conferma esclusivamente se conosci personalmente la persona e sei certo che abbia frequentato il Liceo Galilei. L’esito «Non lo conosco» non viene comunicato al richiedente.</p></header><div>${rows.map(r => `<article class="box conf-card" data-conf="${esc(r.id)}"><p style="margin:0"><strong>${esc(r.nome)}</strong><br>${whoLine(r)}<br><span class="hint">Richiesta del ${esc(shortDay(r.created))}</span></p><div class="conf-acts"><button type="button" class="b" data-azione="conosco">Lo conosco</button><button type="button" class="b ghost sm" data-azione="non-conosco">Non lo conosco</button><button type="button" class="b ghost sm" data-azione="segnala">Segnala</button></div><p class="st" role="status"></p></article>`).join('')}</div></section>`;
 }
 // «Invita chi conosci»: a personal invite link; whoever signs up through it gets this member's confirmation.
-function inviteSection(me, {launch = true, launchEnd = 0} = {}) {
+function inviteSection(me, {launch = true, launchEnd = 0, caps = true} = {}) {
   const rule = launch
     ? `Fino al ${esc(dayFmt(launchEnd))} basta il tuo invito per confermare l’iscrizione; dopo serviranno due persone.`
     : 'Il tuo invito vale come prima conferma; ne serve una seconda da un iscritto verificato da almeno 30 giorni.';
-  return `<section class="part" id="invita"><header><h2>Invita chi conosci</h2><p>${rule}</p></header><div><div class="box"><p style="margin:0">${isStudent(me) ? 'Gli studenti possono invitare solo altri studenti. ' : ''}Invita solo chi conosci davvero e ha frequentato il Galilei. Link monouso, valido 30 giorni (max ${conferme.MONTH_CAP} conferme al mese).</p><button type="button" class="b" id="inv-new" style="margin-top:16px">Crea un link d’invito</button><div id="inv-out" hidden><code class="tg-url" id="inv-url" tabindex="0"></code><div class="link-acts"><button type="button" class="b" id="inv-share" hidden>Condividi il link</button><button type="button" class="b ghost" id="inv-copy">Copia il link</button></div></div><p class="st" id="st-inv" role="status"></p></div></div></section>`;
+  return `<section class="part" id="invita"><header><h2>Invita chi conosci</h2><p>${rule}</p></header><div><div class="box"><p style="margin:0">${isStudent(me) ? 'Gli studenti possono invitare solo altri studenti. ' : ''}Invita solo chi conosci davvero e ha frequentato il Galilei. Link monouso, valido 30 giorni${caps ? ` (max ${conferme.MONTH_CAP} conferme al mese)` : ''}.</p><button type="button" class="b" id="inv-new" style="margin-top:16px">Crea un link d’invito</button><div id="inv-out" hidden><code class="tg-url" id="inv-url" tabindex="0"></code><div class="link-acts"><button type="button" class="b" id="inv-share" hidden>Condividi il link</button><button type="button" class="b ghost" id="inv-copy">Copia il link</button></div></div><p class="st" id="st-inv" role="status"></p></div></div></section>`;
 }
 export const INVITE_ERRORS = {
   'troppi-inviti': `Limite di ${conferme.OPEN_INVITES} inviti non utilizzati raggiunto: attendi che vengano utilizzati o che scadano.`,
@@ -1923,7 +1923,7 @@ export async function handle(request, env, ctx, url, deps) {
       return areaPage(me, [], pageEnv(env, me, wa), {people, sent, link, required});
     }
     const [cards, inbox] = await Promise.all([listVisibleCards(env, me), conferme.inbox(env, me.id)]);
-    return areaPage(me, cards, pageEnv(env, me, wa), {inbox, invite: {launch: conferme.inLaunch(env), launchEnd: conferme.launchEnd(env)}});
+    return areaPage(me, cards, pageEnv(env, me, wa), {inbox, invite: {launch: conferme.inLaunch(env), launchEnd: conferme.launchEnd(env), caps: conferme.capsOn(env)}});
   }
   if (p === '/area/profilo') {
     if (!(await rateOk(request, env.AREA_LIMITER))) return tooMany();
