@@ -706,7 +706,7 @@ svg.warn-ico{display:inline-block;width:1.05em;height:1.05em;flex:none}
 .who{display:flex;align-items:center;gap:14px;margin-bottom:4px}.medal{width:56px;height:56px;flex:none;color:var(--g);overflow:visible}
 .fig h2{font:600 1.25rem/1.2 Source,Georgia,serif;letter-spacing:-.01em;margin:0;overflow-wrap:anywhere}.fig p{margin:0;font-size:1rem}
 .card-details{margin:0;display:grid;gap:3px;overflow-wrap:anywhere}.fig .card-details{margin-top:4px}.card-details div{display:grid;grid-template-columns:5.25rem minmax(0,1fr);align-items:baseline;line-height:1.35}.card-details dt,.card-details dd{margin:0}.card-details dt,.help-caption{color:var(--q);font:600 .8125rem/1.4 Commissioner,system-ui,sans-serif}.card-details dd{font-size:1rem}.id-bar .card-details div{grid-template-columns:4rem minmax(0,1fr)}
-#directory>h2{font:600 1.65rem/1.2 Source,Georgia,serif;margin:0 0 12px}
+#directory>h2,.ask-dir>h2{font:600 1.65rem/1.2 Source,Georgia,serif;margin:0 0 12px}.ask-dir{margin-top:8px}.ask-dir>.hint{margin:0 0 16px;max-width:62ch}.ask-dir #le-tue-richieste{max-width:560px}
 .fig .card-help{display:grid;gap:6px;margin-top:6px;padding-top:10px;border-top:1px solid var(--r);min-width:0}.fig .help-mode{font-size:1rem;line-height:1.4}.help-mode .help-caption{margin-right:6px}.fig .help-note{white-space:pre-line;overflow-wrap:anywhere;line-height:1.4}
 .help-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0;list-style:none}.help-chip,.plain-contact{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--r);border-radius:6px;background:var(--p);color:var(--i);font:550 .875rem/1.3 Commissioner,system-ui,sans-serif;overflow-wrap:anywhere}.help-chips li{max-width:100%}button.help-chip{cursor:pointer;text-align:left}button.help-chip[aria-pressed=true]{border-color:var(--a);background:color-mix(in srgb,var(--a) 10%,var(--c))}@media (hover:hover) and (pointer:fine){button.help-chip:hover{border-color:var(--a);background:color-mix(in srgb,var(--a) 10%,var(--c))}}.chip-x{font-size:1.2em;line-height:1}
 /* Directory chips («Può aiutare», «Interessi» and the active filter): one look, small, squared, yellow under the pointer or focus; each filters the directory. */
@@ -843,7 +843,7 @@ export function areaSections(me, env, onArea = false) {
   const adult = isAdult(me), verified = isVerified(me);
   const community = verified && (Boolean(env.WHATSAPP_URL) || (adult && Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID)));
   const items = !verified
-    ? [['mi-conosci', 'Mi conosci?'], ['link-personale', 'Il tuo link']]
+    ? [['mi-conosci', 'Iscritti'], ['link-personale', 'Il tuo link']]
     : [(adult || isStudent(me)) && ['directory', isStudent(me) ? 'Schede' : 'Directory'], community && ['community', 'Community'], adult && ['collabora', 'Collabora'], ['agente', 'Per il tuo agente']].filter(Boolean);
   return `<div class="seg-row"><nav class="seg" aria-label="Sezioni dell’area riservata"><span class="hov" aria-hidden="true"></span><span class="pill" aria-hidden="true"></span>${items.map(([id, label]) => `<a href="${onArea ? '' : '/area'}#${id}">${label}</a>`).join('')}</nav></div>`;
 }
@@ -1207,17 +1207,17 @@ if(code){const url=code.textContent.trim();
 if(navigator.share){sh.hidden=false;sh.onclick=async()=>{try{await navigator.share({title:'Alumni Galilei',text:'Conferma la mia iscrizione ad Alumni Galilei · Potenza aprendo il link dopo l’accesso.',url})}catch{}}}
 cp.onclick=async()=>{try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(url);st.textContent='Link copiato.'}else throw 0}catch{try{const rg=document.createRange();rg.selectNodeContents(code);const s=getSelection();s.removeAllRanges();s.addRange(rg)}catch{}st.textContent='Link selezionato: copialo dal dispositivo.'}}}}`;
 
-// «nuovo»: the verified adults to ask «Mi conosci?», the requests sent, the personal link. No card, no contact.
+// «nuovo»: the verified adults as reduced cards (name, year, section) with «Mi conosci?», the requests sent, the personal link. No contact.
 function newMain(me, {people = [], sent = [], link = '', required = 1}) {
   const st = conferme.state(me), open = sent.filter(r => r.state === 'aperta').length;
   const years = [...new Set(people.map(p => String(p.anno)))].sort((a, b) => Number(b) - Number(a));
   const sections = [...new Set(people.map(p => p.sezione).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
   const filters = people.length ? `<div class="filters" id="ask-flt"><div class="flt-row ask-row"><div><label for="a-q">Cerca un nome</label><input id="a-q" type="search" autocomplete="off"></div><div><label for="a-anno">Anno di diploma</label><select id="a-anno"><option value="">Tutti</option>${years.map(y => `<option value="${esc(y)}">${esc(y)}</option>`).join('')}</select></div><div><label for="a-sez">Sezione</label><select id="a-sez"><option value="">Tutte</option>${sections.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></div></div><p class="flt-count" id="a-count" aria-live="polite">${people.length === 1 ? '1 iscritto' : `${people.length} iscritti`}</p></div>` : '';
-  const rows = people.length ? `<ul class="rows ask-list" id="ask-list">${people.map(p => `<li data-anno="${esc(p.anno)}" data-sez="${esc(p.sezione)}" data-q="${esc(String(p.nome).toLowerCase())}"><div><strong>${esc(p.nome)}</strong><span>Diploma ${esc(p.anno)} · sezione ${esc(p.sezione)}</span></div>${p.chiesto ? `<span class="badge">${p.chiesto === 'aperta' ? 'Richiesta inviata' : 'Già chiesto'}</span>` : `<button type="button" class="b ghost sm" data-ask="${esc(p.id)}" data-nome="${esc(p.nome)}">Mi conosci?</button>`}</li>`).join('')}</ul><p class="empty" id="a-empty" hidden>Nessun iscritto corrisponde ai filtri.</p>`
-    : '<p class="empty">Al momento nessun iscritto verificato è disponibile in questa sezione. Utilizza il link personale riportato qui sotto.</p>';
+  const rows = people.length ? `<ul class="grid ask-grid" id="ask-list">${people.map(p => `<li class="fig" data-anno="${esc(p.anno)}" data-sez="${esc(p.sezione)}" data-q="${esc(String(p.nome).toLowerCase())}"><div class="who">${FIG}<div><h2>${esc(p.nome)}</h2></div></div>${detailsList([['Diploma', p.anno], ['Sezione', p.sezione]])}<div class="act">${p.chiesto ? `<span class="badge">${p.chiesto === 'aperta' ? 'Richiesta inviata' : 'Già chiesto'}</span>` : `<button type="button" class="b ghost sm" data-ask="${esc(p.id)}" data-nome="${esc(p.nome)}">Mi conosci?</button>`}</div></li>`).join('')}</ul><p class="empty" id="a-empty" hidden>Nessun iscritto corrisponde ai filtri.</p>`
+    : '<p class="empty">Al momento nessun iscritto verificato è disponibile. Utilizza il link personale riportato qui sotto.</p>';
   const sentList = sent.length ? `<div class="box" id="le-tue-richieste" style="margin-top:18px"><h3 style="margin:0">Le tue richieste</h3><ul class="rows">${sent.map(r => `<li><div><strong>${esc(r.nome)}</strong><span>${REQ_STATE[r.state]} · ${esc(shortDay(r.created))}</span></div></li>`).join('')}</ul></div>` : '';
   return `${newBanner(me, required, true)}
-<section class="part first" id="mi-conosci"><header><h2>Mi conosci?</h2><p>Iscritti verificati a cui chiedere la conferma; di ciascuno sono visibili solo nome, anno di diploma e sezione. Invia richieste solo a persone che ti conoscono direttamente. Limite di ${conferme.OPEN_REQUESTS} richieste aperte${open ? ` (${open} attive)` : ''}.</p></header><div><div class="box">${filters}${rows}<p class="st" id="st-ask" role="status"></p></div>${sentList}</div></section>
+<section id="mi-conosci" class="ask-dir"><h2>Iscritti verificati</h2><p class="hint">Cerca chi ti conosce e premi «Mi conosci?»: riceverà la richiesta nella sua area. Fino alla conferma di ciascuno vedi solo nome, anno di diploma e sezione. Invia richieste solo a persone che ti conoscono direttamente, al massimo ${conferme.OPEN_REQUESTS} alla volta${open ? ` (${open} in attesa)` : ''}.</p>${filters}${rows}<p class="st" id="st-ask" role="status"></p>${sentList}</section>
 ${linkSection(link)}
 <section class="part" id="nessuno"><header><h2>Non conosci altri iscritti?</h2><p>Chiedi una verifica ai responsabili della rete: riceveranno nome, ruolo, anno e sezione e ti contatteranno via email.</p></header><div><div class="box"><p style="margin:0">In assenza di conferma, l’account viene sospeso ${esc(onDay(st.pauseAt))} e cancellato integralmente ${esc(onDay(st.deleteAt))}.</p>${helpButton(me, true)}</div></div></section>`;
 }
@@ -1298,7 +1298,7 @@ function areaPage(me, cards, env, {inbox = [], people = [], sent = [], link = ''
   if (!verified) {
     const paused = conferme.state(me).paused;
     const main = paused ? pausedMain(me, link)
-      : `${hello(`<p>Per completare l’iscrizione chiedi la conferma con «Mi conosci?» oppure invia il tuo link personale a chi ti conosce.</p>`)}${newMain(me, {people, sent, link, required})}`;
+      : `${hello(`<p>Per completare l’iscrizione cerca tra gli iscritti chi ti conosce e premi «Mi conosci?», oppure invia il tuo link personale.</p>`)}${newMain(me, {people, sent, link, required})}`;
     return shell(paused ? 'Account sospeso' : 'Area riservata', {nav: accountNav(me, 'area'), seg: paused ? '' : areaSections(me, env, true), main}, {wide: true, home: '/area', nets: paused ? '' : YOUJS, script: LINK_JS + AIUTO_JS + (paused ? '' : ASK_JS), search: paused ? null : {items: areaSearchItems(me, env), adult: false}});
   }
   const years = [...new Set(cards.filter(({c}) => c.r !== 'st' && c.a).map(({c}) => String(c.a)))].sort((a, b) => Number(b) - Number(a));

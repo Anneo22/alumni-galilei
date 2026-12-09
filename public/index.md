@@ -26,7 +26,7 @@ Possono iscriversi gli ex studenti del Liceo Galilei di Potenza e gli studenti c
 
 Dopo aver compilato il modulo, ricevi un’email con il link per accedere all’area riservata. Per sbloccare le schede e i gruppi, un iscritto già verificato deve confermare di conoscerti e che hai frequentato o frequenti il Galilei.
 
-Puoi chiedere la conferma nella sezione «Mi conosci?» dell’area riservata oppure condividere il tuo link personale di conferma. Se ti iscrivi tramite un invito personale valido, l’invito vale già come prima conferma. Fino al 28 febbraio 2027 ne basta una; dal 1° marzo ne serviranno due, da iscritti verificati da almeno 30 giorni. Gli studenti possono confermare soltanto altri studenti.
+Nell’area riservata puoi cercare tra gli iscritti verificati chi ti conosce e premere «Mi conosci?», oppure condividere il tuo link personale di conferma. Se ti iscrivi tramite un invito personale valido, l’invito vale già come prima conferma. Fino al 28 febbraio 2027 ne basta una; dal 1° marzo ne serviranno due, da iscritti verificati da almeno 30 giorni. Gli studenti possono confermare soltanto altri studenti.
 
 Se non conosci nessun iscritto, usa il pulsante «Chiedi una verifica» nell’area riservata. Senza conferma l’account viene sospeso dopo 14 giorni e cancellato dopo 60 giorni.
 

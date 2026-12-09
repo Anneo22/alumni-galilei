@@ -3000,7 +3000,7 @@ await t(async () => {
   const nuovo = await f.member('Nino Nuovo', {}, {nuovo: true, cookie: 'NUOVO'});
   const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'NUOVO'}), {...f.e, WHATSAPP_URL: 'https://chat.whatsapp.com/X', TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '-1'}, ctx)).text();
   assert.match(html, /id="nuovo-banner"/); assert.match(html, /Restano 14 giorni/);
-  assert.match(html, /<strong>Anna Visibile<\/strong><span>Diploma \d{4} · sezione B<\/span>/);
+  assert.match(html, /<li class="fig"[^>]*><div class="who">[\s\S]*?<h2>Anna Visibile<\/h2>[\s\S]*?<dt>Diploma<\/dt><dd>\d{4}<\/dd>[\s\S]*?<dt>Sezione<\/dt><dd>B<\/dd>[\s\S]*?data-ask=/);  // a reduced card: name, year, section, «Mi conosci?»
   assert.match(html, /Mi conosci\?/);
   assert.doesNotMatch(html, /Medicina|3331112222|id="dir-grid"|chat\.whatsapp|tg-btn|id="collabora"/);
   assert.match(html, /https:\/\/alumnigalileipz\.org\/conferma\/[0-9a-f]{32}/);
