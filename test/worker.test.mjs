@@ -2876,13 +2876,15 @@ await t(() => {
   const list = F.recentJoiners(members);
   assert.deepEqual(list.map(j => j.id), ['b', 's', 'a']);
   const html = F.waJoinersHtml(list);
-  assert.match(html, /<h3>Nuovi iscritti da approvare su WhatsApp<\/h3>/);
+  assert.match(html, /<h3>Possono chiedere di entrare su WhatsApp<\/h3>/);
   assert.match(html, /approva una richiesta solo se il nome coincide/);
   assert.ok(html.indexOf('Bruno Ultimo') < html.indexOf('Sara Studente') && html.indexOf('Sara Studente') < html.indexOf('Anna Prima'));
-  assert.match(html, /<strong>Bruno Ultimo<\/strong><span>Ex studente · diploma 2015 · sezione B · approvato il /);
+  assert.match(html, /<strong>Bruno Ultimo<\/strong><span>Ex studente · diploma 2015 · sezione B · verificato sul sito il /);
   assert.match(html, /<strong>Sara Studente<\/strong><span>Studente · dal /);
   assert.doesNotMatch(html, /Vecchio Iscritto|Fondatore Tale|Senza Data|@x\.it|333|\+39/);
-  assert.match(F.waJoinersHtml([]), /Nessun nuovo iscritto negli ultimi 30 giorni\./);
+  assert.match(F.waJoinersHtml([]), /Nessun nuovo iscritto da collegare a WhatsApp\./);
+  // Once a founder links a WhatsApp number the member leaves the list
+  assert.deepEqual(F.recentJoiners([mk('w', 'Gia Dentro', at(1)), {...mk('x', 'Gia Collegato', at(1)), gid: {wa: '+393330000000'}}]).map(j => j.id), ['w']);
   // A «nuovo» member is not on the WhatsApp list: the founders approve only verified members
   assert.deepEqual(F.recentJoiners([mk('n', 'Nuova Persona', at(1), {}), {...mk('u', 'Non Verificata', at(1)), verificato: false}]).map(j => j.id), ['n']);
   // The welcome never carries group links: the area explains WhatsApp once the member is verified

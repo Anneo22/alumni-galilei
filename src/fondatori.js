@@ -26,16 +26,16 @@ export const WA_RECENT_DAYS = 30;
 export function recentJoiners(members, now = Date.now()) {
   const since = now - WA_RECENT_DAYS * 24 * 3600 * 1000;
   return members
-    .filter(m => m && m.v && m.v.fondatore !== true && m.verificato !== false && Date.parse(m.dal || '') >= since)
+    .filter(m => m && m.v && m.v.fondatore !== true && m.verificato !== false && !m.gid?.wa && Date.parse(m.dal || '') >= since)  // a linked WhatsApp number means already in
     .sort((a, b) => Date.parse(b.dal) - Date.parse(a.dal))
     .map(m => ({id: m.id, nome: m.v.nome, ruolo: m.v.ruolo, anno: m.v.anno, sezione: m.v.sezione, dal: m.dal}));
 }
 const day = iso => { try { return new Date(iso).toLocaleDateString('it-IT', {timeZone: 'Europe/Rome', day: 'numeric', month: 'long'}); } catch { return ''; } };
 export function waJoinersHtml(list) {
   const rows = list.length
-    ? `<ul class="rows" id="wa-new-list">${list.map(j => `<li class="r" id="wa-new-${esc(j.id)}"><div><strong>${esc(j.nome)}</strong><span>${esc(RUOLO[j.ruolo] || '')} · ${j.ruolo === 'studente' ? 'dal' : 'diploma'} ${esc(j.anno)} · sezione ${esc(j.sezione)} · approvato il ${esc(day(j.dal))}</span></div></li>`).join('')}</ul>`
-    : '<p class="q" id="wa-new-empty">Nessun nuovo iscritto negli ultimi 30 giorni.</p>';
-  return `<div class="subsec wa-new" id="wa-nuovi"><h3>Nuovi iscritti da approvare su WhatsApp</h3><p class="q">Su WhatsApp approva una richiesta solo se il nome coincide con uno di questi iscritti, approvati sul sito negli ultimi 30 giorni.</p>${rows}</div>`;
+    ? `<ul class="rows" id="wa-new-list">${list.map(j => `<li class="r" id="wa-new-${esc(j.id)}"><div><strong>${esc(j.nome)}</strong><span>${esc(RUOLO[j.ruolo] || '')} · ${j.ruolo === 'studente' ? 'dal' : 'diploma'} ${esc(j.anno)} · sezione ${esc(j.sezione)} · verificato sul sito il ${esc(day(j.dal))}</span></div></li>`).join('')}</ul>`
+    : '<p class="q" id="wa-new-empty">Nessun nuovo iscritto da collegare a WhatsApp.</p>';
+  return `<div class="subsec wa-new" id="wa-nuovi"><h3>Possono chiedere di entrare su WhatsApp</h3><p class="q">Iscritti verificati sul sito negli ultimi 30 giorni e non ancora collegati a un numero WhatsApp. Non è detto che abbiano già chiesto di entrare: su WhatsApp approva una richiesta solo se il nome coincide con uno di questi, poi collega il numero dalla riga in «Iscritti» («WhatsApp e Telegram») e sparisce da qui.</p>${rows}</div>`;
 }
 
 // Data-driven external consoles list: add a new link in one line.
@@ -350,7 +350,7 @@ export function page({pending = [], regola = {verified: 0, required: 1, counts: 
       ? 'Secret del Worker (WHATSAPP_URL).'
       : 'Nessun link configurato.';
   const waSummary = `<p>Community ${WA_TAG} per tutti dai 14 anni. Fonte: <span id="wa-source-short">${whatsapp.source === 'db' ? 'dashboard (D1)' : whatsapp.source === 'env' ? 'secret del Worker' : 'non configurata'}</span>.</p>` +
-    `<p class="q" id="wa-new-summary">${joiners.length === 0 ? 'Nessun nuovo iscritto negli ultimi 30 giorni.' : joiners.length === 1 ? 'Un nuovo iscritto negli ultimi 30 giorni: apri per vedere il nome da approvare su WhatsApp.' : `${joiners.length} nuovi iscritti negli ultimi 30 giorni: apri per vedere i nomi da approvare su WhatsApp.`}</p>`;
+    `<p class="q" id="wa-new-summary">${joiners.length === 0 ? 'Nessun nuovo iscritto da collegare a WhatsApp.' : joiners.length === 1 ? 'Un iscritto verificato non ancora collegato a WhatsApp: apri per vedere il nome.' : `${joiners.length} iscritti verificati non ancora collegati a WhatsApp: apri per vedere i nomi.`}</p>`;
   const waDetail = waJoinersHtml(joiners) + `<p id="wa-source"><strong>Fonte attuale:</strong> ${esc(waSourceText)}</p>` +
     `<p style="margin-top:8px"><a class="b ghost sm" id="wa-open-link" href="${esc(whatsapp.url || '#')}" target="_blank" rel="noopener noreferrer"${whatsapp.url ? '' : ' hidden'}>Apri link attuale</a></p>` +
     `<form id="wa-form" class="dash-form"><label for="wa-url-input">Sostituisci il link della community (dopo un reset su WhatsApp)</label>` +
