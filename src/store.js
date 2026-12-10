@@ -326,6 +326,7 @@ export async function deleteMember(env, id) {
   const row = await env.DB.prepare('SELECT email_hmac FROM members WHERE id = ?').bind(id).first();
   if (!row) return false;
   await env.DB.batch([
+    env.DB.prepare('DELETE FROM group_ids WHERE member_id = ?').bind(id),
     env.DB.prepare('DELETE FROM login_failures WHERE email_hmac = ?').bind(row.email_hmac),
     env.DB.prepare('DELETE FROM members WHERE id = ?').bind(id),
   ]);
@@ -354,6 +355,27 @@ export async function listMembers(env) {
   return (mRes.results || []).map(row =>
     hydrateMember(row, contactsByMember.get(row.id) || [], keysByMember.get(row.id) || [], joinedSet.has(row.id))
   );
+}
+
+// ---- Group identities (founders only): member, WhatsApp number and Telegram account ----
+export async function listGroupIds(env) {
+  const res = await env.DB.prepare('SELECT member_id, wa, tg, tg_id FROM group_ids').all();
+  return new Map((res.results || []).map(r => [r.member_id, {wa: r.wa || '', tg: r.tg || '', tgId: r.tg_id || null}]));
+}
+export async function setGroupIds(env, memberId, {wa, tg}, nowMs = Date.now()) {
+  await env.DB.prepare(`INSERT INTO group_ids (member_id, wa, tg, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(member_id) DO UPDATE SET wa = excluded.wa, tg = excluded.tg,
+      tg_id = CASE WHEN excluded.tg IS group_ids.tg THEN group_ids.tg_id ELSE NULL END, updated_at = excluded.updated_at`)
+    .bind(memberId, wa || null, tg || null, nowSec(nowMs)).run();
+}
+// On joining with the personal invite: the Telegram account that used it (a typed one is kept).
+export async function setTelegramUser(env, memberId, user, nowMs = Date.now()) {
+  if (!user || user.id == null) return;
+  const name = [user.first_name, user.last_name].filter(Boolean).join(' ').slice(0, 80);
+  const tg = user.username ? '@' + String(user.username).slice(0, 32) : name || String(user.id);
+  await env.DB.prepare(`INSERT INTO group_ids (member_id, tg, tg_id, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(member_id) DO UPDATE SET tg = COALESCE(group_ids.tg, excluded.tg), tg_id = excluded.tg_id, updated_at = excluded.updated_at`)
+    .bind(memberId, tg, Number(user.id), nowSec(nowMs)).run();
 }
 
 export async function countDemoMembers(env) {

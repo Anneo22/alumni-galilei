@@ -132,7 +132,10 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
     store.countDemoMembers(env),
     store.listOpenReports(env),  // «Segnala» from the directory, open ones only
   ]);
+  const gids = await store.listGroupIds(env);  // WhatsApp number and Telegram account per member
+  for (const m of members) m.gid = gids.get(m.id) || {wa: '', tg: '', tgId: null};
   const byId = new Map(members.map(m => [m.id, m]));
+  for (const r of reports) { const t = r.targetId && byId.get(r.targetId); if (t) r.targetGid = t.gid; }
 
   const pendingAdult = magThrottles.map(th => {
     const id = th.memberId || th.key.slice('mag:'.length), m = byId.get(id);
@@ -195,6 +198,10 @@ export async function data(env, {tgApi = null, webhookUrl = 'https://alumnigalil
     reports,
   };
 }
+
+// Who the member is in the groups: the WhatsApp number a founder linked, the Telegram account (from the personal invite or typed).
+export const groupIdsLine = g => `WhatsApp: ${g?.wa || 'non collegato'} · Telegram: ${g?.tg || 'non collegato'}${g?.tgId ? ' (dall’invito personale)' : ''}`;
+const gidForm = m => `<form class="gid-form" id="gid-form-${esc(m.id)}" data-gid-form="${esc(m.id)}" hidden novalidate><div><label for="gid-wa-${esc(m.id)}">Numero WhatsApp</label><input id="gid-wa-${esc(m.id)}" type="tel" maxlength="32" autocomplete="off" placeholder="+39 333 123 4567" value="${esc(m.gid?.wa || '')}"></div><div><label for="gid-tg-${esc(m.id)}">Account Telegram</label><input id="gid-tg-${esc(m.id)}" maxlength="80" autocomplete="off" placeholder="@utente oppure nome visualizzato" value="${esc(m.gid?.tg || '')}"></div><button type="submit" class="b sm">Salva</button><p class="hint">Visibile solo ai fondatori. Lascia vuoto per scollegare.</p></form>`;
 
 const tile = (id, title, count, summary, detail, cls = '') =>
   `<li class="tl${cls}" id="tile-${id}" data-tile="${id}"><div class="tlift"><div class="th"><button class="grip" type="button" id="grip-${id}" aria-label="Sposta riquadro: ${esc(title)}" aria-expanded="false" aria-controls="mv-${id}" data-grip="${id}"><svg viewBox="0 0 10 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="1.4"/><circle cx="8" cy="2" r="1.4"/><circle cx="2" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="2" cy="14" r="1.4"/><circle cx="8" cy="14" r="1.4"/></g></svg></button><h2>${esc(title)}</h2>${count === '' ? '' : `<span class="n" id="cnt-${id}">${esc(count)}</span>`}<button class="exp" type="button" id="exp-${id}" aria-expanded="false" aria-label="Apri o chiudi ${esc(title)}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div><div class="mv" id="mv-${id}" hidden><button type="button" class="b ghost sm" data-mv="-1">↑ Sposta su</button><button type="button" class="b ghost sm" data-mv="1">↓ Sposta giù</button></div><div class="ts">${summary}</div><div class="td">${detail}</div></div></li>`;
@@ -282,7 +289,7 @@ export function page({pending = [], regola = {verified: 0, required: 1, counts: 
     const adult = isAdult(m);
     const active = Boolean((m.keys && m.keys.length) || m.pw);
     const nuovo = m.verificato === false;
-    const qText = [m.v.nome, m.v.email, RUOLO[m.v.ruolo], adult ? '18+ maggiorenne' : 'minorenne', nuovo ? 'nuovo da confermare' : 'verificato', m.v.anno, m.v.sezione, m.v.citta, m.v.settore, m.v.universita, active ? 'accesso attivo' : 'accesso non attivato', m.visibile ? 'scheda visibile' : 'scheda nascosta', m.mostraStudenti ? 'visibile agli studenti' : '', m.v.fondatore ? 'fondatore' : '', m.tgJoined ? 'telegram' : ''].filter(Boolean).join(' ');
+    const qText = [m.v.nome, m.v.email, RUOLO[m.v.ruolo], adult ? '18+ maggiorenne' : 'minorenne', nuovo ? 'nuovo da confermare' : 'verificato', m.v.anno, m.v.sezione, m.v.citta, m.v.settore, m.v.universita, active ? 'accesso attivo' : 'accesso non attivato', m.visibile ? 'scheda visibile' : 'scheda nascosta', m.mostraStudenti ? 'visibile agli studenti' : '', m.v.fondatore ? 'fondatore' : '', m.tgJoined ? 'telegram' : '', m.gid?.wa, m.gid?.wa && m.gid.wa.replace(/^\+39/, ''), m.gid?.tg].filter(Boolean).join(' ');
     const sub = [
       nuovo ? `nuovo (${counts.get(m.id) || 0} di ${regola.required} conferme)` : 'verificato',
       RUOLO[m.v.ruolo],
@@ -294,16 +301,18 @@ export function page({pending = [], regola = {verified: 0, required: 1, counts: 
       m.sospesoFino > Date.now() / 1000 ? 'non può confermare' : '',
       m.tgJoined ? 'nel gruppo Telegram' : '',
     ].filter(Boolean).join(' · ');
+    const ids = groupIdsLine(m.gid);
     const acts = [
       nuovo ? `<button type="button" class="b ghost" id="member-verifica-${esc(m.id)}" data-verifica="${esc(m.id)}" data-scope="member" aria-label="Verifica ${esc(m.v.nome)}">Verifica</button>` : '',
       !adult ? `<button type="button" class="b ghost" id="member-maggiorenne-${esc(m.id)}" data-member-act="maggiorenne" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Conferma maggiore età per ${esc(m.v.nome)}">Conferma 18+</button>` : '',
       `<button type="button" class="b ghost" id="member-mail-${esc(m.id)}" data-member-mail="${esc(m.id)}" data-member-name="${esc(m.v.nome)}" data-member-email="${esc(m.v.email)}" aria-label="Scrivi da info@ a ${esc(m.v.nome)}">Scrivi da info@</button>`,
+      `<button type="button" class="b ghost" id="member-gid-${esc(m.id)}" data-gid-open="${esc(m.id)}" aria-expanded="false" aria-controls="gid-form-${esc(m.id)}" aria-label="Collega WhatsApp e Telegram di ${esc(m.v.nome)}">WhatsApp e Telegram</button>`,
       `<button type="button" class="b ghost" id="member-nuovo-${esc(m.id)}" data-member-act="nuovo" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Crea nuovo link d’accesso per ${esc(m.v.nome)}">Nuovo link</button>`,
       adult && m.tgJoined ? `<button type="button" class="b ghost" id="member-tg-reset-${esc(m.id)}" data-tg-reset="${esc(m.id)}" aria-label="Consenti nuovo invito Telegram per ${esc(m.v.nome)}">Reset invito Telegram</button>` : '',
       m.id !== me.id ? fakeBtn(m, 'member') : '',
       m.id !== me.id ? `<button type="button" class="b ghost" id="member-revoca-${esc(m.id)}" data-revoca-ask="${esc(m.id)}" aria-label="Rimuovi l’accesso a ${esc(m.v.nome)}">Rimuovi l’accesso</button><span class="rev-confirm" id="rev-confirm-${esc(m.id)}" hidden><button type="button" class="b danger sm" id="member-revoca-ok-${esc(m.id)}" data-member-act="revoca" data-member-id="${esc(m.id)}" data-scope="member" aria-label="Conferma rimozione accesso per ${esc(m.v.nome)}">Conferma rimozione</button><button type="button" class="b ghost sm" id="member-revoca-cancel-${esc(m.id)}" data-revoca-cancel="${esc(m.id)}" aria-label="Annulla rimozione per ${esc(m.v.nome)}">Annulla</button></span>` : '',
     ].filter(Boolean).join('');
-    return `<li class="r r-col" id="member-row-${esc(m.id)}" data-q="${esc(qText)}"><div class="r-main"><strong>${esc(m.v.nome)}${m.v.fondatore ? ' <em>fondatore</em>' : ''}</strong><span>${esc(sub)}</span></div><div class="acts">${acts}</div><p class="st" id="st-member-${esc(m.id)}" role="status"></p><div class="draft-out" id="mail-member-${esc(m.id)}" hidden></div><div class="draft-out" id="draft-member-${esc(m.id)}" hidden></div></li>`;
+    return `<li class="r r-col" id="member-row-${esc(m.id)}" data-q="${esc(qText)}"><div class="r-main"><strong>${esc(m.v.nome)}${m.v.fondatore ? ' <em>fondatore</em>' : ''}</strong><span>${esc(sub)}</span><span class="gid-line" id="gid-line-${esc(m.id)}">${esc(ids)}</span></div><div class="acts">${acts}</div>${gidForm(m)}<p class="st" id="st-member-${esc(m.id)}" role="status"></p><div class="draft-out" id="mail-member-${esc(m.id)}" hidden></div><div class="draft-out" id="draft-member-${esc(m.id)}" hidden></div></li>`;
   }).join('');
 
   // 3b. «Segnalazioni»: reports from «Segnala» on directory cards; «Archivia» closes one (deleted 12 months later)
@@ -311,7 +320,7 @@ export function page({pending = [], regola = {verified: 0, required: 1, counts: 
   const repRows = reports.length
     ? `<ul class="rows" id="rep-list">${reports.map(r => `<li class="r r-col" id="rep-row-${esc(r.id)}"><div class="r-main"><strong>${esc(r.target)}${r.targetId ? '' : esc(gone)}</strong>` +
         `<span>${esc(store.REPORT_REASONS[r.motivo] || r.motivo)} · segnalata da ${esc(r.reporter)}${r.reporterId ? '' : esc(gone)} · ${esc(when(r.at))}</span>` +
-        `${r.nota ? `<span class="rep-nota">Nota: ${esc(r.nota)}</span>` : ''}</div>` +
+        `${r.targetGid ? `<span class="gid-line">${esc(groupIdsLine(r.targetGid))}</span>` : ''}${r.nota ? `<span class="rep-nota">Nota: ${esc(r.nota)}</span>` : ''}</div>` +
         `<div class="acts"><button type="button" class="b ghost" id="rep-archive-${esc(r.id)}" data-rep-archive="${esc(r.id)}" aria-label="Archivia la segnalazione su ${esc(r.target)}">Archivia</button>${r.targetId && r.targetId !== me.id ? fakeBtn({id: r.targetId, nome: r.target}, `rep-${r.id}`) : ''}</div><p class="st" id="st-rep-${esc(r.id)}" role="status"></p></li>`).join('')}</ul>`
     : '';
   const repEmpty = `<p class="q" id="rep-empty"${reports.length ? ' hidden' : ''}>Nessuna segnalazione aperta.</p>`;
@@ -429,7 +438,7 @@ export const CSS = `.todo-strip{display:grid;grid-template-columns:repeat(auto-f
 .rows{list-style:none;padding:0;margin:0}.r{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--r)}.r:last-child{border-bottom:0}
 .r.r-col{flex-direction:column;align-items:stretch;gap:8px}.r-main{min-width:0}
 .r strong{display:block;font:600 1rem Commissioner,system-ui,sans-serif}.r em{font:500 .75rem Commissioner,system-ui,sans-serif;color:var(--g);font-style:normal;margin-left:6px}.r span{display:block;font:400 .875rem/1.45 Commissioner,system-ui,sans-serif;color:var(--q);word-break:break-word;overflow-wrap:anywhere}
-.decl{margin-top:4px;color:var(--i)!important}.r span.rep-nota{margin-top:4px;color:var(--i);white-space:pre-line}.meta-extra{margin-top:2px;font-size:.84rem!important}
+.decl{margin-top:4px;color:var(--i)!important}.r span.rep-nota{margin-top:4px;color:var(--i);white-space:pre-line}.r span.gid-line{margin-top:2px;font-size:.84rem}.gid-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px;align-items:end;margin-top:10px;padding-top:10px;border-top:1px solid var(--r);width:100%}.gid-form[hidden]{display:none}.gid-form label{display:block;font-size:.84rem;font-weight:600;margin-bottom:4px}.gid-form input{width:100%}.gid-form .hint{grid-column:1/-1;margin:0}.gid-form .b{justify-self:start}.meta-extra{margin-top:2px;font-size:.84rem!important}
 .age-pick{border:1px solid var(--r);border-radius:8px;padding:8px 12px;margin:4px 0 0;background:var(--p);display:flex;flex-wrap:wrap;gap:10px 18px}
 .age-pick legend{padding:0 4px;font:600 .85rem Commissioner,system-ui,sans-serif;color:var(--q)}
 .rad{display:inline-flex;align-items:center;gap:8px;min-height:40px;margin:0;font:500 .9rem/1.3 Commissioner,system-ui,sans-serif;color:var(--i);cursor:pointer}.rad input{width:18px;height:18px;min-height:18px;margin:0;accent-color:var(--a);flex:none}
@@ -770,6 +779,18 @@ if(raPwForm){raPwForm.onsubmit=async e=>{e.preventDefault();const inp=document.g
 ${googleId ? `window.onGoogleLibraryLoad=()=>{const el=document.getElementById('founder-ra-g');if(!el)return;google.accounts.id.initialize({client_id:${jsJson(googleId)},ux_mode:'popup',callback:async r=>{try{await post('/api/area/riautentica',{credential:r.credential});markReauth()}catch{say(raSt,'Account Google non corrispondente. Usa l’email con cui sei iscritto.')}}});const th=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches)?'filled_black':'outline',phone=matchMedia('(max-width: 620px)').matches;google.accounts.id.renderButton(el,{type:'standard',theme:th,size:'large',text:'signin_with',shape:'rectangular',locale:'it',...(phone?{width:Math.max(200,Math.min(400,Math.round(el.clientWidth)))}:{})})};` : ''}
 
 // ---- 2. Inline requests (approve / refuse) ----
+box.addEventListener('submit',async e=>{
+  const f=e.target.closest('[data-gid-form]');if(!f)return;e.preventDefault();
+  const id=f.dataset.gidForm,stEl=document.getElementById('st-member-'+id),b=f.querySelector('button');
+  b.disabled=true;say(stEl,'Salvataggio…');
+  try{const r=await post('/api/fondatori/gruppi',{id,wa:document.getElementById('gid-wa-'+id).value,tg:document.getElementById('gid-tg-'+id).value});
+    document.getElementById('gid-wa-'+id).value=r.wa||'';document.getElementById('gid-tg-'+id).value=r.tg||'';
+    const line=document.getElementById('gid-line-'+id);if(line)line.textContent=r.line;
+    const row=document.getElementById('member-row-'+id);if(row)row.dataset.q=row.dataset.q.replace(/ gid:.*$/,'')+' gid:'+[r.wa,(r.wa||'').replace(/^\\+39/,''),r.tg].join(' ');
+    say(stEl,'Collegamento salvato.');f.hidden=true;document.getElementById('member-gid-'+id)?.setAttribute('aria-expanded','false')}
+  catch(x){say(stEl,x.message==='telefono'?'Numero WhatsApp non valido.':x.message==='telegram'?'Account Telegram non valido.':x.message==='limite'?'Limite giornaliero di scritture raggiunto: riprova più tardi.':'Salvataggio non riuscito. Riprova.')}
+  b.disabled=false;
+});
 box.addEventListener('click',async e=>{
   const repBtn=e.target.closest('[data-rep-archive]');
   if(repBtn){
@@ -834,6 +855,10 @@ box.addEventListener('click',async e=>{
     }
     return;
   }
+
+  // «WhatsApp e Telegram»: show the member's link form
+  const gidOpen=e.target.closest('[data-gid-open]');
+  if(gidOpen){const f=document.getElementById('gid-form-'+gidOpen.dataset.gidOpen);if(f){f.hidden=!f.hidden;gidOpen.setAttribute('aria-expanded',String(!f.hidden));if(!f.hidden)f.querySelector('input').focus()}return}
 
   // Per-member actions (nuovo, maggiorenne, revoca) from Iscritti or Richieste
   const mBtn=e.target.closest('[data-member-act]');

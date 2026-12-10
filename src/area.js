@@ -1612,13 +1612,13 @@ ${tagEditorHtml('p', 'aiuto', help.note ? `<div class="legacy-help" id="p-legacy
 ${tagEditorHtml('pi', 'interessi')}
 <div id="recapiti" style="margin-top:20px;padding-top:16px;border-top:1px solid var(--r)">
 <h3 style="margin-bottom:4px">Recapiti sulla tua scheda</h3>
-<p class="hint" style="margin-top:0">Facoltativi. Disattiva l’opzione di visibilità per mantenere privato un recapito.</p>
+<p class="hint" style="margin-top:0">Facoltativi. Attivando la scheda compaiono anche i recapiti, tranne il telefono; disattiva l’opzione di un recapito per tenerlo privato.</p>
 <div class="ct-list" id="ct-list"></div>
 <button type="button" class="b ghost sm" id="ct-add">+ Aggiungi recapito</button>
 <p class="hint ct-add-note" id="ct-limit" hidden>Limite di ${MAX_CONTACTS} righe raggiunto. Modifica o rimuovi le righe non utilizzate.</p>
 </div>
 <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--r)">
-<div class="ct-vis-wrap"><label class="check"><input type="checkbox" id="p-vis"${me.visibile && me.mostraStudenti ? ' checked' : ''}><span>Mostra la mia scheda agli altri iscritti verificati</span></label>${tipHtml('tip-p-stud', 'Chi può vedere la scheda', STUDENTS_TIP, 'scheda')}</div>
+<div class="ct-vis-wrap"><label class="check"><input type="checkbox" id="p-vis"${me.visibile && me.mostraStudenti ? ' checked' : ''}><span>Mostra la mia scheda e i recapiti agli altri iscritti verificati</span></label>${tipHtml('tip-p-stud', 'Chi può vedere la scheda', STUDENTS_TIP, 'scheda')}</div>
 ${legacyAudience ? '<div id="p-legacy-vis"><p class="hint">La scheda resta visibile ai soli ex studenti verificati finché non cambi questa scelta.</p><button type="button" class="b ghost sm" id="p-hide">Nascondi la scheda</button></div>' : ''}
 ${deps.profileAiField ? deps.profileAiField(me) : ''}
 </div>
@@ -1746,7 +1746,7 @@ for(const c of ${jsJson(initialContacts)})makeRow(c);
 const cardVisibility=document.getElementById('p-vis'),legacyVis=document.getElementById('p-legacy-vis');
 let visibilityEdited=false;
 const editVisibility=()=>{visibilityEdited=true;if(legacyVis)legacyVis.hidden=true};
-cardVisibility.addEventListener('change',editVisibility);
+cardVisibility.addEventListener('change',()=>{editVisibility();if(cardVisibility.checked)for(const r of list.querySelectorAll('.ct-row')){const c=r.querySelector('.ct-vis input'),t=r.querySelector('select');if(c&&t&&t.value!=='tel')c.checked=true}});
 document.getElementById('p-hide')?.addEventListener('click',()=>{editVisibility();cardVisibility.focus();st.textContent='Salva il profilo per nascondere la scheda.'});
 addBtn.addEventListener('click',()=>{if(list.children.length<${MAX_CONTACTS})makeRow({t:'custom',v:''}).focus()});
 document.getElementById('prof').onsubmit=async e=>{
@@ -2247,6 +2247,23 @@ export async function handle(request, env, ctx, url, deps) {
     if (p === '/api/fondatori/segnalazioni/archivia') {
       if (typeof data?.id !== 'string' || !data.id || data.id.length > 64) return json({ok: false, error: 'campi'}, 400);
       return await store.archiveReport(env, data.id) ? json({ok: true}) : json({ok: false, error: 'mancante'}, 404);
+    }
+
+    // «WhatsApp e Telegram» on a member row: the founders' link to the accounts used in the groups.
+    if (p === '/api/fondatori/gruppi') {
+      const id = String(data?.id || '').trim();
+      if (!id || !(await store.memberExists(env, id))) return json({ok: false, error: 'mancante'}, 404);
+      const waRaw = String(data.wa ?? '').trim(), tgRaw = String(data.tg ?? '').trim().replace(/\s+/g, ' ');
+      const wa = waRaw ? normalizePhone(waRaw) : '';
+      if (waRaw && !wa) return json({ok: false, error: 'telefono'}, 400);
+      const tg = !tgRaw ? '' : /^@[A-Za-z0-9_]{4,32}$/.test(tgRaw) ? tgRaw : tgRaw.length <= 80 && !/[<>\u0000-\u001f]/.test(tgRaw) ? tgRaw : null;
+      if (tg === null) return json({ok: false, error: 'telegram'}, 400);
+      const b = await budget(1);
+      if (!b.ok) return b.error;
+      await store.setGroupIds(env, id, {wa, tg});
+      await b.commit();
+      const g = (await store.listGroupIds(env)).get(id) || {wa, tg};
+      return json({ok: true, wa: g.wa, tg: g.tg, line: F.groupIdsLine(g)});
     }
 
     if (p === '/api/fondatori/accesso') {

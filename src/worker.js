@@ -63,6 +63,7 @@ export function validate(d, now = new Date()) {
     if (universita) profilo.universita = universita;
     if (aiuto) profilo.aiuto = aiuto;
     if (linkedin) profilo.linkedin = linkedin;
+    const showCard = d.presentabile === true || d.schedaPerIscritti === true;  // the card choice shows its contacts too, the phone excepted
     if (d.contatti !== undefined) {
       if (!Array.isArray(d.contatti) || d.contatti.length > 4) errors.push('contatti');
       else {
@@ -73,7 +74,7 @@ export function validate(d, now = new Date()) {
           if (!c.v.trim()) continue;
           const value = c.v.length <= 400 ? area.normalizeContact(c.t, c.v) : '';
           if (!value) errors.push('recapito_' + c.t);
-          else contacts.push({t:c.t, v:value, vis:false});
+          else contacts.push({t:c.t, v:value, vis: showCard && area.contactVisibleByDefault(c.t)});
         }
         if (contacts.length) profilo.contatti = contacts;
       }
@@ -594,6 +595,7 @@ async function telegramWebhook(request, env) {
     if ((!expectedChat || chatId === expectedChat) && joined && TG_LABEL_RE.test(label)) {
       const memberId = await store.markTelegramJoinedByLabel(env, label);
       if (memberId) {
+        await store.setTelegramUser(env, memberId, cm.new_chat_member?.user);
         if (invite.invite_link && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
           await tgApi(env, 'revokeChatInviteLink', {chat_id: env.TELEGRAM_CHAT_ID, invite_link: invite.invite_link});
         }

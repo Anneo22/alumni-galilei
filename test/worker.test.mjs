@@ -61,7 +61,9 @@ await t(() => {
 await t(() => {
   const contatti = [{t:'email',v:'TEST@example.com',vis:true},{t:'li',v:'https://www.linkedin.com/in/esempio',vis:true},{t:'tg',v:'@esempio_test',vis:true},{t:'tel',v:'+39 333 123 4567',vis:true}];
   const checked = validate({...ok, contatti, presentabile:true}, now);
-  assert.deepEqual(checked.contatti, [{t:'email',v:'test@example.com',vis:false},{t:'li',v:'https://www.linkedin.com/in/esempio',vis:false},{t:'tg',v:'@esempio_test',vis:false},{t:'tel',v:'+393331234567',vis:false}]);
+  // The card choice shows its contacts too, the phone excepted; without it every contact stays private
+  assert.deepEqual(checked.contatti, [{t:'email',v:'test@example.com',vis:true},{t:'li',v:'https://www.linkedin.com/in/esempio',vis:true},{t:'tg',v:'@esempio_test',vis:true},{t:'tel',v:'+393331234567',vis:false}]);
+  assert.ok(validate({...ok, contatti}, now).contatti.every(c => c.vis === false));
   assert.equal(validate({...ok, ruolo:'studente', anno:studentStartYear, almeno14:true, contatti},now).contatti,undefined);
   assert.deepEqual(validate({...ok,contatti:[{t:'li',v:'javascript:alert(1)'}]},now),['recapito_li']);
 });
@@ -318,7 +320,7 @@ await t(async () => {
   const v = validate({...ok,contatti:[{t:'email',v:'private@example.com',vis:true},{t:'tg',v:'@esempio_test',vis:true}],presentabile:true},now);
   const id = await A.createMember(e,v,{nuovo:true});
   const m = await S.getMember(e,id);
-  assert.deepEqual(m.v.contatti,[{t:'email',v:'private@example.com',vis:false},{t:'tg',v:'@esempio_test',vis:false}]);
+  assert.deepEqual(m.v.contatti,[{t:'email',v:'private@example.com',vis:true},{t:'tg',v:'@esempio_test',vis:true}]);  // shown with the card, which stays hidden until confirmation
   assert.equal(m.verificato,false);
   assert.ok(!profileRows(v).some(row=>String(row[1]).includes('private@example.com')));
 });
@@ -1845,7 +1847,7 @@ await t(async () => {
     assert.equal((await W.default.fetch(new Request('https://alumnigalileipz.org/api/telegram/webhook', {method: 'POST', headers: {'X-Telegram-Bot-Api-Secret-Token': 'wrong'}, body: '{}'}), baseEnv, ctx)).status, 403);
     assert.equal((await W.default.fetch(new Request('https://alumnigalileipz.org/api/telegram/webhook', {method: 'POST', headers: {'X-Telegram-Bot-Api-Secret-Token': 'wh-secret-xyz'}, body: '{}'}), {...baseEnv, TELEGRAM_WEBHOOK_SECRET: ''}, ctx)).status, 403);
 
-    // Valid chat_member join update records ONLY joined_at (no Telegram user info), clears label & link, and revokes the link
+    // Valid chat_member join update records joined_at, clears label & link, revokes the link; the Telegram account goes to the founders-only group_ids
     const callsBeforeWh = tgCalls.length;
     const whRes = await W.default.fetch(new Request('https://alumnigalileipz.org/api/telegram/webhook', {
       method: 'POST',
@@ -1854,8 +1856,8 @@ await t(async () => {
         update_id: 1001,
         chat_member: {
           chat: {id: -100555, type: 'supergroup'},
-          old_chat_member: {status: 'left', user: {id: 777777, username: 'do_not_store', first_name: 'Secret'}},
-          new_chat_member: {status: 'member', user: {id: 777777, username: 'do_not_store', first_name: 'Secret'}},
+          old_chat_member: {status: 'left', user: {id: 777777, username: 'utente_esempio', first_name: 'Esempio'}},
+          new_chat_member: {status: 'member', user: {id: 777777, username: 'utente_esempio', first_name: 'Esempio'}},
           invite_link: {invite_link: tgLink1, name: label1},
         },
       }),
@@ -1866,7 +1868,8 @@ await t(async () => {
     assert.ok(joinedRow && joinedRow.joined_at);
     assert.equal(joinedRow.label, null);
     assert.equal(joinedRow.link, null);
-    assert.doesNotMatch(JSON.stringify(joinedRow), /777777|do_not_store|Secret/);
+    assert.doesNotMatch(JSON.stringify(joinedRow), /777777|utente_esempio/);
+    assert.deepEqual({...raw.prepare('SELECT wa, tg, tg_id FROM group_ids WHERE member_id = ?').get(adultId)}, {wa: null, tg: '@utente_esempio', tg_id: 777777});
     assert.equal(await S.getThrottle(baseEnv, `tg:${adultId}`), null);
     const revCall = tgCalls.slice(callsBeforeWh).find(c => c.u.endsWith('/revokeChatInviteLink'));
     assert.ok(revCall && revCall.body.invite_link === tgLink1);
@@ -3346,7 +3349,7 @@ await t(async () => {
   const get = async () => (await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'VV'}), f.e, ctx)).text()).match(/id="scheda-chi"[^>]*>([^<]+)</)[1];
   assert.equal(await get(), 'Visibile agli altri ex studenti verificati.');
   const legacy = await (await W.default.fetch(req('/area/profilo', {method: 'GET', cookie: 'VV'}), f.e, ctx)).text();
-  assert.match(legacy, /id="p-vis"><span>Mostra la mia scheda agli altri iscritti verificati<\/span>/);
+  assert.match(legacy, /id="p-vis"><span>Mostra la mia scheda e i recapiti agli altri iscritti verificati<\/span>/);
   assert.match(legacy, /id="p-hide">Nascondi la scheda/);
   assert.doesNotMatch(legacy, /id="p-stud"/);
   assert.match(legacy, /visibilityEdited\?\{visibile:cardVisibility.checked,studenti:cardVisibility.checked\}:\{\}/);
@@ -3554,5 +3557,28 @@ await t(async () => {
   assert.match(await page(), /Sulla tua scheda non compare ancora nessun recapito/);
   f.raw.prepare('UPDATE contacts SET visible = 1').run();
   assert.doesNotMatch(await page(), /Sulla tua scheda non compare ancora nessun recapito/);
+});
+// Founders link a member to their WhatsApp number and Telegram account; the link shows on the member row, is searchable, shows on reports about them, and goes with the member
+await t(async () => {
+  const f = await joinFixture();
+  const anna = await f.member('Anna Gruppi', {}, {cookie: 'AG'});
+  const founderId = await f.member('Fondatore Esempio', {}, {cookie: 'FE'});
+  f.raw.prepare('UPDATE members SET founder = 1 WHERE id = ?').run(founderId);
+  const put = (cookie, body) => W.default.fetch(req('/api/fondatori/gruppi', {cookie, body}), f.e, ctx);
+  assert.equal((await put('AG', {id: anna, wa: '333 123 4567', tg: '@anna_g'})).status, 403);
+  assert.equal((await put('FE', {id: anna, wa: 'non un numero', tg: ''})).status, 400);
+  assert.equal((await put('FE', {id: anna, wa: '', tg: '<b>x</b>'})).status, 400);
+  const ok = await put('FE', {id: anna, wa: '333 123 4567', tg: '@anna_g'});
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), {ok: true, wa: '+393331234567', tg: '@anna_g', line: 'WhatsApp: +393331234567 · Telegram: @anna_g'});
+  const dash = await (await W.default.fetch(req('/fondatori', {method: 'GET', cookie: 'FE'}), f.e, ctx)).text();
+  assert.match(dash, new RegExp(`id="member-row-${anna}" data-q="[^"]*3331234567[^"]*@anna_g`));
+  assert.match(dash, new RegExp(`id="gid-line-${anna}">WhatsApp: \\+393331234567 · Telegram: @anna_g<`));
+  assert.match(dash, /id="gid-wa-[^"]+" type="tel"[^>]*value="\+393331234567"/);
+  assert.equal((await put('FE', {id: anna, wa: '', tg: ''})).status, 200);  // empty unlinks
+  assert.deepEqual({...f.raw.prepare('SELECT wa, tg FROM group_ids WHERE member_id = ?').get(anna)}, {wa: null, tg: null});
+  await put('FE', {id: anna, wa: '+39 333 765 4321', tg: 'Anna G.'});
+  await S.deleteMember(f.e, anna);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM group_ids').get().n, 0);
 });
 console.log(`${n} checks pass`);
