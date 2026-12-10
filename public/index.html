@@ -489,7 +489,7 @@ body > .pvhub-bar { margin: 0 !important; width: auto !important; }
           <div class="field" id="f-aiuto-slot"></div>
           <div class="field" id="f-interessi-slot"></div>
           <div class="field ex-only"><label for="f-contact-email">Email di contatto <span class="opt">(facoltativo)</span></label><input id="f-contact-email" type="email" maxlength="120" autocomplete="off" placeholder="nome@esempio.it" aria-describedby="e-contact-email"><p class="err" id="e-contact-email"></p></div>
-          <div class="field ex-only"><label for="f-linkedin">Profilo LinkedIn <span class="opt">(facoltativo)</span></label><input id="f-linkedin" type="url" inputmode="url" maxlength="200" placeholder="https://www.linkedin.com/in/…" aria-describedby="e-linkedin"><p class="err" id="e-linkedin"></p></div>
+          <div class="field ex-only"><label for="f-linkedin">Profilo LinkedIn <span class="opt">(facoltativo)</span></label><input id="f-linkedin" type="url" inputmode="url" maxlength="400" placeholder="https://www.linkedin.com/in/…" aria-describedby="e-linkedin"><p class="err" id="e-linkedin"></p></div>
           <div class="field ex-only"><label for="f-contact-tg">Username Telegram <span class="opt">(facoltativo)</span></label><input id="f-contact-tg" maxlength="120" autocomplete="off" placeholder="@utente" aria-describedby="e-contact-tg"><p class="err" id="e-contact-tg"></p></div>
           <div class="field ex-only"><label for="f-contact-tel">Telefono <span class="opt">(facoltativo)</span></label><input id="f-contact-tel" type="tel" maxlength="32" autocomplete="off" placeholder="+39 333 123 4567" aria-describedby="e-contact-tel"><p class="err" id="e-contact-tel"></p></div>
           <label class="check"><input type="checkbox" id="f-presenta" aria-describedby="f-presenta-hint"><span>Mostra la mia scheda agli altri iscritti verificati</span></label>
@@ -1014,7 +1014,10 @@ if(!window.agTipsOn){window.agTipsOn=1;window.addEventListener('click',e=>{all()
     'f-ok': input => input.checked ? '' : 'È necessario confermare la presa visione dell’informativa privacy.',
     'f-linkedin': input => {
       let v = input.value.trim();
-      if (v && /linkedin\.com/.test(v) && !/^https:\/\//.test(v)) { v = 'https://' + v.replace(/^(https?:)?\/*/, ''); input.value = v; }
+      if (v && /linkedin\.com/i.test(v) && !/^https?:\/\//i.test(v)) v = 'https://' + v.replace(/^\/*/, '');
+      const li = v.match(/^https?:\/\/(?:[a-z]{1,3}\.)?linkedin\.com\/in\/([A-Za-z0-9\-_%]+)(?:\/[^?#\s]*)?(?:[?#]\S*)?$/i);
+      if (li && !/^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[A-Za-z0-9\-_%]+\/?$/.test(v)) v = 'https://www.linkedin.com/in/' + li[1];
+      if (v !== input.value.trim()) input.value = v;
       return !v || role() !== 'ex' || /^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[A-Za-z0-9\-_%]+\/?$/.test(v) ? '' : 'Inserisci l’indirizzo del profilo LinkedIn, ad esempio https://www.linkedin.com/in/nome-cognome.';
     },
     'f-regole': input => input.checked ? '' : 'È necessario accettare il regolamento.'

@@ -3536,4 +3536,23 @@ await t(async () => {
   const studIds = (await studRes.json()).ids;
   assert.deepEqual(studIds, [aeroAll], 'student 14-17 sees only student-visible cards');
 });
+// A LinkedIn link pasted from the app (tracking query, m. subdomain, extra path) is accepted and stored clean; a plain one is kept as typed
+await t(async () => {
+  const want = 'https://www.linkedin.com/in/mario-rossi-1a2b3c';
+  for (const raw of ['https://www.linkedin.com/in/mario-rossi-1a2b3c?utm_source=share&utm_campaign=share_via&utm_content=profile&utm_medium=android_app',
+    'http://m.linkedin.com/in/mario-rossi-1a2b3c/details/experience/', 'https://it.linkedin.com/in/mario-rossi-1a2b3c#about'])
+    assert.equal(A.normalizeContact('li', raw), want, raw);
+  assert.equal(A.normalizeContact('li', 'https://www.linkedin.com/in/mario-rossi/'), 'https://www.linkedin.com/in/mario-rossi/');
+  assert.equal(A.normalizeContact('li', 'https://www.linkedin.com/company/esempio'), '');
+});
+
+// A verified member whose card shows no contact is told where to choose them; one shown contact removes the hint
+await t(async () => {
+  const f = await joinFixture();
+  await f.member('Rita Riservata', {contatti: [{t: 'email', v: 'rita@example.com', vis: false}]}, {cookie: 'RR'});
+  const page = async () => (await W.default.fetch(req('/area', {method: 'GET', cookie: 'RR'}), f.e, ctx)).text();
+  assert.match(await page(), /Sulla tua scheda non compare ancora nessun recapito/);
+  f.raw.prepare('UPDATE contacts SET visible = 1').run();
+  assert.doesNotMatch(await page(), /Sulla tua scheda non compare ancora nessun recapito/);
+});
 console.log(`${n} checks pass`);

@@ -20,7 +20,7 @@ import * as store from './store.js';
 
 const DAY = 24 * 3600, INVITE_TTL = 30 * DAY, SESSION_TTL = 30 * DAY, CHALLENGE_TTL = 300, REAUTH_MS = 5 * 60 * 1000;
 const MAX_CONTACTS = 7;
-const MAX_CONTACT_LABEL = 24, MAX_CONTACT_VALUE = 200;
+const MAX_CONTACT_LABEL = 24, MAX_CONTACT_VALUE = 200, MAX_CONTACT_PASTE = 400;  // the field takes a long shared link; the stored value is normalized and checked
 const CONTACT_TYPES = {email: 'Email', li: 'LinkedIn', tg: 'Username Telegram', tel: 'Telefono', custom: 'Altro recapito'};
 // Concrete things you could ask a former classmate. City names belong in the city field.
 const HELP_GROUPS = {
@@ -104,6 +104,14 @@ export async function getWhatsAppConfig(env) {
 export const EMAIL_RE = /^(?!.*\.\.)[A-Za-z0-9_%+-](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9_%+-])?@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
 const TG_RE = /^@[A-Za-z0-9_]{5,32}$/;
 const LINKEDIN_RE = /^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[A-Za-z0-9\-_%]+\/?$/;
+// A profile link as the LinkedIn app shares it (any subdomain, http, extra path, ?utm_… or #…) becomes https://www.linkedin.com/in/<name>.
+export function cleanLinkedin(raw) {
+  let s = String(raw || '').trim();
+  if (/linkedin\.com/i.test(s) && !/^https?:\/\//i.test(s)) s = 'https://' + s.replace(/^\/*/, '');
+  if (LINKEDIN_RE.test(s)) return s;
+  const m = s.match(/^https?:\/\/(?:[a-z]{1,3}\.)?linkedin\.com\/in\/([A-Za-z0-9\-_%]+)(?:\/[^?#\s]*)?(?:[?#]\S*)?$/i);
+  return m ? `https://www.linkedin.com/in/${m[1]}` : s;
+}
 const DIAL_RE = /^\+[1-9]\d{0,3}$/;
 const KEEP_LEADING_ZERO = new Set(['+39', '+378', '+379']);
 
@@ -232,7 +240,7 @@ export function normalizeContact(t, raw, dial = '+39') {
     return TG_RE.test(s) ? s : '';
   }
   if (t === 'li') {
-    if (/linkedin\.com/i.test(s) && !/^https:\/\//i.test(s)) s = 'https://' + s.replace(/^(https?:)?\/*/i, '');
+    s = cleanLinkedin(s);
     return s.length <= 200 && LINKEDIN_RE.test(s) ? s : '';
   }
   return '';
@@ -1342,7 +1350,7 @@ function areaPage(me, cards, env, {inbox = [], people = [], sent = [], link = ''
 
   const intro = student
     ? `<p>Schede degli ex studenti che hanno scelto di renderle visibili anche agli studenti, con i recapiti che hanno deciso di mostrare. Gli studenti non dispongono di una scheda e il loro nome non è visibile agli altri iscritti.</p>`
-    : `<p>Consulta le schede degli ex studenti che hanno scelto di rendersi visibili e contatta direttamente chi ha condiviso un recapito.${!me.visibile ? ' La tua scheda è attualmente nascosta: puoi gestirla dal <a href="/area/profilo">Profilo</a>.' : ''}</p>`;
+    : `<p>Consulta le schede degli ex studenti che hanno scelto di rendersi visibili e contatta direttamente chi ha condiviso un recapito.${!me.visibile ? ' La tua scheda è attualmente nascosta: puoi gestirla dal <a href="/area/profilo">Profilo</a>.' : memberContacts(me).length && !memberContacts(me).some(c => c.vis) ? ' Sulla tua scheda non compare ancora nessun recapito: puoi scegliere quali mostrare dal <a href="/area/profilo#recapiti">Profilo</a>.' : ''}</p>`;
   const invita = invite && !me.demo ? inviteSection(me, invite) : '';
   const main = `${HATCH}${hello(intro)}
 ${inboxSection(inbox)}${figs}${invita}${commSection}${collabora}${agentSection}`;
@@ -1654,7 +1662,7 @@ function makeRow(item){
   const dialBtn=document.createElement('button');dialBtn.type='button';dialBtn.className='dial-btn';dialBtn.setAttribute('aria-label','Prefisso internazionale');
   const setDial=d=>{dial=d;const c=findCountry(d);dialBtn.textContent=(c?c[1]:'🌐')+' '+d+' ▾';dialBtn.dataset.dial=d};
   setDial(dial);
-  const inp=document.createElement('input');inp.value=local;inp.id='ct-value-'+(++contactRowId);inp.maxLength=${MAX_CONTACT_VALUE};inp.autocomplete='off';
+  const inp=document.createElement('input');inp.value=local;inp.id='ct-value-'+(++contactRowId);inp.maxLength=${MAX_CONTACT_PASTE};inp.autocomplete='off';
   const fields=document.createElement('div');fields.className='ct-custom-fields';
   const nameCol=document.createElement('div'),valueCol=document.createElement('div');
   const labelInp=document.createElement('input');labelInp.id='ct-name-'+contactRowId;labelInp.value=item.l||'';labelInp.maxLength=${MAX_CONTACT_LABEL};labelInp.placeholder='Es. GitHub';

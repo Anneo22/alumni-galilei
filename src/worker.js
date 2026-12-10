@@ -52,7 +52,7 @@ export function validate(d, now = new Date()) {
   if (d.regole !== true) errors.push('regole');
   const profilo = {};
   if (ruolo === 'ex') {  // optional card, ex students only: current students have no card at all
-    const settore = str(d.settore, 120), citta = str(d.citta, 60), universita = str(d.universita, 100), aiuto = str(d.aiuto, 600), linkedin = str(d.linkedin, 200);
+    const settore = str(d.settore, 120), citta = str(d.citta, 60), universita = str(d.universita, 100), aiuto = str(d.aiuto, 600), linkedin = area.cleanLinkedin(str(d.linkedin, 400));
     if (settore.length > 120) errors.push('settore');
     if (citta.length > 60) errors.push('citta');
     if (universita.length > 100) errors.push('universita');
@@ -71,7 +71,7 @@ export function validate(d, now = new Date()) {
           if (!c || !['email','li','tg','tel'].includes(c.t) || typeof c.v !== 'string' || seen.has(c.t)) { errors.push('contatti'); continue; }
           seen.add(c.t);
           if (!c.v.trim()) continue;
-          const value = c.v.length <= 200 ? area.normalizeContact(c.t, c.v) : '';
+          const value = c.v.length <= 400 ? area.normalizeContact(c.t, c.v) : '';
           if (!value) errors.push('recapito_' + c.t);
           else contacts.push({t:c.t, v:value, vis:false});
         }
