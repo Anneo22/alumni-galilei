@@ -36,7 +36,7 @@ const storyHtml = `<style>${base}
 <div class="top">
   ${svg('logo.svg', 'display:block;width:680px;height:auto;margin-bottom:84px')}
   <h1>La rete del<br><em>Galilei</em>, di ieri<br>e di oggi</h1>
-  <p class="sub">Ex studenti e studenti del Liceo Scientifico di Potenza: relazioni, esperienze e una mano quando serve.</p>
+  <p class="sub">Ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza: relazioni, esperienze e una mano quando serve.</p>
 </div>
 <div class="sky">
   <svg class="bg" viewBox="0 0 1080 740" preserveAspectRatio="none" aria-hidden="true">

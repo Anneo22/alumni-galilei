@@ -3213,7 +3213,9 @@ await t(async () => {
   // the area shows «Invita e condividi» with personal invite + Instagram/group share; the unverified and demo accounts cannot invite
   const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'AI'}), f.e, ctx)).text();
   assert.match(html, /<section class="part" id="invita"><header><h2>Invita e condividi<\/h2>/);
-  assert.match(html, /il link personale conferma automaticamente chi conosci \(fino al 28 febbraio 2027\)/);
+  assert.match(html, /il link personale verifica automaticamente chi conosci \(fino al 28 febbraio 2027\)/);
+  assert.match(html, /Invita chi conosci: entra già verificato/);
+  assert.match(html, /Crea un link d’invito \(verifica automatica\)/);
   assert.match(html, /id="condividi"/);
   assert.match(html, /id="story-share"/);
   await f.member('Nina Nuova', {}, {nuovo: true, cookie: 'NN'});
