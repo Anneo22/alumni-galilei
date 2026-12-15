@@ -465,7 +465,7 @@ async function invitoInfo(request, env) {
   const {data, error} = await readJson(request, env); if (error) return error;
   if (env.AREA !== '1') return json({ok: false, error: 'chiuso'}, 503);
   const info = await conferme.inviteInfo(env, data?.t);
-  return info ? json({ok: true, nome: info.nome, soloStudenti: info.soloStudenti}) : json({ok: false, error: 'invito'}, 404);
+  return info ? json({ok: true, nome: info.nome, soloStudenti: info.soloStudenti, autoVerify: info.autoVerify === true}) : json({ok: false, error: 'invito'}, 404);
 }
 
 // Requests sent before open joining: each becomes an unverified member, with the clock starting now (cron, once).

@@ -482,7 +482,7 @@ body > .pvhub-bar { margin: 0 !important; width: auto !important; }
         <div class="field"><div class="lbl-row"><label for="f-mail">Email</label><span class="tip"><button type="button" class="tip-btn" aria-label="Perché chiediamo l’email" aria-describedby="tip-mail" aria-expanded="false"><span aria-hidden="true">i</span></button><span class="tip-pop" id="tip-mail" role="tooltip" hidden>L’indirizzo email è utilizzato per il link di accesso e per le comunicazioni di servizio; non compare mai sulla scheda. <a href="/privacy#iscrizione">Perché lo chiediamo</a></span></span></div><input id="f-mail" type="email" autocomplete="email" aria-describedby="e-mail" required><p class="err" id="e-mail"></p></div>
         <fieldset class="roles" id="w-14" hidden><legend>Fascia d’età <span class="tip"><button type="button" class="tip-btn" aria-label="Perché chiediamo l’età" aria-describedby="tip-eta" aria-expanded="false"><span aria-hidden="true">i</span></button><span class="tip-pop" id="tip-eta" role="tooltip" hidden>La fascia d’età determina gli spazi accessibili: il gruppo Telegram e il connettore per assistenti AI sono riservati ai maggiorenni. <a href="/privacy#studenti-dati">Perché lo chiediamo</a></span></span></legend><label><input type="radio" name="eta" value="14" id="f-14" aria-describedby="e-14"><span>14–17 anni</span></label><label><input type="radio" name="eta" value="18" id="f-18"><span>18 anni o più</span></label><p class="err" id="e-14"></p></fieldset>
         <fieldset class="profile" id="w-profilo"><legend>La tua scheda <span class="opt">(facoltativo)</span></legend>
-          <p class="note">La scheda non è visibile agli altri membri prima della conferma dell’iscrizione. Se scegli di mostrarla, dopo la conferma compariranno anche i recapiti inseriti; il telefono resta privato finché non lo mostri dal Profilo.</p>
+          <p class="note">La scheda non è visibile prima della conferma dell’iscrizione. Dopo la conferma, la tua scheda e i recapiti inseriti sono visibili agli altri iscritti verificati; il telefono resta privato finché non lo attivi. Puoi nascondere la scheda o un singolo recapito in qualsiasi momento dal Profilo.</p>
           <div class="field ex-only"><label for="f-settore">Attività o settore <span class="opt">(facoltativo)</span></label><input id="f-settore" maxlength="120" placeholder="Es. Ingegneria aerospaziale, medicina, ricerca, design" aria-describedby="e-settore"><p class="err" id="e-settore"></p></div>
           <div class="field ex-only"><label for="f-citta">Città o area attuale <span class="opt">(facoltativo)</span></label><input id="f-citta" maxlength="60" placeholder="Es. Roma, Milano, Londra" aria-describedby="h-citta e-citta"><p class="hint" id="h-citta">Indica solo città o zona, mai l’indirizzo esatto.</p><p class="err" id="e-citta"></p></div>
           <div class="field ex-only"><label for="f-uni">Università frequentata o in corso <span class="opt">(facoltativo)</span></label><input id="f-uni" maxlength="100" placeholder="Es. Sapienza Università di Roma, Politecnico di Torino" aria-describedby="e-uni"><p class="err" id="e-uni"></p></div>
@@ -492,8 +492,6 @@ body > .pvhub-bar { margin: 0 !important; width: auto !important; }
           <div class="field ex-only"><label for="f-linkedin">Profilo LinkedIn <span class="opt">(facoltativo)</span></label><input id="f-linkedin" type="url" inputmode="url" maxlength="400" placeholder="https://www.linkedin.com/in/…" aria-describedby="e-linkedin"><p class="err" id="e-linkedin"></p></div>
           <div class="field ex-only"><label for="f-contact-tg">Username Telegram <span class="opt">(facoltativo)</span></label><input id="f-contact-tg" maxlength="120" autocomplete="off" placeholder="@utente" aria-describedby="e-contact-tg"><p class="err" id="e-contact-tg"></p></div>
           <div class="field ex-only"><label for="f-contact-tel">Telefono <span class="opt">(facoltativo)</span></label><input id="f-contact-tel" type="tel" maxlength="32" autocomplete="off" placeholder="+39 333 123 4567" aria-describedby="e-contact-tel"><p class="err" id="e-contact-tel"></p></div>
-          <label class="check"><input type="checkbox" id="f-presenta" aria-describedby="f-presenta-hint"><span>Mostra la mia scheda e i recapiti agli altri iscritti verificati</span></label>
-          <p class="hint" id="f-presenta-hint">Dal Profilo puoi nascondere la scheda o un singolo recapito.</p>
         </fieldset>
         <div class="trap" aria-hidden="true"><label for="f-sito">Sito web</label><input id="f-sito" tabindex="-1" autocomplete="off"></div>
         <label class="check"><input type="checkbox" id="f-ok" aria-describedby="e-ok" required><span>Ho letto l’<a href="privacy" target="_blank">informativa privacy</a>.</span></label>
@@ -977,8 +975,8 @@ t.addEventListener('mouseleave',()=>{if(hov.matches&&!pinned&&!t.contains(docume
 t.addEventListener('keydown',e=>{if(e.key==='Escape'&&!p.hidden){e.preventDefault();e.stopPropagation();hide();quiet=true;b.focus();quiet=false}})});
 if(!window.agTipsOn){window.agTipsOn=1;window.addEventListener('click',e=>{all().forEach(t=>{if(!t.contains(e.target)&&t.agTipHide)t.agTipHide()})})}}
   agTips(form);
-  // Opened from a personal invite link (/?invito=…): who invited, and whether the invite is for students only.
-  const invite = {t: '', soloStudenti: false};
+  // Opened from a personal invite link (/?invito=…): who invited, whether it is for students only, and whether it verifies at once.
+  const invite = {t: '', soloStudenti: false, autoVerify: false};
   {
     const t = new URLSearchParams(location.search).get('invito') || '', note = $('#n-invito');
     if (/^[0-9a-f]{32}$/.test(t)) {
@@ -986,8 +984,8 @@ if(!window.agTipsOn){window.agTipsOn=1;window.addEventListener('click',e=>{all()
       fetch('/api/invito', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({t})})
         .then(r => r.ok ? r.json() : Promise.reject(r.status))
         .then(j => {
-          invite.t = t; invite.soloStudenti = j.soloStudenti === true;
-          note.textContent = 'Invito di ' + j.nome + ': vale come prima conferma dell’iscrizione.' + (invite.soloStudenti ? ' Questo invito è riservato agli studenti.' : '');
+          invite.t = t; invite.soloStudenti = j.soloStudenti === true; invite.autoVerify = j.autoVerify === true;
+          note.textContent = 'Invito di ' + j.nome + (invite.autoVerify ? ': la tua iscrizione sarà confermata automaticamente.' : ': vale come prima conferma dell’iscrizione.') + (invite.soloStudenti ? ' Questo invito è riservato agli studenti.' : '');
           if (invite.soloStudenti) { $('input[name=ruolo][value=studente]').checked = true; showRole(); }
         })
         .catch(() => { note.textContent = 'Questo link d’invito non è più valido. Puoi comunque completare l’iscrizione e richiedere la conferma dall’area riservata.'; });
@@ -1067,7 +1065,7 @@ if(!window.agTipsOn){window.agTipsOn=1;window.addEventListener('click',e=>{all()
       // Only ex students have a card: students send name, year, section, email and age band, nothing else.
       if (r === 'ex') {
         data.settore = $('#f-settore').value.trim(); data.citta = $('#f-citta').value.trim(); data.universita = $('#f-uni').value.trim(); data.contatti = [['email','f-contact-email'],['li','f-linkedin'],['tg','f-contact-tg'],['tel','f-contact-tel']].map(([t,id]) => ({t,v:$('#'+id).value.trim()})).filter(c => c.v);
-        if (help) data.aiutoTags = help.tags.slice(); if (interests) data.interessi = interests.tags.slice(); data.schedaPerIscritti = $('#f-presenta').checked;
+        if (help) data.aiutoTags = help.tags.slice(); if (interests) data.interessi = interests.tags.slice(); data.schedaPerIscritti = true;
       }
       data.sito_web = $('#f-sito').value;
       submit.disabled = true; submit.setAttribute('aria-busy', 'true'); submitLabel.textContent = 'Invio in corso… ';
@@ -1092,7 +1090,12 @@ if(!window.agTipsOn){window.agTipsOn=1;window.addEventListener('click',e=>{all()
         return;
       }
     }
-    status.textContent = 'Richiesta di iscrizione ricevuta.';
+    const autoVerified = Boolean(invite.t && invite.autoVerify && (!invite.soloStudenti || role() === 'studente'));
+    status.textContent = autoVerified ? 'Iscrizione confermata.' : 'Richiesta di iscrizione ricevuta.';
+    if (autoVerified) {
+      const firstP = $('#join-after p');
+      if (firstP) firstP.textContent = 'Il tuo invito ha già confermato l’iscrizione. Controlla la tua email per il link di accesso: appena entri potrai subito consultare le schede e accedere ai gruppi.';
+    }
     $('#join-after').hidden = false;
     status.hidden = false; form.classList.add('sent');
     status.focus();

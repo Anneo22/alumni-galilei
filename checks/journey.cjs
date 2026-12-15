@@ -108,7 +108,6 @@ async function signUp(b, eng, who) {
     await p.fill('#fi-aiu', 'foto');
     await interestPanel.getByRole('button', {name: who.interest, exact: true}).tap();
     need(await p.locator('#fi-tags').getByRole('button', {name: 'Rimuovi tag ' + who.interest, pressed: true}).count() === 1, 'interest was not selected');
-    await p.check('#f-presenta');
     await p.locator('#fi-tag-editor').scrollIntoViewIfNeeded(); await shot(p, eng, 'signup-tags');
   } else need(!(await p.isVisible('#w-profilo')) && !(await p.isVisible('#f-aiu')) && !(await p.isVisible('#fi-aiu')), 'card fields shown to a student');
   await p.check('#f-ok'); await p.check('#f-regole');
@@ -138,11 +137,11 @@ async function formBranches(b, eng) {
   try {
     await p.goto(U + '/#unisciti', {waitUntil: 'networkidle'});
     const shown = async ids => Object.fromEntries(await Promise.all(ids.map(async id => [id, await p.isVisible(id)])));
-    const ALL = ['#w-14', '#w-profilo', '#f-settore', '#f-citta', '#f-uni', '#f-linkedin', '#f-aiu', '#fi-aiu', '#f-presenta', '#n-studente'];
+    const ALL = ['#w-14', '#w-profilo', '#f-settore', '#f-citta', '#f-uni', '#f-linkedin', '#f-aiu', '#fi-aiu', '#n-studente'];
     const expect = (got, want, label) => { for (const id of ALL) need(got[id] === want.includes(id), `${label}: ${id} ${got[id] ? 'shown' : 'hidden'}`); };
     need(await p.locator('#f-t1, #f-testimoni').count() === 0, 'witness fields still in the form');
     need((await p.textContent('#form button[type=submit]')).trim() === 'Iscriviti', 'submit button is not «Iscriviti»');
-    expect(await shown(ALL), ['#w-profilo', '#f-settore', '#f-citta', '#f-uni', '#f-linkedin', '#f-aiu', '#fi-aiu', '#f-presenta'], 'ex studente');
+    expect(await shown(ALL), ['#w-profilo', '#f-settore', '#f-citta', '#f-uni', '#f-linkedin', '#f-aiu', '#fi-aiu'], 'ex studente');
     await shots390(p, p.locator('#form'), eng, 'form-ex');
     await p.locator('input[name=ruolo][value=studente]').tap();
     expect(await shown(ALL), ['#w-14', '#n-studente'], 'studente, age not chosen');

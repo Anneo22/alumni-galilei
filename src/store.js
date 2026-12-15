@@ -179,6 +179,7 @@ function hydrateMember(row, contacts = [], passkeys = [], tgJoined = false) {
   if (row.fakes_confirmed) m.falsi = row.fakes_confirmed;
   m.mostraStudenti = row.students_visible === 1;  // «Mostra la mia scheda anche agli studenti»
   m.trovabileAI = row.ai_search !== 0;  // «Trovabile dagli assistenti AI» (migration 0006; default on)
+  m.notificheConferma = row.notify_confirm !== 0;  // «Avvisi email per Mi conosci?» (migration 0016; default on)
   if (row.demo === 1) m.demo = true;  // reviewers' sandbox (migration 0009): never invited, never shown to real members
   return m;
 }
@@ -239,6 +240,7 @@ export async function saveMember(env, m, nowMs = Date.now()) {
   const studentsVisible = visible === 1 && m.mostraStudenti === true ? 1 : 0;
   const verified = m.verificato === false ? 0 : 1;
   const newSince = verified ? null : (m.nuovoDal || nowSec(nowMs));
+  const notifyConfirm = m.notificheConferma === false ? 0 : 1;
   const ts = nowSec(nowMs);
   const dal = m.dal || new Date(nowMs).toISOString();
 
@@ -254,8 +256,8 @@ export async function saveMember(env, m, nowMs = Date.now()) {
         settore, citta, universita, aiuto, aiuto_tags, aiuto_modo, interessi,
         adult, founder, visible, dal,
         pw_hash, pw_salt, pw_iter, created_at, updated_at,
-        students_visible, verified, verified_at, new_since
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        students_visible, verified, verified_at, new_since, notify_confirm
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         email_hmac = excluded.email_hmac,
         email = excluded.email,
@@ -279,7 +281,8 @@ export async function saveMember(env, m, nowMs = Date.now()) {
         pw_salt = excluded.pw_salt,
         pw_iter = excluded.pw_iter,
         updated_at = excluded.updated_at,
-        students_visible = excluded.students_visible`
+        students_visible = excluded.students_visible,
+        notify_confirm = excluded.notify_confirm`
     ).bind(
       m.id, h, email, m.v.ruolo, m.v.nome, Number(m.v.anno), m.v.sezione,
       m.v.aggiornamenti === true ? 1 : 0,
@@ -288,7 +291,7 @@ export async function saveMember(env, m, nowMs = Date.now()) {
       adult, founder, visible, dal,
       m.pw?.hash || null, m.pw?.salt || null, m.pw?.iter || (m.pw ? 100000 : null),
       ts, ts,
-      studentsVisible, verified, verified ? ts : null, newSince
+      studentsVisible, verified, verified ? ts : null, newSince, notifyConfirm
     ),
     env.DB.prepare('DELETE FROM contacts WHERE member_id = ?').bind(m.id),
   ];

@@ -99,20 +99,38 @@ export async function ask(env, me, toId, now = store.nowSec()) {
   if (st.paused) return {ok: false, error: 'pausa', status: 403};
   if (typeof toId !== 'string' || !UUID.test(toId)) return {ok: false, error: 'mancante', status: 404};
   const r = await rules(env, now);
-  const to = await env.DB.prepare(`SELECT id, nome, email ${confirmersSql(r)} AND id = ?`).bind(...confirmersArgs(me, r, now), toId).first();
+  const to = await env.DB.prepare(`SELECT id, nome, email, notify_confirm ${confirmersSql(r)} AND id = ?`).bind(...confirmersArgs(me, r, now), toId).first();
   if (!to) return {ok: false, error: 'mancante', status: 404};
   const open = Number(await env.DB.prepare("SELECT COUNT(*) AS n FROM confirm_requests WHERE from_id = ? AND state = 'aperta'").bind(me.id).first('n') || 0);
   if (open >= OPEN_REQUESTS) return {ok: false, error: 'limite', status: 429};
   const res = await env.DB.prepare(`INSERT INTO confirm_requests (id, from_id, to_id, created) VALUES (?, ?, ?, ?)
     ON CONFLICT(from_id, to_id) DO NOTHING`).bind(crypto.randomUUID(), me.id, to.id, now).run();
   if (!Number(res?.meta?.changes || 0)) return {ok: false, error: 'gia-chiesto', status: 409};
-  return {ok: true, to};
+  return {ok: true, to: {id: to.id, nome: to.nome, email: to.email, notifyConfirm: to.notify_confirm !== 0}};
 }
 
 // «Da confermare»: open requests to this verified member from people still unverified.
 export async function inbox(env, meId) {
   const {results} = await env.DB.prepare(`SELECT r.id, r.created, m.nome, m.ruolo, m.anno, m.sezione FROM confirm_requests r
     JOIN members m ON m.id = r.from_id WHERE r.to_id = ? AND r.state = 'aperta' AND m.verified = 0 ORDER BY r.created DESC`).bind(meId).all();
+  return results || [];
+}
+
+// Adult ex students still waiting for confirmation that this verified adult ex student may confirm directly:
+// name, diploma year and section only (never email, never students or minors). Excludes people already in inbox or paused.
+export async function waiting(env, me, now = store.nowSec()) {
+  if (!me || me.verificato === false || !me.maggiorenne || me.v?.ruolo !== 'ex') return [];
+  const [c, r] = await Promise.all([person(env, me.id), rules(env, now)]);
+  if (!c || c.verified !== 1 || banned(c, now)) return [];
+  if (Number(c.founder) !== 1 && r.seniority && Number(c.verified_at || 0) > now - r.seniority) return [];
+  const {results} = await env.DB.prepare(`SELECT m.id, m.nome, m.anno, m.sezione, COALESCE(m.new_since, m.created_at) AS created
+    FROM members m
+    WHERE m.verified = 0 AND m.adult = 1 AND m.ruolo = 'ex' AND m.demo = ? AND m.id != ?
+      AND COALESCE(m.new_since, m.created_at) > ?
+      AND NOT EXISTS (SELECT 1 FROM confirm_requests q WHERE q.from_id = m.id AND q.to_id = ? AND q.state = 'aperta')
+      AND NOT EXISTS (SELECT 1 FROM confirmations x WHERE x.member_id = m.id AND x.confirmer_id = ? AND x.active = 1)
+      AND NOT EXISTS (SELECT 1 FROM confirmations y WHERE y.member_id = ? AND y.confirmer_id = m.id)
+    ORDER BY created DESC LIMIT 50`).bind(me.demo ? 1 : 0, me.id, now - PAUSE_AFTER, me.id, me.id, me.id).all();
   return results || [];
 }
 
@@ -230,12 +248,12 @@ export async function createInvite(env, me, origin, now = store.nowSec()) {
   return {ok: true, link: `${origin}/?invito=${t}#unisciti`, expires, soloStudenti: me.v?.ruolo === 'studente'};
 }
 
-// The open invite behind a token, for the sign-up form: who invited, and whether it is for students only. Or null.
+// The open invite behind a token, for the sign-up form: who invited, whether it is for students only, and whether it verifies at once. Or null.
 export async function inviteInfo(env, token, now = store.nowSec()) {
   if (typeof token !== 'string' || !TOKEN.test(token)) return null;
   const row = await env.DB.prepare(`SELECT m.nome, m.ruolo FROM member_invites i JOIN members m ON m.id = i.inviter_id
     WHERE i.token_hash = ? AND i.used_by IS NULL AND i.expires > ? AND m.verified = 1 AND m.demo = 0`).bind(await store.sha256Hex(token), now).first();
-  return row ? {nome: row.nome, soloStudenti: row.ruolo === 'studente'} : null;
+  return row ? {nome: row.nome, soloStudenti: row.ruolo === 'studente', autoVerify: inLaunch(env, now)} : null;
 }
 
 // At sign-up: claims the invite for the new member and records the inviter's confirmation. If the confirmation is

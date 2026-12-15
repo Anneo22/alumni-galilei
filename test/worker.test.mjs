@@ -3192,7 +3192,7 @@ await t(async () => {
   assert.ok(row.expires > S.nowSec() + 29 * DAYS && row.expires <= S.nowSec() + 30 * DAYS);
   // the form asks who invited
   const info = await W.default.fetch(req('/api/invito', {body: {t: inv.t}}), f.e, ctx);
-  assert.deepEqual(await info.json(), {ok: true, nome: 'Anna Invita', soloStudenti: false});
+  assert.deepEqual(await info.json(), {ok: true, nome: 'Anna Invita', soloStudenti: false, autoVerify: true});
   assert.equal((await W.default.fetch(req('/api/invito', {body: {t: 'f'.repeat(32)}}), f.e, ctx)).status, 404);
   // sign-up through the link: verified at once, recorded as via 'invito', the welcome says so
   assert.equal((await signUp(f.e, {nome: 'Ivo Invitato', email: 'ivo@example.com', invito: inv.t})).status, 200);
@@ -3210,10 +3210,12 @@ await t(async () => {
   // a broken token is ignored, never an error the form could use to probe accounts
   assert.equal((await signUp(f.e, {nome: 'Token Rotto', email: 'rotto@example.com', invito: '<x>'})).status, 200);
   assert.equal(byEmail(f.raw, 'rotto@example.com').verified, 0);
-  // the area shows «Invita chi conosci» with the launch rule; the unverified and demo accounts cannot invite
+  // the area shows «Invita e condividi» with personal invite + Instagram/group share; the unverified and demo accounts cannot invite
   const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'AI'}), f.e, ctx)).text();
-  assert.match(html, /<section class="part" id="invita"><header><h2>Invita chi conosci<\/h2>/);
-  assert.match(html, /Fino al 28 febbraio 2027 basta il tuo invito per confermare l’iscrizione; dopo serviranno due persone\./);
+  assert.match(html, /<section class="part" id="invita"><header><h2>Invita e condividi<\/h2>/);
+  assert.match(html, /il link personale conferma automaticamente chi conosci \(fino al 28 febbraio 2027\)/);
+  assert.match(html, /id="condividi"/);
+  assert.match(html, /id="story-share"/);
   await f.member('Nina Nuova', {}, {nuovo: true, cookie: 'NN'});
   assert.equal((await api(f.e, '/api/area/invito', 'NN', {})).status, 403);
   const demo = await f.member('Demo Invita', {}, {cookie: 'DI'});
@@ -3255,7 +3257,7 @@ await t(async () => {
   const stud = await f.member('Sofia Studente', {ruolo: 'studente', anno: Number(studentStartYear), maggiorenne: false}, {cookie: 'SS'});
   const sInv = await inviteToken(f.e, 'SS');
   assert.equal(sInv.soloStudenti, true);
-  assert.deepEqual(await (await W.default.fetch(req('/api/invito', {body: {t: sInv.t}}), f.e, ctx)).json(), {ok: true, nome: 'Sofia Studente', soloStudenti: true});
+  assert.deepEqual(await (await W.default.fetch(req('/api/invito', {body: {t: sInv.t}}), f.e, ctx)).json(), {ok: true, nome: 'Sofia Studente', soloStudenti: true, autoVerify: true});
   assert.match(await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SS'}), f.e, ctx)).text(), /Gli studenti possono invitare solo altri studenti/);
   // an ex student signing up with a student's invite: a member, but «nuovo», and the invite stays open
   await signUp(f.e, {nome: 'Ezio Ex', email: 'ezio@example.com', invito: sInv.t});
@@ -3582,5 +3584,71 @@ await t(async () => {
   await put('FE', {id: anna, wa: '+39 333 765 4321', tg: 'Anna G.'});
   await S.deleteMember(f.e, anna);
   assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM group_ids').get().n, 0);
+});
+
+// Notification preferences (/api/area/notifiche): turning off confirmation emails stops askNotice while keeping the request in «Da confermare»
+await t(async () => {
+  const f = await joinFixture();
+  const vId = await f.member('Vito Silenzio', {}, {cookie: 'VS'});
+  const nId = await f.member('Nora Nuova', {}, {nuovo: true, cookie: 'NN'});
+  const setHtml = await (await W.default.fetch(req('/area/impostazioni', {method: 'GET', cookie: 'VS'}), f.e, ctx)).text();
+  assert.match(setHtml, /id="notifiche"/);
+  assert.match(setHtml, /id="n-conf" checked/);
+  const off = await api(f.e, '/api/area/notifiche', 'VS', {conferme: false, aggiornamenti: false});
+  assert.equal(off.status, 200);
+  assert.deepEqual(await off.json(), {ok: true, conferme: false, aggiornamenti: false});
+  assert.equal((await S.getMember(f.e, vId)).notificheConferma, false);
+  // Mi conosci? still records the request in Da confermare, but queues zero emails to Vito
+  assert.equal((await api(f.e, '/api/area/mi-conosci', 'NN', {id: vId})).status, 200);
+  assert.equal(f.raw.prepare("SELECT COUNT(*) AS n FROM outbox WHERE json_extract(msg, '$.to') = ?").get((await S.getMember(f.e, vId)).v.email).n, 0);
+  const areaHtml = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'VS'}), f.e, ctx)).text();
+  assert.match(areaHtml, /id="da-confermare"/);
+  assert.match(areaHtml, /Nora Nuova/);
+  assert.ok(nId);
+});
+
+// Waiting adult ex students appear in «Da confermare» for verified adult ex students (never email, never students/minors, never paused)
+await t(async () => {
+  const f = await joinFixture();
+  await f.member('Silvia Verificata', {}, {cookie: 'SV'});
+  const studVer = await f.member('Marco Studente', {ruolo: 'studente', anno: Number(studentStartYear), maggiorenne: false}, {cookie: 'MS'});
+  const waitEx = await f.member('Ilaria Attesa', {anno: 2017, sezione: 'F'}, {nuovo: true, cookie: 'IA'});
+  const waitStud = await f.member('Giulia Liceale', {ruolo: 'studente', anno: Number(studentStartYear), maggiorenne: false}, {nuovo: true});
+  const waitPaused = await f.member('Paolo Sospeso', {}, {nuovo: true});
+  f.raw.prepare('UPDATE members SET new_since = ? WHERE id = ?').run(S.nowSec() - 15 * DAYS, waitPaused);
+
+  const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'SV'}), f.e, ctx)).text();
+  assert.match(html, /id="da-confermare"/);
+  assert.match(html, new RegExp(`data-wait="${waitEx}"`));
+  assert.match(html, /Ilaria Attesa/);
+  assert.doesNotMatch(html, /ilaria\.attesa/);
+  assert.doesNotMatch(html, /Giulia Liceale/);
+  assert.doesNotMatch(html, /Paolo Sospeso/);
+
+  // Students cannot see waiting adults or confirm them via membro
+  const studHtml = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'MS'}), f.e, ctx)).text();
+  assert.doesNotMatch(studHtml, /Ilaria Attesa/);
+  assert.equal((await api(f.e, '/api/area/conferma', 'MS', {membro: waitEx, azione: 'conosco'})).status, 403);
+  // Adult cannot confirm a student via membro (students use personal links / invites)
+  assert.equal((await api(f.e, '/api/area/conferma', 'SV', {membro: waitStud, azione: 'conosco'})).status, 404);
+  // Verified adult confirms waiting adult directly
+  const ok = await api(f.e, '/api/area/conferma', 'SV', {membro: waitEx, azione: 'conosco'});
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).verified, true);
+  assert.equal(f.raw.prepare('SELECT verified FROM members WHERE id = ?').get(waitEx).verified, 1);
+  assert.ok(studVer);
+});
+
+// Homepage sign-up makes ex-student cards visible by default (no #f-presenta checkbox to miss) and shows hidden-card banner in /area for legacy hidden cards
+await t(async () => {
+  const home = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(home, /id="f-presenta"/);
+  assert.match(home, /data\.schedaPerIscritti = true/);
+  assert.match(home, /Il tuo invito ha già confermato l’iscrizione/);
+  const f = await joinFixture();
+  await f.member('Clara Nascosta', {presentabile: false}, {cookie: 'CN'});
+  const html = await (await W.default.fetch(req('/area', {method: 'GET', cookie: 'CN'}), f.e, ctx)).text();
+  assert.match(html, /id="hidden-card-bar"/);
+  assert.match(html, /La tua scheda è nascosta/);
 });
 console.log(`${n} checks pass`);
