@@ -14,7 +14,7 @@ Ogni pagina pubblica dispone di una copia in Markdown al medesimo indirizzo con 
 - [Contatti](https://alumnigalileipz.org/contatti.md): responsabili e contitolari del trattamento (Emanuele Russo e Vito Moliterni, ex studenti, V D 2018/2019) e recapito info@alumnigalileipz.org
 - [Regolamento](https://alumnigalileipz.org/regole.md): requisiti di partecipazione, norme di comportamento nei gruppi, tutela dei minori e modalità di uscita
 - [Informativa privacy](https://alumnigalileipz.org/privacy.md): categorie di dati, finalità, conservazione, destinatari, diritti degli interessati e versione breve per studenti; contitolari del trattamento Emanuele Russo e Vito Moliterni
-- [Cookie](https://alumnigalileipz.org/cookie.md): assenza di cookie sulle pagine pubbliche; due cookie tecnici solo dopo l'accesso all'area riservata
+- [Cookie](https://alumnigalileipz.org/cookie.md): nessun cookie e nessun conteggio delle visite sulle pagine pubbliche; due cookie tecnici solo dopo l'accesso all'area riservata
 - [Segnalazioni](https://alumnigalileipz.org/segnalazioni.md): procedura di segnalazione, anche anonima; in caso di pericolo immediato chiamare il 112
 
 ## Procedura di iscrizione
