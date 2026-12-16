@@ -23,14 +23,14 @@ const MED2 = `${coinFrame}<path fill="none" stroke="${TEXT}" stroke-width="1.65"
 const MED3 = `${coinFrame}<path fill="none" stroke="${TEXT}" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" d="M-16 20Q-13 15-5 12l2-4Q-9 8-10 5V2l-1-3-3-1 4-6q1-9 7-11c8-2 14 2 14 10 0 7 0 12 4 15q-3 3-8 3v3q8 3 11 8"/><path fill="none" stroke="${TEXT}" stroke-width="1.15" stroke-linecap="round" d="M-9-9Q-3-10 1-16Q8-12 8-5L8 4M-5-7l-4 1m2-2v2m-3 6 4-1M5-5Q2-6 2-2Q3 1 5-1M11 3l2 4M-4 12Q0 19 8 13M-10 16Q0 24 14 17"/>`;
 const storyHtml = `<style>${base}
   body{background:${PAPER};color:${INK};display:block;position:relative;overflow:hidden;width:1080px;height:1920px}
-  .top{padding:244px 140px 0 96px}
+  .top{padding:244px 96px 0 96px}
   .rule{width:260px;height:3px;background:${GOLD_PAPER};border-radius:2px;margin:52px 0 84px}
   h1{margin:0;font:600 100px/1.05 AGSerif,Georgia,serif;letter-spacing:-.02em;color:${INK}}
   h1 em{font-family:AGSerifI,Georgia,serif;font-style:italic;font-weight:500}
-  .sub{margin:38px 0 0;font:400 42px/1.42 AGSerif,Georgia,serif;color:${QUIET};max-width:800px}
+  .sub{margin:38px 0 0;font:400 38px/1.44 AGSerif,Georgia,serif;color:${QUIET};max-width:888px}
   .sky{position:absolute;left:0;right:0;bottom:0;height:820px}
   .sky svg.bg{position:absolute;inset:0;width:100%;height:100%}
-  .cta{position:relative;z-index:2;padding:428px 96px 0;text-align:center}
+  .cta{position:relative;z-index:2;padding:444px 96px 0;text-align:center}
   .cta .lead{margin:0;font:400 40px/1.3 AGSerifI,Georgia,serif;font-style:italic;color:${TEXT};opacity:.9}
   .cta .url{display:block;margin-top:14px;font:700 54px/1.15 AGUi,system-ui,sans-serif;color:${GOLD};letter-spacing:.01em}
   .cta .ig{display:block;margin-top:16px;font:500 36px/1.2 AGUi,system-ui,sans-serif;color:${TEXT};opacity:.85}
@@ -39,21 +39,20 @@ const storyHtml = `<style>${base}
   ${svg('logo.svg', 'display:block;width:680px;height:auto')}
   <div class="rule" aria-hidden="true"></div>
   <h1>La rete del<br><em>Galilei</em>, di ieri<br>e di oggi</h1>
-  <p class="sub">Iniziativa indipendente di ex studenti e studenti del Liceo Scientifico Galileo Galilei di Potenza.</p>
+  <p class="sub">Iniziativa indipendente di ex studenti e studenti<br>del Liceo Scientifico Galileo Galilei di Potenza.</p>
 </div>
 <div class="sky">
   <svg class="bg" viewBox="0 0 1080 820" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 176 Q540 -26 1080 176 L1080 820 L0 820 Z" fill="${SKY}"/>
     <path d="M0 176 Q540 -26 1080 176" fill="none" stroke="${GOLD_PAPER}" stroke-width="4"/>
-    <path d="M-20 356 C100 302 150 288 218 282 C340 270 432 214 540 214 C648 214 740 264 862 272 C944 278 1006 296 1100 342" fill="none" stroke="${GOLD}" stroke-width="3.2" stroke-linecap="round"/>
-    <path d="M-20 266 C118 258 176 276 218 282 C336 300 426 352 540 352 C654 352 746 296 862 272 C948 254 1018 248 1100 260" fill="none" stroke="${GOLD}" stroke-width="2.2" opacity=".48" stroke-linecap="round"/>
-    <circle cx="96" cy="232" r="5" fill="${GOLD}"/>
-    <circle cx="380" cy="288" r="5.5" fill="${GOLD}"/>
-    <circle cx="700" cy="284" r="5.5" fill="${GOLD}"/>
-    <circle cx="984" cy="226" r="5" fill="${GOLD}"/>
-    <g transform="translate(218 282) scale(2.35)">${MED1}</g>
-    <g transform="translate(540 214) scale(2.48)">${MED2}</g>
-    <g transform="translate(862 272) scale(2.35)">${MED3}</g>
+    <path d="M-20 392 C86 322 146 326 205 312 S392 184 516 204 S732 320 858 282 S1018 282 1100 350" fill="none" stroke="${GOLD}" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M-20 280 C175 294 335 376 548 360 C730 346 855 250 1100 228" fill="none" stroke="${GOLD}" stroke-width="2.4" opacity=".48" stroke-linecap="round"/>
+    <circle cx="354" cy="218" r="5.5" fill="${GOLD}"/>
+    <circle cx="676" cy="316" r="5.5" fill="${GOLD}"/>
+    <circle cx="994" cy="262" r="5.5" fill="${GOLD}"/>
+    <g transform="translate(205 312) scale(2.35)">${MED1}</g>
+    <g transform="translate(516 204) scale(2.48)">${MED2}</g>
+    <g transform="translate(858 282) scale(2.35)">${MED3}</g>
   </svg>
   <div class="cta">
     <p class="lead">Unisciti su</p>
