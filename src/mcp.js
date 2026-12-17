@@ -56,6 +56,13 @@ const PROFILE_OUT = OBJ({
   link_profilo: {type: 'string'}, link_scheda: {type: 'string'}, link_community: {type: 'string'}, salvato: {type: 'array', items: {type: 'string'}},
 }, {required: ['tipo', 'nome', 'tag', 'scheda_visibile', 'trovabile_assistenti', 'link_profilo']});
 
+// Published connectors can cache the original read names. Keep discovery canonical.
+const READ_ALIASES = new Map([
+  ['regolamento', 'leggi_regolamento'],
+  ['come_iscriversi', 'spiega_iscrizione'],
+  ['il_mio_profilo', 'leggi_profilo'],
+]);
+
 export const TOOLS = [
   {name: 'leggi_regolamento', title: 'Regolamento',
     description: 'Regolamento pubblico di Alumni Galilei · Potenza: requisiti di partecipazione, norme di comportamento nei gruppi, tutela dei minori e modalità di uscita. ' +
@@ -422,7 +429,8 @@ export async function handle(request, env, ctx, url) {
       return ok({contents: uiContents(base, String(params.uri), {chatgpt: await isChatGptClient(env, auth.clientId)})}, 3600000);
     }
     case 'tools/call': {
-      const tool = TOOLS.find(t => t.name === params.name);
+      const name = READ_ALIASES.get(params.name) ?? params.name;
+      const tool = TOOLS.find(t => t.name === name);
       if (!tool) return reply(id, {error: rpcError(-32602, `Unknown tool: ${String(params.name).slice(0, 60)}`)});
       const args = params.arguments ?? {};
       if (typeof args !== 'object' || Array.isArray(args) || args === null) return reply(id, {error: rpcError(-32602, 'arguments must be an object')});

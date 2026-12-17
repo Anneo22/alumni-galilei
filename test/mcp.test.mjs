@@ -433,6 +433,22 @@ await t('leggi_regolamento and spiega_iscrizione: signed-in members only, audite
   assert.match(j.json.result.content[0].text, /dai 14 anni/); assert.doesNotMatch(j.json.result.content[0].text, /gratis/i);
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM mcp_audit').get().n, before + 2);
 });
+await t('cached read names keep the same sign-in, results and audit identity', async () => {
+  for (const [oldName, name] of [
+    ['regolamento', 'leggi_regolamento'],
+    ['come_iscriversi', 'spiega_iscrizione'],
+    ['il_mio_profilo', 'leggi_profilo'],
+  ]) {
+    assert.equal((await call(oldName)).status, 401);
+    const auth = {token: tokens.access_token};
+    const expected = await call(name, {}, auth);
+    const actual = await call(oldName, {}, auth);
+    assert.ok(expected.json.result && !expected.json.result.isError);
+    assert.deepEqual(actual.json.result, expected.json.result);
+    assert.equal(raw.prepare('SELECT tool FROM mcp_audit ORDER BY rowid DESC LIMIT 1').get().tool, name);
+  }
+  assert.equal((await call('unknown_read', {}, {token: tokens.access_token})).json.error.code, -32602);
+});
 await t('member tools without a valid token: HTTP 401 with the challenge (not a 200 tool error)', async () => {
   for (const token of [undefined, 'agt_' + 'x'.repeat(43), 'not-a-token']) for (const name of ['leggi_profilo', 'modifica_profilo', 'cerca_persone']) {
     const r = await call(name, {testo: 'Londra'}, {token});
